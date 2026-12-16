@@ -11,8 +11,9 @@
 
 ## Rules
 
-- **Traceability:** test titles start with requirement IDs (`'BRW-2: …'`). `npm run trace` fails when a phase-1
-  ID has no test or spec entry, unless `docs/plan.md` defers it with a reason. `.only` is an error; `.skip`
+- **Traceability:** test titles start with requirement IDs (`'BRW-2: …'`). `npm run trace` fails when an active
+  ID (phases 1–3 and § 12 of the requirements) has no test or spec entry, unless `docs/plan.md` defers it with a
+  reason; `npm run trace -- --release` (CI) also fails on an `In progress` row. `.only` is an error; `.skip`
   doesn't count.
 - **No binary fixtures.** Videos are generated at test time (`tests/helpers/media.ts`: ffmpeg `testsrc` +
   `sine`, 1–6 s, tiny sizes). Text fixtures (sidecars, backup manifests) are fine.
@@ -68,9 +69,37 @@
   `DL_TEST=1`. Listing parsers are tested against synthetic tool output in `tests/fixtures/listings/` (no real
   usernames, IDs, cookies or captions). Instagram job spacing is 0 in tests, except one test that sets 1 s.
 
+## CI (GitHub Actions) and what only runs on the Mac
+
+`.github/workflows/ci.yml` runs on every PR and every push to `main`, on Ubuntu with Node 24, ffmpeg from apt and
+Playwright's Google Chrome and WebKit: typecheck, lint, format, `check:privacy`, unit, integration, E2E (all four
+Playwright projects), `trace -- --release` and, on PRs, `check:release`. The deploy waits for it to be green.
+
+What CI doesn't cover, and where it is checked instead:
+
+| What                                                                | Why not in CI                                                                              |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| MAC-1: the login item plist passes `plutil -lint`                   | `plutil` exists only on macOS. In CI this one test is reported as skipped, with the reason |
+| The login item for real, the Keychain prompt, the Trash             | Never run by tests anywhere (fakes everywhere); checked by hand or by the deploy           |
+| iOS-only behaviour (`-webkit-touch-callout`, full screen on iPhone) | Only the iOS Simulator or a real iPhone shows it (README › Phones checklist)               |
+| Live tests (`npm run test:live`)                                    | Real network and accounts: monthly on the Mac (`/dl-maintenance`), never in CI or verify   |
+
+If a test fails only on Linux, fix the cause (a path, a locale, a tool version); never weaken, skip or delete it to
+get CI green. A test may skip itself on Linux only when the tool it needs doesn't exist there, saying so in its skip
+note, and it must still run in `npm run verify` on the Mac.
+
+## Tooling tests
+
+These cover the protocol's own scripts and carry no requirement ID: `guards.test.ts` (git and Claude Code hooks,
+including the hooks run on a temp repository), `privacy.test.ts`, `release.test.ts` (versions, changelog, deploy
+copies, rollback), `health.test.ts`, `runbook-skills.test.ts` (the runbook and the `dl-` skills agree; the npm
+scripts and files they name exist) and the rollback test in `migrations.test.ts` (an older release starts on a
+database a newer one migrated). `tests/setup/safety.ts` removes git's `GIT_*` variables, so tests that create git
+repositories in temp folders never reach this one, even when the pre-commit hook runs them.
+
 ## Adding a feature
 
 1. Add or modify the requirement (`docs/requirements.md`) and its acceptance criteria (`docs/specs/<area>.md`).
 2. Write the failing test(s), titled with the ID.
 3. Implement. Keep logic pure in `domain/` when possible.
-4. `npm run verify`, then commit.
+4. `npm run verify`, then commit. The whole procedure, with its two gates, is `/dl-new-feature` (`docs/runbook.md`).

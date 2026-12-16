@@ -62,7 +62,7 @@ is committed.
 ## Finish
 
 - [x] Live test run once (`npm run test:live`)
-- [x] Morning summary in `docs/progress-log.md`; README "how to try it"
+- [x] Morning summary in `docs/history/progress-log-phases-1-3.md`; README "how to try it"
 - [x] `docs/traceability.md` generated
 
 ## Phase 2 — Your collections
@@ -98,7 +98,7 @@ Spec: `docs/specs/collections.md`. Decisions: ADR 0006 (sign-in), 0007 (YouTube)
 ### Finish phase 2
 
 - [x] `npm run test:live` with your accounts (minimal), once
-- [x] Phase-2 summary in `docs/progress-log.md`; `docs/traceability.md` regenerated; README
+- [x] Phase-2 summary in `docs/history/progress-log-phases-1-3.md`; `docs/traceability.md` regenerated; README
 
 ### After phase 2: Instagram collections sync and login item restart
 
@@ -154,7 +154,7 @@ Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: A
 ### Finish phase 3
 
 - [x] iOS Simulator check against a temp instance (home screen, offline playback); six fixes it found (8b)
-- [x] Phase-3 summary in `docs/progress-log.md`; README › Phones (setup, deployment, manual checklist);
+- [x] Phase-3 summary in `docs/history/progress-log-phases-1-3.md`; README › Phones (setup, deployment, manual checklist);
       `docs/traceability.md` regenerated
 
 ## After 1.0.0
@@ -166,11 +166,13 @@ Each release after 1.0.0 is one PR, built by the protocol in `docs/process.md`.
 - [x] Spec: `docs/process.md`, runbook outline, MAC-3 with acceptance criteria (spec gate)
 - [x] MAC-3: build info, `GET /api/version`, Diagnostics (Mac and this device, notice, Reload)
 - [x] Traceability covers every active ID (phases and § 12); `--release` refuses "In progress" rows
-- [ ] Guards: git hooks (`.githooks/`), Claude Code hooks (`.claude/settings.json`), privacy check, with unit tests
-- [ ] Release tooling: `check:release`, `npm run deploy`, `npm run rollback`, with unit tests
-- [ ] CI on GitHub Actions (Linux); macOS-only parts listed in `docs/testing.md`
-- [ ] Runbook and skills, with a test that cross-checks them; issue and PR templates
-- [ ] CLAUDE.md refreshed; phases' diary moved to `docs/history/`; CHANGELOG 1.0.0 and 1.1.0
+- [x] Guards: git hooks (`.githooks/`), Claude Code hooks (`.claude/settings.json`), privacy check, with unit tests
+- [x] Release tooling: `check:release`, `npm run deploy`, `npm run rollback`, `npm run health`, with unit tests
+- [x] CI on GitHub Actions (Linux); macOS-only parts listed in `docs/testing.md`
+- [x] Runbook and 13 `dl-` skills, with a test that cross-checks them; issue and PR templates
+- [x] CLAUDE.md refreshed; phases' diary moved to `docs/history/`; CHANGELOG 1.0.0 and 1.1.0; ADR 0013
+- [ ] Private GitHub repository after a history scan; PR with CI green; merged, deployed and tagged `v1.1.0`
+- [ ] Monthly health check scheduled in Claude Desktop
 
 ## Deferred
 

@@ -142,3 +142,15 @@ tailscale serve on the Mac ──► http://127.0.0.1:4747 (same server; adds Ta
   stored media with Range support. The page's sync (`src/client/offline/*`) stores what `GET /api/offline` lists in
   Cache Storage. Marks live on the Mac (`videos.keep_offline`). Pure pieces (`parseRange`, `planOfflineSync`) are in
   `src/shared/offline.ts`; the server's selection (`offlineWanted`) in `src/server/domain/offline.ts`.
+
+## Releases (from 1.1.0)
+
+- **Version (MAC-3):** `vite.config.ts` writes `dist/client/build-info.json` (package version, 7-character commit,
+  build time; `scripts/lib/build-info.ts`) and defines the same values in the client bundle. The server's
+  `GET /api/version` reads `package.json` and that file; Diagnostics compares it with the bundle the device runs.
+- **Deploy and rollback (ADR 0013):** `scripts/deploy.ts` and `scripts/rollback.ts` drive the main checkout and the
+  login item; their rules (versions, changelog, database copies, log errors, migrations added) are pure functions in
+  `scripts/lib/release.ts`. Database copies go to `<library>/.deploy-backups/`.
+- **Guards (`docs/process.md` § 11):** `.githooks/` and `.claude/settings.json` call `scripts/guards/`, whose rules
+  are in `scripts/lib/guards.ts`; the privacy patterns are in `scripts/lib/privacy.ts`. CI is
+  `.github/workflows/ci.yml`.

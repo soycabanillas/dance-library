@@ -1,6 +1,6 @@
 # Dance Library — Requirements
 
-_v2 · approved 16 Dec 2026 · plus section 3.12 (Linked videos, LNK-_) added 16 Dec 2026 · phase 2: COL-11 added and COL-3, COL-4, COL-6 amended 16 Dec 2026 · COL-12 added and COL-3 amended 16 Dec 2026 · phase 3: PHN-1, PHN-2, PHN-3 and OFF-2 detailed 16 Dec 2026 (see `docs/progress-log.md`) · from 1.0.0 on, changes are listed in § 12 (see `docs/process.md`)_
+_v2 · approved 16 Dec 2026 · plus section 3.12 (Linked videos, LNK-_) added 16 Dec 2026 · phase 2: COL-11 added and COL-3, COL-4, COL-6 amended 16 Dec 2026 · COL-12 added and COL-3 amended 16 Dec 2026 · phase 3: PHN-1, PHN-2, PHN-3 and OFF-2 detailed 16 Dec 2026 (see `docs/history/progress-log-phases-1-3.md`) · from 1.0.0 on, changes are listed in § 12 (see `docs/process.md`)_
 
 > Source of truth for what the app does. Change this file (and the matching `docs/specs/*.md`) **before** changing code.
 

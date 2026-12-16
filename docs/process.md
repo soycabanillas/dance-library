@@ -122,11 +122,14 @@ A change is done, and its PR can ask for "merge", when all of these hold. The PR
 
 ## 8. Deploy and rollback
 
-The running app is the login item `com.dancelibrary.app`, serving the main checkout on port 4747.
+The running app is the login item `com.dancelibrary.app`, serving the main checkout on port 4747. Both scripts run
+only in the main checkout: a Claude session working in a worktree leaves it first (or asks you to run the command in
+Terminal).
 
 - **Deploy** (`npm run deploy`, in the main checkout, after the merge):
   1. **Preflight:** on `main`, nothing uncommitted, equal to `origin/main`, CI green for that commit, the version
-     not yet tagged and present in `CHANGELOG.md`.
+     not yet tagged and present in `CHANGELOG.md`. A merge that changes nothing the app runs (§ 2, note 2) ends here:
+     the checkout is up to date, nothing restarts, nothing is tagged.
   2. **Database copy:** `sqlite3 .backup` of `library.sqlite` into `<library>/.deploy-backups/`, named with the old
      and new versions and the time. The last 5 are kept.
   3. `npm ci` if `package-lock.json` changed since the running release.
@@ -150,7 +153,8 @@ The running app is the login item `com.dancelibrary.app`, serving the main check
 
 ## 9. Compatibility rules
 
-- **Migrations are append-only and additive.** Never edit or delete a committed migration; add `NNNN_name.sql` and
+- **Migrations are append-only and additive.** Never edit or delete a migration once it is on `main` (the hooks
+  refuse it; on its own branch it can still be fixed); add `NNNN_name.sql` and
   run `npm run migrations:lock`. Within one release a migration only adds tables, or columns with defaults. Dropping
   or renaming something the previous release reads takes two releases: stop using it first, remove it in a later
   release. This is what makes a rollback by one release safe.
@@ -181,7 +185,7 @@ commits, issues, PRs, test fixtures, logs that get committed, or CI output:
 Tests use synthetic data (`tests/fixtures/`, `src/server/adapters/fakes/world.ts`); docs use placeholders like
 `<mac>.<tailnet>.ts.net`. The commit hook checks staged changes against generic patterns (cookies, tokens, `ts.net`
 names, emails) and against a private list of your own terms kept outside the repository
-(`.git/info/privacy-denylist`, refreshed by `/dl-maintenance`). CI runs the generic patterns on the whole tree.
+(`.git/info/privacy-denylist`, rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI runs the generic patterns on the whole tree.
 
 **Your GitHub account.** The repository is `dance-library` under your personal GitHub account. `gh` on this Mac may
 have another account active, so:
@@ -210,10 +214,12 @@ have another account active, so:
 | Merge only after your "merge"                     | —                        | `gh pr merge` asks for permission           | —                    | —             |
 | Repository stays private                          | —                        | blocks `gh repo … --visibility public`      | —                    | —             |
 
-4. A pre-push hook sees a force-push only as a non-fast-forward update; it refuses those to any branch.
+⁴ A pre-push hook sees a force-push only as a non-fast-forward update; it refuses those to any branch.
 
 - The git hooks are committed in `.githooks/` and turned on by `npm install` (`prepare` sets
-  `core.hooksPath=.githooks`). The guard logic is in `scripts/guards/`, with unit tests.
+  `core.hooksPath=.githooks`). The rules are in `scripts/lib/guards.ts` (unit-tested in
+  `tests/unit/guards.test.ts`); `scripts/guards/` holds the entry points the git hooks and the Claude Code hook call.
+  The checks run without git's `GIT_*` hook variables, so a test's temporary repository can never write to this one.
 - **Fast checks** (`npm run check:fast`): typecheck, lint, format, unit tests, traceability. **Full check**
   (`npm run verify`): fast checks plus integration and E2E tests, run before asking for "merge". CI runs everything
   that works on Linux; what only works on macOS stays in the local `npm run verify` (listed in `docs/testing.md`).

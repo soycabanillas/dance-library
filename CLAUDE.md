@@ -1,7 +1,28 @@
 # Dance Library — guide for Claude and other maintainers
 
-A personal web app, served from this Mac on `http://localhost:4747`, for collecting, shrinking,
-organizing and practicing with swing dance videos. There is one user and no login; it is reachable only from this Mac.
+A personal web app for collecting, shrinking, organizing and practicing with swing dance videos. It runs on this Mac
+as the login item `com.dancelibrary.app` on `http://localhost:4747`, serving the main checkout
+(`~/Developer/DanceVideos`); the two phones reach it through Tailscale (`tailscale serve`, ADR 0010). One user, no
+login. The real library is `~/Movies/Dance Library`.
+
+**Every change follows `docs/process.md`** through the project skills in `.claude/skills/` (all named `dl-…`; typing
+`/dl-` lists them). `docs/runbook.md` is the same procedures written for the user. Start there.
+
+## How work happens (summary of docs/process.md)
+
+- **Two gates.** Features and requirement changes: write the requirement and acceptance criteria, then **stop for
+  the user's OK**. Every change: build on a branch, open a PR, then **stop until the user says "merge"** in the chat.
+  Only then merge (`sh scripts/gh.sh pr merge <N> --squash`), deploy (`/dl-deploy`), tag and check health.
+- **Never on `main`.** Work in a worktree on its own branch; the main checkout stays on `main` and only the deploy
+  and rollback scripts change it. Never force-push, never `--no-verify`, never push the old `claude/phase-…` or
+  `claude/ig-…` branches.
+- **GitHub:** the private repository `dance-library`. Run `gh` as `sh scripts/gh.sh …` (it uses the token of the
+  account that owns `origin`, whichever gh account is active). The repository stays private.
+- **Versions:** an app change bumps `package.json` (minor for features and requirement changes, patch for fixes,
+  small changes and dependency updates) and adds a plain-language `CHANGELOG.md` section. Docs, tests, skills and
+  tooling alone get no version.
+- **Privacy:** no real collection names, usernames, IDs, cookies, emails, Tailscale machine or tailnet names in the
+  repository, issues, PRs or commit messages (§ 10). Tests use synthetic data.
 
 ## Commands
 
@@ -9,53 +30,74 @@ organizing and practicing with swing dance videos. There is one user and no logi
 | ------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `npm run dev`             | Server on :4748 using the gitignored `./dev-library`, plus the Vite dev server on http://127.0.0.1:5173 |
 | `npm start`               | Builds the client, then runs the production server on http://localhost:4747 (real library)              |
-| `npm run verify`          | **Run before every commit.** typecheck + lint + format check + unit/integration + e2e + traceability    |
+| `npm run check:fast`      | typecheck + lint + format check + unit tests + traceability (~15 s; the pre-commit hook runs it)        |
+| `npm run verify`          | **Before asking for "merge".** Fast checks + privacy + integration + E2E (~3 min)                       |
 | `npm test`                | Unit + integration tests (Vitest)                                                                       |
-| `npm run test:e2e`        | Builds the client, then runs Playwright (installed Google Chrome, temp library, fake download tools)    |
+| `npm run test:e2e`        | Builds the client, then Playwright: `chrome`, `webkit`, `iphone`, `pixel` projects, temp libraries      |
 | `npm run test:live`       | Opt-in network tests against real YouTube via yt-dlp. **Not** part of verify                            |
-| `npm run trace`           | Traceability check: every phase-1 requirement ID has a spec entry and a test, or is deferred            |
+| `npm run trace`           | Every active requirement ID (phases and § 12) has a spec entry and a test, or is deferred               |
 | `npm run trace:report`    | Writes `docs/traceability.md` (ID → tests matrix)                                                       |
 | `npm run migrations:lock` | Records the checksum of a **new** migration in `src/server/db/migrations.lock.json`                     |
+| `npm run check:privacy`   | Personal-data patterns in the tracked files (`--staged`, `--history` also exist)                        |
+| `npm run privacy:refresh` | Rebuilds the private denylist (`.git/info/privacy-denylist`) from the running app and Tailscale         |
+| `npm run check:release`   | The app changed → higher version and a changelog section (CI runs it on PRs)                            |
+| `npm run health`          | Read-only report on the running app: version, backups, disk, tools, log errors                          |
+| `npm run deploy`          | Main checkout only, after "merge": preflight, DB copy, install, health checks, tag (`/dl-deploy`)       |
+| `npm run rollback`        | Main checkout only: back to the previous tag, asking about the database (`/dl-rollback`)                |
 | `npm run format`          | Prettier write                                                                                          |
 
 ## Architecture in one screen
 
-- **Server** (`src/server`): Node 24 runs TypeScript directly (type stripping, so only erasable syntax: no
-  `enum`, `namespace` or constructor parameter properties; relative imports end in `.ts`). Fastify HTTP API on 127.0.0.1,
-  SQLite through `node:sqlite`, two background job queues (`network`: yt-dlp, spaced out; `process`: ffmpeg, one at a time).
+- **Server** (`src/server`): Node 24 runs TypeScript directly (type stripping, so only erasable syntax: no `enum`,
+  `namespace` or constructor parameter properties; relative imports end in `.ts`). Fastify HTTP API on 127.0.0.1,
+  SQLite through `node:sqlite`, background job queues (`network`: yt-dlp and gallery-dl, spaced out; `process`:
+  ffmpeg, one at a time). `GET /api/version` reports the running version and commit (MAC-3).
 - **Client** (`src/client`): React 19 + Vite. Hash router, mobile-first CSS, i18n dictionaries in `src/shared/i18n`.
-- **Shared** (`src/shared`): API types, URL parsing (source IDs), i18n and pure player logic. No Node or DOM APIs here.
-- **Domain logic** (`src/server/domain`): pure functions (shrink plan, filters, practice order, clips, trash, backup plan).
-  Unit-test these first.
-- **Adapters** (`src/server/adapters`): every external tool sits behind an interface: yt-dlp, ffmpeg/ffprobe, the Mac Trash,
-  system locale, volumes, tool updater. Fakes live in `src/server/adapters/fakes`.
+  A service worker (`src/client/sw`) makes it installable and keeps videos offline on the phones.
+- **Shared** (`src/shared`): API types, URL parsing (source IDs), i18n and pure player logic. No Node or DOM APIs.
+- **Domain logic** (`src/server/domain`): pure functions (shrink plan, filters, practice order, clips, trash, backup
+  plan). Unit-test these first.
+- **Adapters** (`src/server/adapters`): every external tool sits behind an interface: yt-dlp, gallery-dl listings,
+  ffmpeg/ffprobe, the Chrome sign-in reader, Tailscale, the Mac Trash, system locale and volumes, the tool updater.
+  Fakes live in `src/server/adapters/fakes`.
 - **Library on disk**: `<root>/library.sqlite`, `<root>/videos/<id>/{video.mp4,video.json,thumb.jpg,preview.mp4}`,
-  `<root>/Inbox`, `<root>/Originals`, `<root>/.trash`, `<root>/.work`, `<root>/logs`. See `docs/architecture.md`.
+  `<root>/Inbox`, `<root>/Originals`, `<root>/.trash`, `<root>/.work`, `<root>/logs`, `<root>/.deploy-backups`. See
+  `docs/architecture.md`.
+- **Tooling** (`scripts/`): guards for the hooks (`scripts/lib/guards.ts`, `scripts/guards/`), privacy, release,
+  deploy, rollback and health scripts, the login item (`scripts/launchd/`).
 
 ## Rules
 
-1. **Update the spec before the code.** Requirements live in `docs/requirements.md` (IDs like `ORG-3`); acceptance
-   criteria live in `docs/specs/<area>.md`. Change those first, then tests, then code.
+1. **Update the spec before the code.** Requirements live in `docs/requirements.md` (IDs like `ORG-3`; new ones in
+   § 12 "Since 1.0.0"); acceptance criteria in `docs/specs/<area>.md`. Change those first, then tests, then code.
 2. **Every requirement ID needs tests.** Test titles start with the ID: `it('ORG-3: lists videos without a value…')`.
-   Several IDs: `'ADD-1, LNK-6: …'`. `npm run trace` fails if a phase-1 ID has no test, unless `docs/plan.md` defers it
-   with a reason.
-3. **Never weaken or delete a test to get green.** Fix the code, or change the spec first and explain why in
-   `docs/progress-log.md`. `.only` fails the traceability check; `.skip` does not count as coverage.
-4. **Run `npm run verify` before every commit.** Commit only when it is green. Local commits only; never push.
-5. **Tests never touch real user folders.** Tests use temp dirs (the library root guard throws otherwise), fake yt-dlp,
-   and a fake Trash. Nothing in tests may touch `~/Movies`, `~/Downloads` or the Mac Trash.
-6. **Migrations are append-only.** Never edit a migration once committed; add `NNNN_name.sql`, then run
-   `npm run migrations:lock`. The runner refuses to start if an applied migration changed.
-7. **The backup format is versioned** (`backup-manifest.json` → `formatVersion`). The restore-from-fixture test in
-   `tests/integration/backup-restore.test.ts` must keep passing for every old version.
-8. **i18n:** every user-visible string goes through `t('key')`, and `en` and `es` have the same keys (tested).
-9. **External tools only through adapters**, so they can be faked. No `child_process` in `src/` outside `src/server/adapters` (dev scripts and test helpers may run tools directly).
-10. Record decisions you make alone in `docs/progress-log.md`; record lasting ones as an ADR in `docs/decisions/`.
+   Several IDs: `'ADD-1, LNK-6: …'`. `npm run trace` fails if an active ID has no test, unless `docs/plan.md` defers
+   it with a reason; CI refuses `In progress` rows.
+3. **Never weaken, skip or delete a test to get green**, locally or in CI. Fix the code, or change the requirement
+   first (`/dl-change-requirement`) and name the removed test in the PR. `.only` fails the traceability check;
+   `.skip` does not count as coverage.
+4. **Commits go through the pre-commit hook** (fast checks, privacy, protected files); run `npm run verify` before
+   asking for "merge". Never bypass a hook.
+5. **Tests never touch real user folders.** Temp dirs only (the library root guard throws otherwise), fake yt-dlp,
+   a fake Trash. Nothing in tests may touch `~/Movies`, `~/Downloads` or the Mac Trash.
+6. **Migrations are append-only and additive.** Never edit one once it is on `main`; add `NNNN_name.sql`, then run
+   `npm run migrations:lock`. Dropping or renaming takes two releases (rollback safety, process § 9).
+7. **The backup format is versioned** (`backup-manifest.json` → `formatVersion`). `tests/fixtures/backup-v1/` never
+   changes, and restoring it must keep passing.
+8. **The previous phone app keeps working for one release**: new request fields optional, responses only gain
+   fields, nothing the previous release uses is removed in the same release.
+9. **i18n:** every user-visible string goes through `t('key')`, and `en` and `es` have the same keys (tested).
+10. **External tools only through adapters**, so they can be faked. No `child_process` in `src/` outside
+    `src/server/adapters` (scripts and test helpers may run tools directly).
+11. **Notes:** each change's story goes in its PR description (it becomes the squash commit). Lasting decisions get
+    an ADR in `docs/decisions/`. The phases' diary (`docs/history/`) is closed.
 
 ## Where things are
 
-- `docs/requirements.md`: what the app does (source of truth)
-- `docs/specs/*.md`: acceptance criteria per requirement ID
+- `docs/process.md`: the protocol (gates, kinds of change, versions, deploy, compatibility, privacy, enforcement)
+- `docs/runbook.md`: the procedures for the user; `.claude/skills/dl-*`: the same for Claude
+- `docs/requirements.md`: what the app does (source of truth); `docs/specs/*.md`: acceptance criteria per ID
 - `docs/plan.md`: task checklist mapped to IDs, plus deferred items
-- `docs/architecture.md`, `docs/testing.md`, `docs/decisions/`
-- `docs/progress-log.md`: dated log of work, decisions and blockers
+- `docs/architecture.md`, `docs/testing.md` (what CI runs, what only the Mac runs), `docs/decisions/`
+- `CHANGELOG.md`: one section per release; tags `vX.Y.Z`
+- `docs/history/progress-log-phases-1-3.md`: the build phases' dated log
