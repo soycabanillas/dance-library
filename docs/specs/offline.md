@@ -45,7 +45,8 @@ Words used below:
 - The app notices it's offline when a request to the Mac fails or takes longer than 6 seconds. It then shows the
   banner "Offline: showing the videos kept on this device". It checks again every 15 seconds and when the network
   comes back, and the banner goes away when the Mac answers.
-- Offline, the app opens from the home screen or from the phone address in the browser.
+- Offline, the app opens from the home screen or from the phone address in the browser, in the language last used
+  (the page keeps the last settings it got).
 - Offline, Library, New and Practice show the **offline videos**: thumbnail, title, length and practice position,
   sorted by practice position and then by title, with a search box over titles.
 - A video page offline shows the details as of the last sync and plays the video with **every practice tool**:
@@ -83,6 +84,7 @@ Words used below:
   short on space".
 - Each offline video has **Remove**:
   - for a marked video, it turns Keep offline off on the Mac and deletes the copy (needs a connection);
-  - for a video kept because of the practice list, it says so and points to the N setting.
+  - for a video kept because of the practice list, it says so and points to the N setting;
+  - for a video that's both, it turns Keep offline off on the Mac; the copy stays while it's in the top N.
 - **Remove all from this device** deletes every copy and turns off "Keep offline copies on this device". It works
   offline too.

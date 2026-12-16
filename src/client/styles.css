@@ -190,6 +190,10 @@ label {
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
+  /* Installed on iPhone the page runs under the status bar and around the notch (OFF-1). */
+  padding-top: max(6px, env(safe-area-inset-top));
+  padding-left: max(10px, env(safe-area-inset-left));
+  padding-right: max(10px, env(safe-area-inset-right));
 }
 .app-header .brand {
   font-weight: 700;
@@ -228,6 +232,9 @@ label {
 }
 main {
   padding: 12px;
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
   max-width: 1500px;
   margin: 0 auto;
 }
@@ -875,4 +882,35 @@ main {
 html.player-fills-window,
 html.player-fills-window body {
   overflow: hidden;
+}
+
+/* Offline (OFF) */
+.offline-banner {
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  padding: 6px 12px;
+  text-align: center;
+  font-size: 0.9rem;
+}
+.sync-pill {
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.badge.offline {
+  background: var(--ok);
+  color: #06210f;
+}
+fieldset.plain {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.offline-thumb {
+  width: 64px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 4px;
 }

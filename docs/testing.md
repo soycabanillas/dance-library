@@ -31,6 +31,13 @@
   `pixel` (4795, Chrome with Pixel 7 emulation) run the phone specs (`phones-*.spec.ts`, `offline.spec.ts`).
   `instagram-sync.spec.ts` is Chrome-only (it uses the DevTools protocol, like Claude in Chrome), and
   `phones-touch.spec.ts` runs only on the phone projects. `npx playwright test --project webkit` runs one project.
+- **Service worker in E2E:** the built app registers `/sw.js` (OFF-1). Requests a service worker handles can't be
+  intercepted with `page.route`, so `serviceWorkers: 'block'` is the default; `offline.spec.ts` sets `'allow'` and
+  goes offline with `context.setOffline(true)` (the page and the worker both lose the network).
+- **Touch in E2E:** in the Pixel project a finger is a real touch through the DevTools protocol
+  (`Input.dispatchTouchEvent`); Playwright's WebKit can only tap, so the iPhone project sends a press as touch
+  pointer events. iOS-only CSS (`-webkit-touch-callout`) and iPhone's lack of element full screen are checked in the
+  iOS Simulator instead (manual checklist in the README).
 - **Several app instances:** the E2E restore test starts a second `tests/e2e/server.ts` on port 4798 with an empty
   temp library. Every E2E server deletes its temp library when it gets SIGTERM.
 - **Login item:** `tests/unit/launchd.test.ts` renders the plist into a temp folder and runs `plutil -lint`; the

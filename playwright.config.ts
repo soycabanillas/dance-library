@@ -25,6 +25,9 @@ export default defineConfig({
   use: {
     headless: true,
     trace: 'retain-on-failure',
+    // The built app registers a service worker (OFF-1). Requests it handles can't be intercepted with page.route,
+    // so it's off by default; offline.spec.ts turns it on.
+    serviceWorkers: 'block',
   },
   projects: [
     {

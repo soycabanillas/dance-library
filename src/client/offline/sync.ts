@@ -1,0 +1,224 @@
+// The page-driven sync of offline copies (OFF-4, ADR 0012): asks the Mac what to keep, then downloads, refreshes and
+// removes copies, one video at a time. Only one sync runs at a time.
+import {
+  metaUrl,
+  OFFLINE_CACHE,
+  planOfflineSync,
+  type OfflineCopy,
+  type OfflineItem,
+  type OfflineList,
+} from '../../shared/offline.ts';
+import type { VideoDetail } from '../../shared/types.ts';
+import { checkConnection } from './connection.ts';
+import {
+  copyUrls,
+  deleteUrls,
+  deviceKeepsCopies,
+  listCopies,
+  removeCopy,
+  tellWorker,
+} from './store.ts';
+
+export interface SyncStatus {
+  running: boolean;
+  /** Videos handled in this sync, of `total` to download or refresh. */
+  done: number;
+  total: number;
+  /** The video being downloaded now. */
+  current: { id: string; title: string; received: number; size: number } | null;
+  /** Why the last sync stopped early. */
+  error: 'quota' | 'failed' | null;
+  lastSync: string | null;
+}
+
+export class QuotaError extends Error {}
+
+const isQuota = (e: unknown) =>
+  e instanceof QuotaError ||
+  (e instanceof DOMException && (e.name === 'QuotaExceededError' || e.code === 22));
+
+/** Fetches `url` and stores it, counting bytes as they arrive. Returns the bytes stored. */
+async function store(cache: Cache, url: string, onBytes?: (n: number) => void): Promise<number> {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok || !res.body) throw new Error(`${url}: ${res.status}`);
+  let n = 0;
+  const counted = res.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, ctl) {
+        n += chunk.byteLength;
+        onBytes?.(n);
+        ctl.enqueue(chunk);
+      },
+    }),
+  );
+  const headers = new Headers(res.headers);
+  try {
+    await cache.put(url, new Response(counted, { status: 200, headers }));
+  } catch (e) {
+    if (isQuota(e)) throw new QuotaError('quota');
+    throw e;
+  }
+  return n;
+}
+
+function copyOf(item: OfflineItem, detail: VideoDetail, bytes: number): OfflineCopy {
+  return {
+    id: item.id,
+    title: detail.title,
+    reason: item.reason,
+    practicePosition: detail.practicePosition,
+    videoUrl: item.videoUrl,
+    thumbUrl: item.thumbUrl,
+    previewUrl: item.previewUrl,
+    bytes,
+    syncedAt: new Date().toISOString(),
+    card: {
+      id: detail.id,
+      kind: detail.kind,
+      status: detail.status,
+      title: detail.title,
+      durationMs: detail.durationMs,
+      width: detail.width,
+      height: detail.height,
+      thumbUrl: detail.thumbUrl,
+      previewUrl: detail.previewUrl,
+      practicePosition: detail.practicePosition,
+      createdAt: detail.createdAt,
+      recordedAt: detail.recordedAt,
+      sourceSite: detail.sourceSite,
+      error: detail.error,
+    },
+  };
+}
+
+async function putJson(cache: Cache, url: string, data: unknown): Promise<number> {
+  const body = JSON.stringify(data);
+  try {
+    await cache.put(url, new Response(body, { headers: { 'content-type': 'application/json' } }));
+  } catch (e) {
+    if (isQuota(e)) throw new QuotaError('quota');
+    throw e;
+  }
+  return body.length;
+}
+
+async function detailOf(id: string): Promise<{ detail: VideoDetail; json: string }> {
+  const res = await fetch(`/api/videos/${encodeURIComponent(id)}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`details ${id}: ${res.status}`);
+  const json = await res.text();
+  return { detail: JSON.parse(json) as VideoDetail, json };
+}
+
+export class OfflineSync {
+  status: SyncStatus = {
+    running: false,
+    done: 0,
+    total: 0,
+    current: null,
+    error: null,
+    lastSync: null,
+  };
+  private readonly listeners = new Set<(s: SyncStatus) => void>();
+  private again = false;
+
+  subscribe(cb: (s: SyncStatus) => void): () => void {
+    this.listeners.add(cb);
+    cb(this.status);
+    return () => this.listeners.delete(cb);
+  }
+
+  private set(p: Partial<SyncStatus>): void {
+    this.status = { ...this.status, ...p };
+    for (const l of this.listeners) l(this.status);
+  }
+
+  /** Runs a sync now, or once more after the one running (a mark changed meanwhile). */
+  async run(): Promise<void> {
+    if (!deviceKeepsCopies()) return;
+    if (this.status.running) {
+      this.again = true;
+      return;
+    }
+    this.set({ running: true, done: 0, total: 0, current: null, error: null });
+    try {
+      do {
+        this.again = false;
+        await this.once();
+      } while (this.again && deviceKeepsCopies());
+      this.set({ lastSync: new Date().toISOString() });
+    } catch (e) {
+      this.set({ error: isQuota(e) ? 'quota' : 'failed' });
+      if (!isQuota(e)) void checkConnection();
+    } finally {
+      this.set({ running: false, current: null });
+    }
+  }
+
+  private async once(): Promise<void> {
+    const res = await fetch('/api/offline', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`offline list: ${res.status}`);
+    const list = (await res.json()) as OfflineList;
+    const actions = planOfflineSync(list.items, await listCopies());
+    const cache = await caches.open(OFFLINE_CACHE);
+    this.set({ total: actions.filter((a) => a.kind !== 'remove').length, done: 0 });
+    for (const a of actions) {
+      if (!deviceKeepsCopies()) return;
+      if (a.kind === 'remove') {
+        const copy = (await listCopies()).find((c) => c.id === a.id);
+        if (copy) await removeCopy(copy);
+        continue;
+      }
+      if (a.kind === 'download') await this.download(cache, a.item, a.replaces);
+      else await this.refresh(cache, a.item, a.copy);
+      this.set({ done: this.status.done + 1 });
+    }
+  }
+
+  private async download(
+    cache: Cache,
+    item: OfflineItem,
+    replaces: OfflineCopy | null,
+  ): Promise<void> {
+    const urls = copyUrls(item).filter((u) => u !== metaUrl(item.id));
+    this.set({ current: { id: item.id, title: item.title, received: 0, size: item.size } });
+    try {
+      let bytes = await store(cache, item.videoUrl, (n) =>
+        this.set({ current: { id: item.id, title: item.title, received: n, size: item.size } }),
+      );
+      if (item.thumbUrl) bytes += await store(cache, item.thumbUrl);
+      if (item.previewUrl) bytes += await store(cache, item.previewUrl);
+      const { detail, json } = await detailOf(item.id);
+      bytes += await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
+      // Written last: from now on the copy counts.
+      await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
+    } catch (e) {
+      // Nothing half-stored stays behind; the old copy (if any) is kept as it was.
+      const keep = new Set(replaces ? copyUrls(replaces) : []);
+      await deleteUrls(urls.filter((u) => !keep.has(u)));
+      throw e;
+    }
+    if (replaces) {
+      const now = new Set(copyUrls(item));
+      await deleteUrls(copyUrls(replaces).filter((u) => !now.has(u)));
+    }
+    tellWorker();
+  }
+
+  /** Same file: new details, and a new thumbnail or preview if they changed. */
+  private async refresh(cache: Cache, item: OfflineItem, copy: OfflineCopy): Promise<void> {
+    let bytes = copy.bytes;
+    const swap = async (now: string | null, before: string | null) => {
+      if (now === before) return;
+      if (now) bytes += await store(cache, now);
+      if (before) await cache.delete(before);
+    };
+    await swap(item.thumbUrl, copy.thumbUrl);
+    await swap(item.previewUrl, copy.previewUrl);
+    const { detail, json } = await detailOf(item.id);
+    await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
+    await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
+    tellWorker();
+  }
+}
+
+export const offlineSync = new OfflineSync();

@@ -75,6 +75,8 @@ export interface VideoDetail extends VideoCard {
   deletedAt: string | null;
   /** True when a "keep as link only" file is in the trash and can be restored. */
   hasTrashedFile: boolean;
+  /** Phones keep it offline (OFF-2). */
+  keepOffline: boolean;
 }
 
 export type SortKey = 'added' | 'recorded' | 'title' | 'length';

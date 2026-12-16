@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { formatDuration } from '../../shared/format.ts';
 import type { VideoCard } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { OfflineLibrary } from '../components/OfflineLibrary.tsx';
 import { useLoad } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
+import { useOffline } from '../offline/context.tsx';
 import { href, navigate } from '../router.ts';
 
 /** The ordered practice list (PRC-1) and "play in order" (PRC-2). */
@@ -12,7 +14,16 @@ export function PracticePage() {
   const { data: list, setData } = useLoad(() => api.practice(), []);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  const { offline } = useOffline();
 
+  // Offline: the videos this device keeps, practice list first (OFF-3).
+  if (offline)
+    return (
+      <div data-testid="practice-page">
+        <h1>{t('practice.title')}</h1>
+        <OfflineLibrary />
+      </div>
+    );
   if (!list) return <p className="muted">{t('common.loading')}</p>;
   const ids = list.map((v) => v.id);
   const reorder = (order: string[]) => void api.practiceReorder(order).then(setData);

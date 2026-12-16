@@ -31,6 +31,8 @@ export interface BulkRequest {
   addTags?: string[];
   removeTags?: string[];
   addToPractice?: boolean;
+  /** Keep offline on phones (OFF-2), or stop; linked videos are skipped. */
+  keepOffline?: boolean;
   trash?: boolean;
 }
 
@@ -232,6 +234,7 @@ export function createVideosService(ctx: AppContext) {
         updatedAt: r.updated_at,
         deletedAt: r.deleted_at,
         hasTrashedFile,
+        keepOffline: r.keep_offline === 1,
       };
     },
 
@@ -320,6 +323,7 @@ export function createVideosService(ctx: AppContext) {
       service.refreshSearch(ids);
       service.touch(ids);
       if (req.addToPractice) ctx.services.practice.add(ids);
+      if (req.keepOffline !== undefined) ctx.services.offline.setKeep(ids, req.keepOffline);
       if (req.trash) for (const id of ids) ctx.services.trash.trashVideo(id, 'deleted');
       return { updated: ids.length };
     },

@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CategoryGroup, SortKey, Tag, VideoCard as Card } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { EMPTY_FILTERS, Filters, type FilterState } from '../components/Filters.tsx';
+import { OfflineLibrary } from '../components/OfflineLibrary.tsx';
 import { VideoCard } from '../components/VideoCard.tsx';
 import { useInterval, useToast } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
+import { useOffline } from '../offline/context.tsx';
 
 interface ViewState {
   q: string;
@@ -47,6 +49,7 @@ export function LibraryPage({ view }: { view: 'all' | 'new' }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [toast, showToast] = useToast();
+  const { offline, syncNow } = useOffline();
   const [debouncedQ, setDebouncedQ] = useState(state.q);
   const seq = useRef(0);
 
@@ -134,6 +137,9 @@ export function LibraryPage({ view }: { view: 'all' | 'new' }) {
   const allValues = groups.flatMap((g) =>
     g.values.map((v) => ({ ...v, label: `${g.name}: ${v.path}` })),
   );
+
+  // Offline, the library is what this device keeps (OFF-3).
+  if (offline) return <OfflineLibrary />;
 
   return (
     <div className={`library${state.showFilters ? ' with-filters' : ''}`}>
@@ -289,6 +295,22 @@ export function LibraryPage({ view }: { view: 'all' | 'new' }) {
               onClick={() => void bulk({ ids: selected, addToPractice: true })}
             >
               {t('bulk.addToPractice')}
+            </button>
+            <button
+              type="button"
+              disabled={!selected.length}
+              data-testid="bulk-keep-offline"
+              onClick={() => void bulk({ ids: selected, keepOffline: true }).then(syncNow)}
+            >
+              {t('bulk.keepOffline')}
+            </button>
+            <button
+              type="button"
+              disabled={!selected.length}
+              data-testid="bulk-no-offline"
+              onClick={() => void bulk({ ids: selected, keepOffline: false }).then(syncNow)}
+            >
+              {t('bulk.dontKeepOffline')}
             </button>
             <button
               type="button"

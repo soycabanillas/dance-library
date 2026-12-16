@@ -34,6 +34,8 @@ import type {
   VideoQuery,
   Volume,
 } from '../shared/types.ts';
+import type { OfflineList } from '../shared/offline.ts';
+import { reportAnswer, reportNoAnswer, watchRequest } from './offline/connection.ts';
 import { TransferError, type UploadTransport } from './upload/queue.ts';
 
 export class ApiError extends Error {
@@ -45,11 +47,21 @@ export class ApiError extends Error {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    headers: body !== undefined ? { 'content-type': 'application/json' } : {},
-    body: body !== undefined ? JSON.stringify(body) : null,
-  });
+  let res: Response;
+  try {
+    // A request the Mac doesn't answer in 6 seconds makes the app check whether it's offline (OFF-3).
+    res = await watchRequest(
+      fetch(path, {
+        method,
+        headers: body !== undefined ? { 'content-type': 'application/json' } : {},
+        body: body !== undefined ? JSON.stringify(body) : null,
+      }),
+    );
+  } catch {
+    reportNoAnswer();
+    throw new ApiError(0, 'Needs a connection to the Mac');
+  }
+  reportAnswer(res);
   const text = await res.text();
   const data: unknown = text ? JSON.parse(text) : null;
   if (!res.ok) {
@@ -99,8 +111,13 @@ export const api = {
     addTags?: string[];
     removeTags?: string[];
     addToPractice?: boolean;
+    keepOffline?: boolean;
     trash?: boolean;
   }) => post<{ updated: number }>('/api/videos/bulk', b),
+  // Offline copies on phones (OFF-2)
+  setKeepOffline: (id: string, keep: boolean) =>
+    put<VideoDetail>(`/api/videos/${id}/offline`, { keep }),
+  offline: () => get<OfflineList>('/api/offline'),
   deleteVideo: (id: string) => del<{ ok: true }>(`/api/videos/${id}`),
 
   addMarker: (id: string, timeMs: number, label: string) =>

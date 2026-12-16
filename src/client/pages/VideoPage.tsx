@@ -8,6 +8,7 @@ import { Player, type PlayerHandle } from '../components/Player.tsx';
 import { TagInput } from '../components/TagInput.tsx';
 import { useInterval, useLoad, useToast } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
+import { useOffline } from '../offline/context.tsx';
 import { href, navigate } from '../router.ts';
 
 /** Player + practice tools + details for one video. `practice` adds Previous/Next through the practice list (PRC-2). */
@@ -16,6 +17,7 @@ export function VideoPage({ id, practice }: { id: string; practice: boolean }) {
   const { data: video, error, reload, setData } = useLoad(() => api.video(id), [id]);
   const { data: groups } = useLoad<CategoryGroup[]>(() => api.categories(), [id]);
   const [toast, showToast] = useToast();
+  const { offline } = useOffline();
   const player = useRef<PlayerHandle>(null);
   const [nav, setNav] = useState<{
     prev: string | null;
@@ -35,7 +37,12 @@ export function VideoPage({ id, practice }: { id: string; practice: boolean }) {
   const busy = !!video && !['ready', 'linked', 'error'].includes(video.status);
   useInterval(() => void reload(), 2000, busy);
 
-  if (error) return <p className="error">{t('video.notFound')}</p>;
+  if (error)
+    return (
+      <p className="error" data-testid="video-error">
+        {offline ? t('offline.notAvailable') : t('video.notFound')}
+      </p>
+    );
   if (!video) return <p className="muted">{t('common.loading')}</p>;
 
   const update = (v: VideoDetail) => setData(v);
@@ -74,6 +81,11 @@ export function VideoPage({ id, practice }: { id: string; practice: boolean }) {
           </div>
         )}
         <h1 data-testid="video-title">{video.title}</h1>
+        {offline && (
+          <p className="warning" data-testid="offline-readonly">
+            {t('offline.needsConnection')}
+          </p>
+        )}
         {canPlay ? (
           <Player
             key={video.id}
@@ -92,36 +104,54 @@ export function VideoPage({ id, practice }: { id: string; practice: boolean }) {
             </p>
           </div>
         )}
-        <Markers video={video} player={canPlay ? player : null} onChange={() => void reload()} />
-        {canPlay && <Loops video={video} player={player} onChange={() => void reload()} />}
+        <Markers
+          video={video}
+          player={canPlay ? player : null}
+          onChange={() => void reload()}
+          readOnly={offline}
+        />
         {canPlay && (
+          <Loops video={video} player={player} onChange={() => void reload()} readOnly={offline} />
+        )}
+        {canPlay && !offline && (
           <ThumbnailTools video={video} player={player} onChange={update} toast={showToast} />
         )}
       </section>
       <aside>
         <Details
           video={video}
+          readOnly={offline}
           onSaved={(v) => {
             update(v);
             showToast(t('common.saved'));
           }}
         />
-        <div className="panel">
-          <h2 style={{ marginTop: 0 }}>{t('video.categories')}</h2>
-          {groups && (
-            <CategoryPicker
-              groups={groups}
-              selected={video.categories.map((c) => c.valueId)}
-              onChange={(ids) => void api.setCategories(video.id, ids).then(update)}
+        {offline ? (
+          <div className="panel" data-testid="offline-categories">
+            <h2 style={{ marginTop: 0 }}>{t('video.categories')}</h2>
+            <p>{video.categories.map((c) => c.path).join(' · ') || t('common.none')}</p>
+            <h2>{t('video.tags')}</h2>
+            <p>{video.tags.join(', ') || t('common.none')}</p>
+          </div>
+        ) : (
+          <div className="panel">
+            <h2 style={{ marginTop: 0 }}>{t('video.categories')}</h2>
+            {groups && (
+              <CategoryPicker
+                groups={groups}
+                selected={video.categories.map((c) => c.valueId)}
+                onChange={(ids) => void api.setCategories(video.id, ids).then(update)}
+              />
+            )}
+            <h2>{t('video.tags')}</h2>
+            <TagInput
+              tags={video.tags}
+              onChange={(tags) => void api.setTags(video.id, tags).then(update)}
             />
-          )}
-          <h2>{t('video.tags')}</h2>
-          <TagInput
-            tags={video.tags}
-            onChange={(tags) => void api.setTags(video.id, tags).then(update)}
-          />
-        </div>
-        <Actions video={video} onChange={() => void reload()} toast={showToast} />
+          </div>
+        )}
+        <KeepOffline video={video} onChange={update} />
+        {!offline && <Actions video={video} onChange={() => void reload()} toast={showToast} />}
         <Source video={video} />
       </aside>
       {toast && <div className="toast">{toast}</div>}
@@ -152,7 +182,15 @@ function LinkedPanel({ video }: { video: VideoDetail }) {
   );
 }
 
-function Details({ video, onSaved }: { video: VideoDetail; onSaved: (v: VideoDetail) => void }) {
+function Details({
+  video,
+  readOnly,
+  onSaved,
+}: {
+  video: VideoDetail;
+  readOnly: boolean;
+  onSaved: (v: VideoDetail) => void;
+}) {
   const t = useT();
   const [form, setForm] = useState({
     title: video.title,
@@ -184,37 +222,45 @@ function Details({ video, onSaved }: { video: VideoDetail; onSaved: (v: VideoDet
       }}
     >
       <h2 style={{ marginTop: 0 }}>{t('video.details')}</h2>
-      <label className="field">
-        <span>{t('video.title')}</span>
-        <input value={form.title} onChange={set('title')} name="title" required />
-      </label>
-      <label className="field">
-        <span>{t('video.notes')}</span>
-        <textarea value={form.notes} onChange={set('notes')} name="notes" />
-      </label>
-      <div className="row">
-        <label className="field" style={{ flex: 1 }}>
-          <span>{t('video.songTitle')}</span>
-          <input value={form.songTitle} onChange={set('songTitle')} name="songTitle" />
+      {/* Offline the details are those of the last sync, and can't be changed (OFF-3). */}
+      <fieldset className="plain" disabled={readOnly}>
+        <label className="field">
+          <span>{t('video.title')}</span>
+          <input value={form.title} onChange={set('title')} name="title" required />
         </label>
-        <label className="field" style={{ flex: 1 }}>
-          <span>{t('video.songArtist')}</span>
-          <input value={form.songArtist} onChange={set('songArtist')} name="songArtist" />
+        <label className="field">
+          <span>{t('video.notes')}</span>
+          <textarea value={form.notes} onChange={set('notes')} name="notes" />
         </label>
-      </div>
-      <label className="field">
-        <span>{t('video.recordedAt')}</span>
-        <input type="date" value={form.recordedAt} onChange={set('recordedAt')} name="recordedAt" />
-      </label>
-      <p className="muted" style={{ fontSize: '0.85rem' }}>
-        {t('video.length')}: {formatDuration(video.durationMs)}
-        {video.fileSize ? ` · ${t('video.size')}: ${formatBytes(video.fileSize)}` : ''}
-        {video.width ? ` · ${video.width}×${video.height}` : ''}
-        {video.fps ? ` · ${Math.round(video.fps)} fps` : ''}
-      </p>
-      <button type="submit" className="primary" data-testid="save-details">
-        {t('common.save')}
-      </button>
+        <div className="row">
+          <label className="field" style={{ flex: 1 }}>
+            <span>{t('video.songTitle')}</span>
+            <input value={form.songTitle} onChange={set('songTitle')} name="songTitle" />
+          </label>
+          <label className="field" style={{ flex: 1 }}>
+            <span>{t('video.songArtist')}</span>
+            <input value={form.songArtist} onChange={set('songArtist')} name="songArtist" />
+          </label>
+        </div>
+        <label className="field">
+          <span>{t('video.recordedAt')}</span>
+          <input
+            type="date"
+            value={form.recordedAt}
+            onChange={set('recordedAt')}
+            name="recordedAt"
+          />
+        </label>
+        <p className="muted" style={{ fontSize: '0.85rem' }}>
+          {t('video.length')}: {formatDuration(video.durationMs)}
+          {video.fileSize ? ` · ${t('video.size')}: ${formatBytes(video.fileSize)}` : ''}
+          {video.width ? ` · ${video.width}×${video.height}` : ''}
+          {video.fps ? ` · ${Math.round(video.fps)} fps` : ''}
+        </p>
+        <button type="submit" className="primary" data-testid="save-details">
+          {t('common.save')}
+        </button>
+      </fieldset>
     </form>
   );
 }
@@ -223,10 +269,13 @@ function Markers({
   video,
   player,
   onChange,
+  readOnly,
 }: {
   video: VideoDetail;
   player: React.RefObject<PlayerHandle | null> | null;
   onChange: () => void;
+  /** Offline: markers can be jumped to, not added or changed (OFF-3). */
+  readOnly: boolean;
 }) {
   const t = useT();
   const [label, setLabel] = useState('');
@@ -252,28 +301,30 @@ function Markers({
   return (
     <div className="panel" data-testid="markers">
       <h2 style={{ marginTop: 0 }}>{t('player.markers')}</h2>
-      <div className="row">
-        {linked && (
+      {!readOnly && (
+        <div className="row">
+          {linked && (
+            <input
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              placeholder="1:23"
+              aria-label={t('player.time')}
+              style={{ width: 80 }}
+            />
+          )}
           <input
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            placeholder="1:23"
-            aria-label={t('player.time')}
-            style={{ width: 80 }}
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder={t('player.markerLabel')}
+            aria-label={t('player.markerLabel')}
+            data-testid="marker-label"
+            onKeyDown={(e) => e.key === 'Enter' && void add()}
           />
-        )}
-        <input
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          placeholder={t('player.markerLabel')}
-          aria-label={t('player.markerLabel')}
-          data-testid="marker-label"
-          onKeyDown={(e) => e.key === 'Enter' && void add()}
-        />
-        <button type="button" onClick={() => void add()} data-testid="add-marker">
-          {t('player.addMarker')}
-        </button>
-      </div>
+          <button type="button" onClick={() => void add()} data-testid="add-marker">
+            {t('player.addMarker')}
+          </button>
+        </div>
+      )}
       {video.markers.length === 0 ? (
         <p className="muted">{t('player.noMarkers')}</p>
       ) : (
@@ -284,6 +335,7 @@ function Markers({
               marker={m}
               onOpen={() => open(m)}
               onChange={onChange}
+              readOnly={readOnly}
               linkedHref={
                 linked && video.sourceUrl
                   ? sourceUrlAt({ url: video.sourceUrl, key: video.sourceKey }, m.timeMs / 1000)
@@ -302,11 +354,13 @@ function MarkerRow({
   onOpen,
   onChange,
   linkedHref,
+  readOnly,
 }: {
   marker: Marker;
   onOpen: () => void;
   onChange: () => void;
   linkedHref: string | null;
+  readOnly: boolean;
 }) {
   const t = useT();
   const [editing, setEditing] = useState(false);
@@ -361,19 +415,23 @@ function MarkerRow({
       ) : (
         <>
           <span className="grow">{marker.label}</span>
-          <button type="button" className="link" onClick={() => setEditing(true)}>
-            {t('common.edit')}
-          </button>
+          {!readOnly && (
+            <button type="button" className="link" onClick={() => setEditing(true)}>
+              {t('common.edit')}
+            </button>
+          )}
         </>
       )}
-      <button
-        type="button"
-        className="link"
-        onClick={() => void api.deleteMarker(marker.id).then(onChange)}
-        aria-label={t('common.delete')}
-      >
-        ×
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          className="link"
+          onClick={() => void api.deleteMarker(marker.id).then(onChange)}
+          aria-label={t('common.delete')}
+        >
+          ×
+        </button>
+      )}
     </li>
   );
 }
@@ -382,10 +440,13 @@ function Loops({
   video,
   player,
   onChange,
+  readOnly,
 }: {
   video: VideoDetail;
   player: React.RefObject<PlayerHandle | null>;
   onChange: () => void;
+  /** Offline: saved loops can be used and A–B set, but nothing saved (OFF-3). */
+  readOnly: boolean;
 }) {
   const t = useT();
   const [name, setName] = useState('');
@@ -407,7 +468,13 @@ function Loops({
           aria-label={t('player.loopName')}
           data-testid="loop-name"
         />
-        <button type="button" onClick={() => void save()} data-testid="save-loop">
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={readOnly}
+          title={readOnly ? t('offline.needsConnection') : undefined}
+          data-testid="save-loop"
+        >
           {t('player.saveLoop')}
         </button>
       </div>
@@ -425,24 +492,28 @@ function Loops({
                 {formatDuration(l.startMs, true)}–{formatDuration(l.endMs, true)}
               </button>
               <span className="grow">{l.name}</span>
-              <button
-                type="button"
-                className="link"
-                onClick={() => {
-                  const n = window.prompt(t('player.loopName'), l.name);
-                  if (n) void api.updateLoop(l.id, { name: n }).then(onChange);
-                }}
-              >
-                {t('common.rename')}
-              </button>
-              <button
-                type="button"
-                className="link"
-                onClick={() => void api.deleteLoop(l.id).then(onChange)}
-                aria-label={t('common.delete')}
-              >
-                ×
-              </button>
+              {!readOnly && (
+                <>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      const n = window.prompt(t('player.loopName'), l.name);
+                      if (n) void api.updateLoop(l.id, { name: n }).then(onChange);
+                    }}
+                  >
+                    {t('common.rename')}
+                  </button>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => void api.deleteLoop(l.id).then(onChange)}
+                    aria-label={t('common.delete')}
+                  >
+                    ×
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ul>
@@ -551,6 +622,58 @@ function ThumbnailTools({
           style={{ width: 200, marginTop: 8, borderRadius: 6 }}
         />
       )}
+    </div>
+  );
+}
+
+/** Keep offline on phones (OFF-2). The mark is saved on the Mac; this device syncs right away. */
+function KeepOffline({
+  video,
+  onChange,
+}: {
+  video: VideoDetail;
+  onChange: (v: VideoDetail) => void;
+}) {
+  const t = useT();
+  const { offline, stored, syncNow } = useOffline();
+  const linked = video.kind !== 'local';
+  // Shown at once; put back if the Mac refuses.
+  const [on, setOn] = useState(video.keepOffline);
+  useEffect(() => setOn(video.keepOffline), [video.keepOffline]);
+  const change = (keep: boolean) => {
+    setOn(keep);
+    api
+      .setKeepOffline(video.id, keep)
+      .then((v) => {
+        onChange(v);
+        syncNow();
+      })
+      .catch(() => setOn(!keep));
+  };
+  return (
+    <div className="panel" data-testid="keep-offline-panel">
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={on && !linked}
+          disabled={linked || offline || !!video.deletedAt}
+          onChange={(e) => change(e.target.checked)}
+          data-testid="keep-offline"
+        />
+        <strong>{t('offline.keep')}</strong>
+        {stored.has(video.id) && (
+          <span className="badge offline" data-testid="offline-stored">
+            {t('offline.onThisDevice')}
+          </span>
+        )}
+      </label>
+      <p className="muted" style={{ margin: '4px 0 0' }}>
+        {linked
+          ? t('offline.linkedOnly')
+          : offline
+            ? t('offline.needsConnection')
+            : t('offline.keepHelp')}
+      </p>
     </div>
   );
 }

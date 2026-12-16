@@ -33,6 +33,8 @@ export interface VideoRow {
   preview_start_ms: number | null;
   preview_duration_ms: number;
   practice_position: number | null;
+  /** Phones keep it offline (OFF-2). */
+  keep_offline: number;
   parent_id: string | null;
   search_text: string;
   error: string | null;

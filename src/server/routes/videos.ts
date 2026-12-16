@@ -119,6 +119,7 @@ export function registerVideoRoutes(app: FastifyInstance, ctx: AppContext): void
         addTags: z.array(z.string().max(100)).optional(),
         removeTags: z.array(z.string().max(100)).optional(),
         addToPractice: z.boolean().optional(),
+        keepOffline: z.boolean().optional(),
         trash: z.boolean().optional(),
       })
       .parse(req.body);
@@ -129,9 +130,19 @@ export function registerVideoRoutes(app: FastifyInstance, ctx: AppContext): void
       ...(body.addTags ? { addTags: body.addTags } : {}),
       ...(body.removeTags ? { removeTags: body.removeTags } : {}),
       ...(body.addToPractice ? { addToPractice: true } : {}),
+      ...(body.keepOffline !== undefined ? { keepOffline: body.keepOffline } : {}),
       ...(body.trash ? { trash: true } : {}),
     });
   });
+
+  // Keep offline on phones (OFF-2).
+  app.put('/api/videos/:id/offline', (req) => {
+    const { id } = idParam.parse(req.params);
+    const { keep } = z.object({ keep: z.boolean() }).parse(req.body);
+    s().offline.setKeep([id], keep, { strict: true });
+    return s().videos.detail(id);
+  });
+  app.get('/api/offline', () => s().offline.list());
 
   app.delete('/api/videos/:id', (req) => {
     const { id } = idParam.parse(req.params);

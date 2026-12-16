@@ -1,0 +1,316 @@
+// Home screen and offline (OFF-1 … OFF-5) in Chrome, WebKit, iPhone and Pixel emulation, with the service worker on.
+// "Offline" is Playwright's setOffline(true): the page and the worker can't reach the Mac.
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import type { OfflineList } from '../../src/shared/offline.ts';
+import type { VideoDetail } from '../../src/shared/types.ts';
+import { importIntoInbox, unique } from './helpers.ts';
+
+test.use({ serviceWorkers: 'allow' });
+
+/** Waits until the service worker controls the page. */
+async function controlled(page: Page): Promise<void> {
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30_000 });
+}
+
+/** An empty practice list and the given top N. */
+async function reset(request: APIRequestContext, topN: number): Promise<void> {
+  for (const v of (await (await request.get('/api/practice')).json()) as { id: string }[])
+    await request.delete(`/api/practice/${v.id}`);
+  const marked = (await (await request.get('/api/offline')).json()) as OfflineList;
+  if (marked.items.length)
+    await request.post('/api/videos/bulk', {
+      data: { ids: marked.items.map((i) => i.id), keepOffline: false },
+    });
+  await request.patch('/api/settings', { data: { offlinePracticeTopN: topN } });
+}
+
+/** Turns on "Keep offline copies on this device" (off on 127.0.0.1, which counts as the Mac). */
+async function keepCopiesHere(page: Page): Promise<void> {
+  await page.goto('/#/offline');
+  await controlled(page);
+  const device = page.getByTestId('offline-device');
+  await expect(device).not.toBeChecked();
+  await device.check();
+}
+
+const copies = (page: Page) => page.getByTestId('offline-copy');
+
+test('OFF-1: installable, and the app opens without a connection', async ({
+  page,
+  request,
+  context,
+}) => {
+  const manifest = (await (await request.get('/manifest.webmanifest')).json()) as {
+    name: string;
+    short_name: string;
+    display: string;
+    start_url: string;
+    icons: { src: string; sizes: string; purpose: string }[];
+  };
+  expect(manifest).toMatchObject({
+    name: 'Dance Library',
+    short_name: 'Dance',
+    display: 'standalone',
+    start_url: '/',
+  });
+  expect(manifest.icons.map((i) => `${i.sizes} ${i.purpose}`)).toEqual([
+    '192x192 any',
+    '512x512 any',
+    '512x512 maskable',
+  ]);
+  for (const src of [...manifest.icons.map((i) => i.src), '/icons/apple-touch-icon.png']) {
+    const res = await request.get(src);
+    expect(res.status(), src).toBe(200);
+    expect(res.headers()['content-type']).toBe('image/png');
+  }
+
+  await page.goto('/');
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+    'href',
+    '/manifest.webmanifest',
+  );
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
+    'href',
+    '/icons/apple-touch-icon.png',
+  );
+  await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute(
+    'content',
+    'yes',
+  );
+  await controlled(page);
+  expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toMatch(
+    /\/sw\.js$/,
+  );
+  await page.goto('/#/offline');
+  await expect(page.getByTestId('install-help')).toContainText('Add to Home Screen');
+
+  // No connection: the app still opens, from the worker's copy of its files, and says it's offline.
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByTestId('offline-banner')).toHaveText(
+    'Offline: showing the videos kept on this device',
+  );
+  await page.goto('/#/');
+  await expect(page.getByTestId('offline-library')).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 20_000 });
+});
+
+test('OFF-2, OFF-3, OFF-5: keep offline and the practice top N; browse and practice offline with Range', async ({
+  page,
+  request,
+  context,
+}) => {
+  await reset(request, 1);
+  const marked = await importIntoInbox(request, unique('Marked '), 4);
+  const practice = await importIntoInbox(request, unique('Practice '), 3);
+  const second = await importIntoInbox(request, unique('Second '), 3);
+  const other = await importIntoInbox(request, unique('Other '), 3);
+  await request.post('/api/practice', { data: { ids: [practice, second] } });
+  await request.post(`/api/videos/${marked}/markers`, {
+    data: { timeMs: 2500, label: 'Swing out' },
+  });
+
+  // Keep offline on the video page; the mark is saved on the Mac.
+  await page.goto(`/#/video/${marked}`);
+  await page.getByTestId('keep-offline').check();
+  await expect
+    .poll(
+      async () =>
+        ((await (await request.get(`/api/videos/${marked}`)).json()) as VideoDetail).keepOffline,
+    )
+    .toBe(true);
+  const list = (await (await request.get('/api/offline')).json()) as OfflineList;
+  expect(list.items.map((i) => [i.id, i.reason])).toEqual([
+    [practice, 'practice'],
+    [marked, 'marked'],
+  ]);
+
+  // This device starts keeping copies: both are downloaded.
+  await keepCopiesHere(page);
+  await expect(copies(page)).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.getByTestId('offline-sync')).toHaveAttribute('data-running', 'false');
+  await expect(page.getByTestId('offline-count')).toContainText('2 videos');
+  await expect(page.locator(`[data-testid="offline-copy"][data-id="${practice}"]`)).toContainText(
+    'In the first 1 of the practice list',
+  );
+  await expect(page.getByTestId('offline-persist')).toBeVisible();
+  await expect(page.getByTestId('offline-estimate')).toBeVisible();
+
+  // Cards show the Offline badge for stored videos only.
+  await page.goto('/#/');
+  await expect(page.locator(`[data-id="${marked}"] [data-testid="offline-badge"]`)).toBeVisible();
+  await expect(page.locator(`[data-id="${practice}"] [data-testid="offline-badge"]`)).toBeVisible();
+  await expect(page.locator(`[data-id="${other}"] [data-testid="offline-badge"]`)).toHaveCount(0);
+
+  const detail = (await (await request.get(`/api/videos/${marked}`)).json()) as VideoDetail;
+  const videoUrl = detail.videoUrl!;
+  const size = detail.fileSize!;
+
+  // Offline: the library is this device's copies, practice list first, with a title search.
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByTestId('offline-banner')).toBeVisible();
+  const cards = page.getByTestId('offline-library').getByTestId('video-card');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toHaveAttribute('data-id', practice);
+  await page.getByTestId('offline-search').fill('marked');
+  await expect(cards).toHaveCount(1);
+  await page.goto('/#/practice');
+  await expect(page.getByTestId('offline-library').getByTestId('video-card')).toHaveCount(2);
+
+  // A stored video plays with the practice tools; editing needs the Mac.
+  await page.goto(`/#/video/${marked}`);
+  await expect(page.getByTestId('video-title')).toHaveText(detail.title);
+  await expect(page.getByTestId('offline-readonly')).toHaveText('Needs a connection to the Mac');
+  const video = page.getByTestId('player-video');
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 20_000 })
+    .toBeGreaterThanOrEqual(2);
+  await video.evaluate((v: HTMLVideoElement) => (v.currentTime = 3));
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(3, 0);
+  await page.getByTestId('marker-jump').click();
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeCloseTo(2.5, 0);
+  await page.getByTestId('mirror').click();
+  await expect(page.getByTestId('player')).toHaveAttribute('data-mirrored', 'true');
+  await page.getByTestId('speed').selectOption('0.5');
+  await video.evaluate((v: HTMLVideoElement) => (v.currentTime = 1));
+  await page.getByTestId('set-a').click();
+  await video.evaluate((v: HTMLVideoElement) => (v.currentTime = 2));
+  await page.getByTestId('set-b').click();
+  await expect(page.getByTestId('loop')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('save-loop')).toBeDisabled();
+  await expect(page.getByTestId('details-form').locator('input[name="title"]')).toBeDisabled();
+  await expect(page.getByTestId('keep-offline')).toBeDisabled();
+  await expect(page.getByTestId('add-marker')).toBeHidden();
+
+  // The worker answers stored media with proper Range responses (Safari needs them).
+  const ranges = await page.evaluate(async (url) => {
+    const get = async (range?: string) => {
+      const r = await fetch(url, range ? { headers: { Range: range } } : {});
+      return {
+        status: r.status,
+        bytes: (await r.arrayBuffer()).byteLength,
+        contentRange: r.headers.get('content-range'),
+        acceptRanges: r.headers.get('accept-ranges'),
+      };
+    };
+    return {
+      part: await get('bytes=0-99'),
+      tail: await get('bytes=-10'),
+      past: await get('bytes=999999999-'),
+      all: await get(),
+    };
+  }, videoUrl);
+  expect(ranges.part).toEqual({
+    status: 206,
+    bytes: 100,
+    contentRange: `bytes 0-99/${size}`,
+    acceptRanges: 'bytes',
+  });
+  expect(ranges.tail).toMatchObject({
+    status: 206,
+    bytes: 10,
+    contentRange: `bytes ${size - 10}-${size - 1}/${size}`,
+  });
+  expect(ranges.past).toMatchObject({ status: 416, contentRange: `bytes */${size}` });
+  expect(ranges.all).toMatchObject({ status: 200, bytes: size });
+
+  // A video without a copy isn't available offline.
+  await page.goto(`/#/video/${other}`);
+  await expect(page.getByTestId('video-error')).toHaveText('Not available offline');
+
+  // Removing everything works offline too, and turns the device switch off.
+  await page.goto('/#/offline');
+  await page.getByTestId('offline-remove-all').click();
+  await expect(copies(page)).toHaveCount(0);
+  await expect(page.getByTestId('offline-device')).not.toBeChecked();
+  await context.setOffline(false);
+});
+
+test('OFF-4, OFF-5: copies follow the Mac when connected again; Remove unmarks on the Mac', async ({
+  page,
+  request,
+  context,
+}) => {
+  await reset(request, 1);
+  const a = await importIntoInbox(request, unique('Follow '), 3);
+  const b = await importIntoInbox(request, unique('Leaves '), 3);
+  await request.post('/api/videos/bulk', { data: { ids: [a], keepOffline: true } });
+  await request.post('/api/practice', { data: { ids: [b] } });
+  await keepCopiesHere(page);
+  await expect(copies(page)).toHaveCount(2, { timeout: 30_000 });
+
+  // Meanwhile, on the Mac: a is renamed, b leaves the practice list. Offline nothing changes.
+  await context.setOffline(true);
+  const renamed = unique('Renamed ');
+  await request.patch(`/api/videos/${a}`, { data: { title: renamed } });
+  await request.delete(`/api/practice/${b}`);
+  await page.reload();
+  await expect(page.getByTestId('offline-banner')).toBeVisible();
+  await expect(copies(page)).toHaveCount(2);
+
+  // Connected again: the sync brings the new title and removes b's copy.
+  await context.setOffline(false);
+  await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 20_000 });
+  await expect(copies(page)).toHaveCount(1, { timeout: 30_000 });
+  await expect(copies(page).first()).toContainText(renamed);
+  await expect(copies(page).first()).toHaveAttribute('data-id', a);
+
+  // Remove: Keep offline is turned off on the Mac and the copy deleted.
+  await copies(page).first().getByTestId('offline-remove').click();
+  await expect(copies(page)).toHaveCount(0);
+  await expect
+    .poll(
+      async () => ((await (await request.get('/api/offline')).json()) as OfflineList).items.length,
+    )
+    .toBe(0);
+  await expect(page.getByTestId('offline-device')).toBeChecked();
+});
+
+test('OFF-2: Keep offline in bulk from the library, and only for downloaded videos', async ({
+  page,
+  request,
+}) => {
+  await reset(request, 0);
+  const a = await importIntoInbox(request, unique('Bulk '), 2);
+  await page.goto('/#/');
+  await page.getByTestId('select-mode').click();
+  await page.locator(`[data-id="${a}"] .select-box`).check();
+  await page.getByTestId('bulk-keep-offline').click();
+  await expect
+    .poll(async () =>
+      ((await (await request.get('/api/offline')).json()) as OfflineList).items.map((i) => i.id),
+    )
+    .toEqual([a]);
+  await page.getByTestId('bulk-no-offline').click();
+  await expect
+    .poll(
+      async () => ((await (await request.get('/api/offline')).json()) as OfflineList).items.length,
+    )
+    .toBe(0);
+
+  // A linked video: the switch is off and disabled.
+  const add = await request.post('/api/add', {
+    data: { text: 'https://www.youtube.com/watch?v=offlinelnk1', mode: 'link' },
+  });
+  expect(add.ok()).toBe(true);
+  await expect
+    .poll(async () => {
+      const r = await request.get(`/api/videos?q=offlinelnk1`);
+      return ((await r.json()) as { items: { id: string }[] }).items[0]?.id ?? null;
+    })
+    .not.toBeNull();
+  const linked = (
+    (await (await request.get(`/api/videos?q=offlinelnk1`)).json()) as {
+      items: { id: string }[];
+    }
+  ).items[0]!.id;
+  await page.goto(`/#/video/${linked}`);
+  await expect(page.getByTestId('keep-offline')).toBeDisabled();
+  await expect(page.getByTestId('keep-offline-panel')).toContainText(
+    'Only downloaded videos can be kept offline',
+  );
+});

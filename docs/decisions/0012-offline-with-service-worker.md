@@ -24,16 +24,23 @@ minute at 720p, so the top 10 of the practice list is a few hundred MB.
   versioned media URLs, and the video's details under `/api/videos/<id>`.
 - **The page runs the sync**, not the worker: it fetches `GET /api/offline`, compares it with what's stored (a pure
   function, `planOfflineSync`, unit-tested), downloads one video at a time, and counts bytes as they arrive for the
-  progress bar. A copy is complete when all of its entries are stored; a `meta` entry is written last, and only
-  videos with a `meta` entry count as offline. A cut-off download leaves nothing behind.
+  progress bar. A copy is complete when all of its entries are stored; a `meta` entry (`/offline-copies/<id>`, not a
+  real route) is written last, and only videos with a `meta` entry count as offline. A cut-off download leaves
+  nothing behind.
 - **The worker serves stored media with Range support.** Safari's video element sends `Range` requests and needs
   `206` answers with `Content-Range`. The worker reads the stored response as a `Blob` and answers with a slice of it
-  (`parseRange`, a pure function, unit-tested: `bytes=a-b`, `bytes=a-`, `bytes=-n`, invalid → 416). Blobs from Cache
-  Storage are backed by files, so slicing doesn't load the whole video into memory.
-- **Network-first with a timeout for the API**, then storage: `GET /api/videos/<id>` and a few small reads
-  (`/api/settings`, `/api/categories`, `/api/practice`) are answered from storage when the Mac doesn't answer within
-  6 seconds, with the header `X-DL-Offline: 1` so the page knows it's offline. Requests that change data are never
-  answered from storage.
+  (`parseRange`, a pure function, unit-tested: `bytes=a-b`, `bytes=a-`, `bytes=-n`; past the end → 416; malformed or
+  several ranges → the whole file, as servers may ignore Range). Blobs from Cache Storage are backed by files, so
+  slicing doesn't load the whole video into memory. Media that isn't stored isn't touched: the worker keeps the list
+  of stored URLs (the page tells it when copies change) and lets the browser load the rest as usual.
+- **Network-first with a timeout for quick reads**, then storage: reads that are always quick on the Mac
+  (`/api/health`, `/api/settings`, `/api/videos`, `/api/videos/<id>`, `/api/practice`, `/api/categories`, `/api/tags`,
+  `/api/offline`) give up after 6 seconds. A stored video's details (`GET /api/videos/<id>`) are then answered from
+  its copy; the other reads get `503 {error: 'offline'}`. Both carry the header `X-DL-Offline: 1`, so the page knows
+  it's offline. Other requests go to the network untouched (slow ones on the Mac, like Diagnostics, keep working),
+  and the page itself checks `/api/health` when any request takes longer than 6 seconds. Requests that change data
+  are never answered from storage. The page keeps the last settings in `localStorage`, so it opens offline in your
+  language.
 - **Marks live on the Mac** (`videos.keep_offline`), so both phones and the Mac agree. Whether a device keeps copies
   at all is a per-device switch in `localStorage`: on for the phone address, off on `localhost`, so the Mac's browser
   doesn't copy the library into itself.
@@ -48,3 +55,5 @@ minute at 720p, so the top 10 of the practice list is a few hundred MB.
 - The offline video list comes from storage, not from the server's search, so offline search is by title only.
 - Checked in Playwright WebKit and Chrome with `setOffline(true)`, and in the iOS Simulator's Safari against a temp
   instance by stopping the server. Not checked on your real phones until you follow the manual checklist.
+- Playwright can't intercept requests a service worker handles, so E2E blocks the worker by default and only the
+  offline suite turns it on.

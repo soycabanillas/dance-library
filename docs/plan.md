@@ -144,12 +144,12 @@ Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: A
 
 ### Step 8 — Home screen and offline (OFF-1 … OFF-5)
 
-- [ ] Manifest, PNG icons, iOS meta tags; service worker built by Vite with the shell list (OFF-1)
-- [ ] Keep offline marks, top N setting, `GET /api/offline`, bulk (OFF-2)
-- [ ] Range responses from storage (`parseRange`), offline detection, offline list and video page, editing disabled (OFF-3)
-- [ ] Sync planner (pure) and runner: download, update, remove, progress, quota (OFF-4)
-- [ ] Offline page: storage estimate, persistent storage, remove one / all, device switch (OFF-5)
-- [ ] E2E (WebKit and Chrome): keep offline, top N sync, offline browsing and playback with Range, storage and removal
+- [x] Manifest, PNG icons, iOS meta tags; service worker built by Vite with the shell list (OFF-1)
+- [x] Keep offline marks, top N setting, `GET /api/offline`, bulk (OFF-2)
+- [x] Range responses from storage (`parseRange`), offline detection, offline list and video page, editing disabled (OFF-3)
+- [x] Sync planner (pure) and runner: download, update, remove, progress, quota (OFF-4)
+- [x] Offline page: storage estimate, persistent storage, remove one / all, device switch (OFF-5)
+- [x] E2E (WebKit and Chrome): keep offline, top N sync, offline browsing and playback with Range, storage and removal
 
 ### Finish phase 3
 
@@ -159,13 +159,6 @@ Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: A
 
 ## Deferred
 
-Requirement IDs listed here are allowed to have no test. Each needs a reason. Every phase-1 and phase-2 ID has
-tests. Phase-3 IDs are listed while their step is being built and removed as their tests land.
+Requirement IDs listed here are allowed to have no test. Each needs a reason.
 
-| ID    | Reason                                    |
-| ----- | ----------------------------------------- |
-| OFF-1 | Phase 3 in progress (step 8): no code yet |
-| OFF-2 | Phase 3 in progress (step 8): no code yet |
-| OFF-3 | Phase 3 in progress (step 8): no code yet |
-| OFF-4 | Phase 3 in progress (step 8): no code yet |
-| OFF-5 | Phase 3 in progress (step 8): no code yet |
+None: every phase-1, phase-2 and phase-3 ID has tests.

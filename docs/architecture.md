@@ -137,6 +137,8 @@ tailscale serve on the Mac ──► http://127.0.0.1:4747 (same server; adds Ta
   `.work/uploads/<id>.part` → the last chunk hands the file to `inbox.importFile` (originals, duplicate by full hash,
   transcode, New view). A quick fingerprint (`shared/fingerprint.ts`, same code in the browser and Node) gives the
   duplicate warning before uploading.
-- **Offline (OFF, ADR 0012):** the service worker (`src/client/sw.ts`, built to `/sw.js`) keeps the app shell and
-  answers stored media with Range support. The page's sync (`src/client/offline/*`) stores what `GET /api/offline`
-  lists in Cache Storage. Marks live on the Mac (`videos.keep_offline`).
+- **Offline (OFF, ADR 0012):** the service worker (`src/client/sw/sw.ts`, own tsconfig with worker types, built to
+  `/sw.js` by a plugin in `vite.config.ts` that injects the list of the app's files) keeps the app shell and answers
+  stored media with Range support. The page's sync (`src/client/offline/*`) stores what `GET /api/offline` lists in
+  Cache Storage. Marks live on the Mac (`videos.keep_offline`). Pure pieces (`parseRange`, `planOfflineSync`) are in
+  `src/shared/offline.ts`; the server's selection (`offlineWanted`) in `src/server/domain/offline.ts`.

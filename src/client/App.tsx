@@ -4,6 +4,7 @@ import type { Locale, Settings } from '../shared/types.ts';
 import { api } from './api.ts';
 import { useInterval, useLoad } from './hooks.ts';
 import { I18nProvider, useI18n } from './i18n.tsx';
+import { OfflineProvider, useOffline } from './offline/context.tsx';
 import { AddPage } from './pages/AddPage.tsx';
 import { CategoriesPage } from './pages/CategoriesPage.tsx';
 import { CollectionPage } from './pages/CollectionPage.tsx';
@@ -12,6 +13,7 @@ import { ClipEditorPage } from './pages/ClipEditorPage.tsx';
 import { DiagnosticsPage } from './pages/DiagnosticsPage.tsx';
 import { InboxPage } from './pages/InboxPage.tsx';
 import { LibraryPage } from './pages/LibraryPage.tsx';
+import { OfflinePage } from './pages/OfflinePage.tsx';
 import { PracticePage } from './pages/PracticePage.tsx';
 import { QueuePage } from './pages/QueuePage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
@@ -26,6 +28,7 @@ const NAV: { path: string; key: MessageKey }[] = [
   { path: '/practice', key: 'nav.practice' },
   { path: '/add', key: 'nav.add' },
   { path: '/upload', key: 'nav.upload' },
+  { path: '/offline', key: 'nav.offline' },
   { path: '/collections', key: 'nav.collections' },
   { path: '/queue', key: 'nav.queue' },
   { path: '/inbox', key: 'nav.inbox' },
@@ -35,31 +38,45 @@ const NAV: { path: string; key: MessageKey }[] = [
   { path: '/diagnostics', key: 'nav.diagnostics' },
 ];
 
+const SETTINGS_KEY = 'dl.settings';
+
+/** The last settings seen, so the app opens offline in your language (OFF-3). */
+function cachedLocale(): Locale | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Settings | null;
+    return s?.locale ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [noSettings, setNoSettings] = useState(false);
+  const keep = (s: Settings) => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+    setSettings(s);
+  };
   useEffect(() => {
-    void api.settings().then(setSettings);
+    api.settings().then(keep, () => setNoSettings(true));
   }, []);
-  const locale: Locale = settings?.locale ?? 'en';
+  const locale: Locale = settings?.locale ?? cachedLocale() ?? 'en';
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
   return (
     <I18nProvider locale={locale}>
-      <Shell settings={settings} onSettings={setSettings} />
+      <OfflineProvider>
+        <Shell ready={!!settings || noSettings} onSettings={keep} />
+      </OfflineProvider>
     </I18nProvider>
   );
 }
 
-function Shell({
-  settings,
-  onSettings,
-}: {
-  settings: Settings | null;
-  onSettings: (s: Settings) => void;
-}) {
+function Shell({ ready, onSettings }: { ready: boolean; onSettings: (s: Settings) => void }) {
   const { t, locale } = useI18n();
   const route = useRoute();
+  const offline = useOffline();
   const backup = useLoad(() => api.backup(), []);
   useInterval(() => void backup.reload(), 60_000);
   const switchLanguage = (lang: Locale) =>
@@ -83,7 +100,12 @@ function Shell({
             </a>
           ))}
         </nav>
-        {backup.data?.warning && (
+        {offline.sync.running && (
+          <a className="sync-pill" href={href('/offline')} data-testid="sync-indicator">
+            ⟳ {t('offline.syncing', { done: offline.sync.done, total: offline.sync.total })}
+          </a>
+        )}
+        {backup.data?.warning && !offline.offline && (
           <a className="backup-pill" href={href('/settings')} data-testid="backup-pill">
             ⚠ {t('header.backupWarning')}
           </a>
@@ -102,8 +124,13 @@ function Shell({
           ))}
         </div>
       </header>
+      {offline.offline && (
+        <div className="offline-banner" role="status" data-testid="offline-banner">
+          {t('offline.banner')}
+        </div>
+      )}
       <main>
-        {settings ? (
+        {ready ? (
           <Page route={route} onSettings={onSettings} />
         ) : (
           <p className="muted">{t('common.loading')}</p>
@@ -152,6 +179,8 @@ function Page({ route, onSettings }: { route: Route; onSettings: (s: Settings) =
       return <SettingsPage onSettings={onSettings} />;
     case 'diagnostics':
       return <DiagnosticsPage />;
+    case 'offline':
+      return <OfflinePage />;
     default:
       return <NotFound />;
   }

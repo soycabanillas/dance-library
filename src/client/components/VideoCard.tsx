@@ -3,6 +3,7 @@ import { formatDuration } from '../../shared/format.ts';
 import type { VideoCard as Card } from '../../shared/types.ts';
 import { useHold } from '../hold.ts';
 import { useT } from '../i18n.tsx';
+import { useOffline } from '../offline/context.tsx';
 import { href } from '../router.ts';
 
 /**
@@ -23,6 +24,7 @@ export function VideoCard({
   const t = useT();
   const [hover, setHover] = useState(false);
   const hold = useHold();
+  const { stored } = useOffline();
   const preview = hover || hold.holding;
   const body = (
     <>
@@ -49,6 +51,11 @@ export function VideoCard({
             </span>
           )}
           {video.kind === 'linked' && <span className="badge link">{t('badge.link')}</span>}
+          {stored.has(video.id) && (
+            <span className="badge offline" data-testid="offline-badge">
+              {t('offline.badge')}
+            </span>
+          )}
           {video.status !== 'ready' && video.status !== 'linked' && (
             <span className={`badge ${video.status === 'error' ? 'error' : ''}`}>
               {t(`status.${video.status}`)}
