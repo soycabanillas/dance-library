@@ -41,3 +41,13 @@ Newest entries at the bottom. Decisions taken without the user are marked **Deci
   markers and every keyboard shortcut (ignored while typing), "Use this frame", 12-frame picker, hover preview, and the
   practice list (add from player, move to top, down, drag, play through with Previous/Next, linked video in the list).
 - Fix: editing a saved loop so that A equals B is now rejected (it was only checked on create).
+
+### Step 3 (clips and trash: CLP)
+
+- Integration tests: part validation and the one-cut-at-a-time rule, two parts cut frame-exact (±2 frames at 25 fps)
+  with categories, tags, song, notes, date and parent link copied, markers and loops shifted into the clip; original
+  to the trash as "clipped"; clips take its place in the practice list; trash days left, restore, purge after 30 days
+  (fake clock) and at start, "Empty now" including kept-as-link files.
+- E2E: clip editor (add parts at the current time, set end from now, type a time, nudge a frame, rename a part,
+  preview stops at the part end, cut), trash with reason and days left, delete → restore, empty now.
+- Fix: `queue.drain()` now fails at once when the queue is not running instead of waiting for its timeout.

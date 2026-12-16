@@ -41,11 +41,11 @@ is committed. Phases 2 and 3 are out of scope here.
 
 ## Step 3 — Clips and trash (CLP)
 
-- [ ] Clip parts validation, marker/loop shifting (CLP-1, CLP-2)
-- [ ] Clip job: cut, new videos, original to trash, practice list replacement (CLP-2, CLP-3)
-- [ ] Trash: list with days left, restore, purge after 30 days, empty now (CLP-4)
-- [ ] Clip editor UI, trash UI
-- [ ] E2E: cut clips, trash and restore
+- [x] Clip parts validation, marker/loop shifting (CLP-1, CLP-2)
+- [x] Clip job: cut, new videos, original to trash, practice list replacement (CLP-2, CLP-3)
+- [x] Trash: list with days left, restore, purge after 30 days, empty now (CLP-4)
+- [x] Clip editor UI, trash UI
+- [x] E2E: cut clips, trash and restore
 
 ## Step 4 — Backup, language, start at login (BAK, LNG, MAC)
 

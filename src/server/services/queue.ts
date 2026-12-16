@@ -329,6 +329,7 @@ export function createQueueService(ctx: AppContext) {
 
     /** Resolves when no job is waiting or running in un-paused queues (tests). */
     async drain(timeoutMs = 60_000): Promise<void> {
+      if (!started) throw new Error('Queue is not running: call start() first');
       const deadline = Date.now() + timeoutMs;
       for (;;) {
         const active = QUEUES.filter((q) => !ctx.services.settings.get(pausedKey(q)));

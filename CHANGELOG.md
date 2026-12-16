@@ -16,3 +16,6 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 - Player and practice (step 2): mirror, 0.25–1.5× speed keeping pitch, A/B loops (saved by name), markers, frame
   step, full screen, keyboard shortcuts; one ordered practice list with Play in order; automatic thumbnails, "Use this
   frame", 12-frame picker, small silent hover previews with a custom start and length.
+- Clips and trash (step 3): clip editor with several parts, frame-exact cuts that keep metadata and shift markers,
+  original to the trash, clips take its place in the practice list; app trash with days left, restore, automatic
+  purge after 30 days and "Empty now".
