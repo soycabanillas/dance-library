@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import {
   backupName,
   backupsToDelete,
+  changesApp,
   changelogSection,
   previousTag,
   releasedIssues,
@@ -96,8 +97,19 @@ async function main(): Promise<void> {
     : packageVersion();
   const tag = `v${version}`;
   const tagged = git('rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`);
-  if (tagged && tagged !== sha)
-    throw new Stop(`${tag} already exists on another commit. Bump the version in a PR.`);
+  if (tagged && tagged !== sha) {
+    // Same version as a release: fine when only docs, tests or tooling changed (docs/process.md § 2, note 2).
+    const changed = (git('diff', '--name-only', tagged, sha) ?? '').split('\n').filter(Boolean);
+    const pkgAt = (ref: string) => git('show', `${ref}:package.json`) ?? '{}';
+    if (changesApp(changed, pkgAt(tagged), pkgAt(sha)))
+      throw new Stop(
+        `${tag} already exists on another commit, and this changes the app. Bump the version in a PR.`,
+      );
+    console.log(
+      `  Nothing the app runs changed since ${tag}: ${DRY ? 'pulling is all a deploy would do' : 'the main checkout is up to date'}; no restart, no tag.`,
+    );
+    return;
+  }
   const changelog = DRY
     ? git('show', 'origin/main:CHANGELOG.md')!
     : readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');

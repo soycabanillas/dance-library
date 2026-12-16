@@ -5,6 +5,7 @@ description: Sync the user's Instagram saved collections into their running Danc
 
 # Sync Instagram saved collections (COL-12)
 
+- **Runbook:** docs/runbook.md › Sync your Instagram collections.
 - **Spec:** `docs/specs/collections.md`, section COL-12.
 - **Why a skill and not a button in the app:** `docs/decisions/0009-instagram-collections-sync-skill.md`.
 

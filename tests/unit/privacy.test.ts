@@ -1,7 +1,16 @@
 // Personal-data check (docs/process.md § 10). Tooling, so the tests carry no requirement ID.
 // Real-looking values here are made up; this file is allowed to contain them (SELF_FILES).
 import { describe, expect, it } from 'vitest';
-import { parseDenylist, scanDiff, scanText, SELF_FILES } from '../../scripts/lib/privacy.ts';
+import {
+  DENYLIST_BEGIN,
+  DENYLIST_END,
+  denylistTerms,
+  mergeDenylist,
+  parseDenylist,
+  scanDiff,
+  scanText,
+  SELF_FILES,
+} from '../../scripts/lib/privacy.ts';
 
 const rules = (text: string, denylist: string[] = []) =>
   scanText('x.md', text, denylist).map((f) => f.rule);
@@ -87,5 +96,44 @@ describe('privacy patterns', () => {
       },
     ]);
     expect(SELF_FILES).toContain('scripts/lib/privacy.ts');
+  });
+});
+
+describe('refreshing the private denylist', () => {
+  it('keeps the identifying parts of names, links and Tailscale names and drops generic words', () => {
+    expect(
+      denylistTerms([
+        'Shag Drills',
+        'shag drills',
+        'https://www.instagram.com/fake.teacher/saved/aerials-2025/17890000000000001/',
+        'https://www.youtube.com/playlist?list=PLfakeFAKEfake01',
+        'studio-mac.tail9f3c2a.ts.net.',
+        'https://studio-mac.tail9f3c2a.ts.net',
+        'Liked videos',
+        'Saved',
+        'abc',
+        '1234',
+        null,
+      ]),
+    ).toEqual([
+      '17890000000000001',
+      'aerials-2025',
+      'fake.teacher',
+      'PLfakeFAKEfake01',
+      'Shag Drills',
+      'studio-mac',
+      'tail9f3c2a',
+    ]);
+  });
+
+  it('rewrites only its own block and keeps the lines you wrote', () => {
+    const first = mergeDenylist('', ['alpha-term']);
+    expect(first).toContain(`${DENYLIST_BEGIN}\nalpha-term\n${DENYLIST_END}\n`);
+    const mine = first.replace('# Add your own', 'my-own-term\n# Add your own');
+    const second = mergeDenylist(mine, ['beta-term']);
+    expect(second).toContain('my-own-term');
+    expect(second).toContain('beta-term');
+    expect(second).not.toContain('alpha-term');
+    expect(parseDenylist(second)).toEqual(['my-own-term', 'beta-term']);
   });
 });

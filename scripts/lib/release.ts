@@ -81,6 +81,19 @@ export function packageJsonRuntimeChanged(before: string, after: string): boolea
   return strip(before) !== strip(after);
 }
 
+/** Whether these changes (file list plus both package.json texts) change what the app runs. */
+export function changesApp(
+  changedFiles: readonly string[],
+  basePackageJson: string,
+  headPackageJson: string,
+): boolean {
+  return (
+    changedFiles.some(isRuntimePath) ||
+    (changedFiles.includes('package.json') &&
+      packageJsonRuntimeChanged(basePackageJson, headPackageJson))
+  );
+}
+
 export interface ReleaseCheckInput {
   changedFiles: readonly string[];
   basePackageJson: string;
@@ -92,10 +105,7 @@ export interface ReleaseCheckInput {
 export function checkRelease(input: ReleaseCheckInput): { appChanged: boolean; errors: string[] } {
   const baseVersion = (JSON.parse(input.basePackageJson) as { version: string }).version;
   const headVersion = (JSON.parse(input.headPackageJson) as { version: string }).version;
-  const appChanged =
-    input.changedFiles.some(isRuntimePath) ||
-    (input.changedFiles.includes('package.json') &&
-      packageJsonRuntimeChanged(input.basePackageJson, input.headPackageJson));
+  const appChanged = changesApp(input.changedFiles, input.basePackageJson, input.headPackageJson);
   const bumped = compareSemver(headVersion, baseVersion) > 0;
   const errors: string[] = [];
   if (!parseSemver(headVersion)) errors.push(`package.json version "${headVersion}" is not X.Y.Z.`);

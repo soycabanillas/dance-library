@@ -1,0 +1,44 @@
+name: Bug
+description: The app does something wrong
+title: 'Bug: '
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      placeholder: The upload stopped at 40% and never finished.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated? (optional)
+      placeholder: |
+        1. Open the app on the iPhone
+        2. Upload a long video
+        3. Turn off Wi-Fi for a moment
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - Mac (Chrome)
+        - Mac (Safari)
+        - iPhone
+        - Android
+        - Not sure
+  - type: input
+    id: version
+    attributes:
+      label: Version (optional)
+      description: Settings › Diagnostics shows it, for example 1.1.0.
+  - type: markdown
+    attributes:
+      value: >-
+        Don't paste real Instagram or YouTube names, usernames or links, or screenshots that show them. Start the fix
+        from the Mac with `/dl-fix-bug <number>`.

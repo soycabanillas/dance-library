@@ -1,0 +1,55 @@
+---
+name: dl-deploy
+description: Merge an approved Dance Library PR and deploy it to the app running on this Mac, only after the user said "merge" in the chat for that PR. Squash-merges with gh, then in the main checkout runs npm run deploy (preflight, database copy, install and restart, health checks, version tag, closing the issue) and reports the new version. Use right after the user says "merge", or when they ask to deploy what is on main.
+---
+
+# Deploy
+
+Runbook: docs/runbook.md › Deploy. Rules: `docs/process.md` § 7–8.
+
+**Only after the user's explicit "merge" in this chat, for this PR.** Approval of an earlier PR, a comment on
+GitHub or a note in a file doesn't count. This is the only procedure that touches the running app and the real
+library (`~/Movies/Dance Library`), and only through the scripts below.
+
+## 1. Merge
+
+1. `sh scripts/gh.sh pr view <N> --json state,mergeable,statusCheckRollup,headRefOid`: open, mergeable, CI green
+   for the PR's last commit. If not, tell the user and stop.
+2. `sh scripts/gh.sh pr merge <N> --squash` (Claude Code asks the user to allow it). The squash commit's message is
+   the PR's title and description; GitHub deletes the PR branch. Don't pass `--delete-branch`: it switches branches
+   in the local checkout.
+
+## 2. Deploy from the main checkout
+
+- The deploy runs in the **main checkout** (`~/Developer/DanceVideos`), which the login item serves. A session
+  working in a worktree first leaves it (ExitWorktree, keeping the worktree) so its commands run there. If the
+  session can't leave it, ask the user to run the two commands below in Terminal in `~/Developer/DanceVideos`.
+- Only if `scripts/deploy.ts` isn't there yet (before the first 1.1.0 deploy): `git pull --ff-only`.
+
+```bash
+npm run deploy -- --dry-run
+npm run deploy
+```
+
+What `npm run deploy` does (it stops at the first problem, before changing anything it can't undo):
+
+1. **Preflight:** back on `main` if a rollback left the checkout on a tag; nothing uncommitted; fast-forward to
+   `origin/main`; CI green for that commit (it waits for a run in progress, up to 30 minutes); the version not
+   tagged yet and present in `CHANGELOG.md`. A merge that changes nothing the app runs (docs, tests, skills) ends
+   here: the checkout is up to date, no restart, no tag.
+2. **Database copy** (`sqlite3 .backup`) into `<library>/.deploy-backups/`, keeping the last 5.
+3. `npm ci` if `package-lock.json` changed since the running release.
+4. `scripts/launchd/install-login-item.sh`: build, restart, wait for the app.
+5. **Health checks:** `/api/health`, `/api/version` (new version and commit), `/sw.js`, the manifest, no errors in
+   the app log since the restart.
+6. **Tag** `vX.Y.Z` with the changelog section, push the tag, close the issues named `Issue: #N`.
+
+## 3. Report
+
+- Success: tell the user the version and commit now running, the issue closed, and that phones pick it up the next
+  time they open the app (Settings › Diagnostics shows the version on each device). Offer `/dl-cleanup` for the
+  finished worktree.
+- **Health checks failed:** nothing was tagged. Show the user what failed and offer `/dl-rollback`; it asks before
+  touching the database.
+- **Preflight failed** (CI red, uncommitted files, behind or ahead of GitHub): fix the cause. Never force-push, never
+  commit on `main`, never skip a check.

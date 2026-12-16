@@ -1,0 +1,61 @@
+# Every PR and every push to main (docs/process.md § 11, docs/testing.md › CI).
+# Runs everything that works on Linux. What only works on macOS (listed in docs/testing.md) runs in the local
+# `npm run verify` before every "merge". Never weaken or delete a test to make this green.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Checks and tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # check:release compares with main; check:privacy reads the tree
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install ffmpeg (integration tests encode tiny generated videos)
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+
+      - run: npm ci
+
+      - name: Install the Playwright browsers (Google Chrome and WebKit)
+        run: npx playwright install --with-deps chrome webkit
+
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run check:privacy
+      - run: npm run test:unit
+      - run: npm run test:integration
+      - run: npm run test:e2e
+      - name: Traceability (no requirement left "In progress")
+        run: npm run trace -- --release
+      - name: Version and changelog
+        if: github.event_name == 'pull_request'
+        run: npm run check:release -- --base origin/${{ github.base_ref }}
+
+      - name: Keep the Playwright results when E2E fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: test-results/
+          retention-days: 7

@@ -1,0 +1,33 @@
+---
+name: dl-rollback
+description: Roll the Dance Library app running on this Mac back to the previous release (or a named older tag) when a new release misbehaves. Runs npm run rollback in the main checkout, asks the user before restoring or keeping the database when a migration was added, checks health and reports. Never changes main; the fix comes later as a new patch release. Use when the user says the new version is broken and wants to go back, or after a failed deploy.
+---
+
+# Roll back
+
+Runbook: docs/runbook.md › Roll back. Rules: `docs/process.md` § 8–9.
+
+A rollback needs no "merge" (it goes back to code the user already approved), but it restarts the running app:
+do it when the user asks for it, or after a failed deploy with their OK.
+
+## Steps
+
+1. Work in the main checkout (`~/Developer/DanceVideos`), as for `/dl-deploy`: a worktree session leaves its
+   worktree first (ExitWorktree, keep), or the user runs the commands in Terminal.
+2. See the plan: `npm run rollback -- --dry-run` (or `--to v1.2.0` for an older release).
+3. **If no migration was added** since that release, run `npm run rollback`. Nothing is lost.
+4. **If a migration was added**, the script stops (exit 2) and lists what changed in the library since the deploy.
+   **Ask the user**, with that list:
+   - restore the copy made before the deploy (recommended: the older code may misread what the newer one wrote;
+     the changes since the deploy are lost, video files added since then stay on disk); then
+     `npm run rollback -- --restore-db`;
+   - or keep the current database (keeps those changes); then `npm run rollback -- --keep-db`.
+5. The script copies the database first, checks out the older tag (detached), runs `npm ci` if needed, reinstalls
+   the login item and checks health.
+6. Report: the version now running, and what happened to the database. `main` is unchanged.
+7. Next: the fix comes as a new patch release (`/dl-fix-bug`); its deploy puts the checkout back on `main`.
+
+## Never
+
+- Revert commits on `main`, delete or move tags, or force-push.
+- Restore a database copy without the user's answer in this chat.

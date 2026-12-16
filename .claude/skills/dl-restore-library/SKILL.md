@@ -1,0 +1,46 @@
+---
+name: dl-restore-library
+description: Backups and restores of the Dance Library library, and moving to a new Mac - how the external-drive backup works, restoring the whole library from a backup (app or scripts/restore.ts), going back to a pre-deploy database copy, and setting up the app, its clone, Tailscale and the phones on a new Mac. Always asks before replacing a library or database. Use when the user asks about backups, wants to restore, lost data, or is moving to a new Mac.
+---
+
+# Backup, restore and a new Mac
+
+Runbook: docs/runbook.md › Backup, restore and a new Mac. Never replace a library or a database without the user's
+answer in this chat; make a copy of what you replace first.
+
+## Backups
+
+- The user picks an external drive once (Settings › Backup); backups start when it's plugged in, and "Back up now"
+  runs one. Only new or changed videos are copied; each video has a readable `.json` next to it and the database is
+  copied too (BAK-1…BAK-6). The app warns after 7 days without a backup; `npm run health` reports the age.
+- Deploys also copy the database to `<library>/.deploy-backups/` (last 5), for rollbacks only.
+
+## Restore the whole library (BAK-4)
+
+1. Ask which backup (the drive's `Dance Library Backup` folder) and where the library should be.
+2. In the app: Settings › Restore. Or, with the app stopped
+   (`sh scripts/launchd/uninstall-login-item.sh`), from the main checkout:
+   `node scripts/restore.ts --from "<backup folder>" --to "<library folder>"`, preferably into an empty folder; then
+   `sh scripts/launchd/install-login-item.sh`.
+3. Check: the video count in Diagnostics, a few videos play, categories and markers are there.
+
+## Go back to a pre-deploy database copy
+
+Use `/dl-rollback`: it chooses the right copy, copies the current database first and asks the user. By hand only if
+the user asks: stop the app (`sh scripts/launchd/uninstall-login-item.sh`), copy the current `library.sqlite` aside,
+copy the chosen `.deploy-backups/<file>` over it, delete `library.sqlite-wal` and `-shm`, then
+`sh scripts/launchd/install-login-item.sh`.
+
+## A new Mac
+
+1. Install Homebrew, then `brew install node gh ffmpeg yt-dlp gallery-dl`, and Google Chrome.
+2. `gh auth login` (the account that owns the repository), then
+   `gh repo clone <account>/dance-library ~/Developer/DanceVideos`.
+3. In that folder: `sh scripts/setup-clone.sh` (hooks, no-reply email, credentials through gh), `npm ci`,
+   `npx playwright install webkit`, `npm run verify`.
+4. Restore the library from the backup drive (above), then `sh scripts/launchd/install-login-item.sh`.
+5. Tailscale: install, sign in, `tailscale serve --bg 4747` (the user runs it), then Settings › Phones › Find my
+   Tailscale address › Turn on. The address follows the Mac's name, so the phones open the new address and add it
+   to the home screen again.
+6. The first collections refresh asks the Keychain once (Allow). `npm run privacy:refresh` rebuilds the private
+   privacy list. Create the monthly health check again in Claude Desktop (docs/runbook.md › Monthly health check).

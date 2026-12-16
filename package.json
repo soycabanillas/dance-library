@@ -26,10 +26,12 @@
     "migrations:lock": "node scripts/lock-migrations.ts",
     "check:fast": "npm run typecheck && npm run lint && npm run format:check && npm run test:unit && npm run trace",
     "check:privacy": "node scripts/check-privacy.ts",
+    "privacy:refresh": "node scripts/refresh-privacy-denylist.ts",
     "check:release": "node scripts/check-release.ts",
     "deploy": "node scripts/deploy.ts",
     "rollback": "node scripts/rollback.ts",
-    "verify": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run test:e2e && npm run trace",
+    "health": "node scripts/health-report.ts",
+    "verify": "npm run typecheck && npm run lint && npm run format:check && npm run check:privacy && npm run test && npm run test:e2e && npm run trace",
     "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
   },
   "dependencies": {

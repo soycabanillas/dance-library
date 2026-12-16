@@ -163,3 +163,93 @@ export function scanDiff(diff: string, denylist: readonly string[] = [], label =
 export function formatFindings(findings: readonly Finding[]): string {
   return findings.map((f) => `  ${f.file}:${f.line}  ${f.rule}  ${f.hint}`).join('\n');
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Refreshing the private denylist (npm run privacy:refresh, scripts/refresh-privacy-denylist.ts)
+
+export const DENYLIST_BEGIN =
+  '# BEGIN refreshed by npm run privacy:refresh (lines up to END are rewritten)';
+export const DENYLIST_END = '# END refreshed';
+
+/** Words that are in any URL or name and identify nobody. Shorter than 4 characters is dropped too. */
+const GENERIC = new Set(
+  [
+    'https',
+    'http',
+    'www',
+    'instagram',
+    'youtube',
+    'youtu',
+    'tiktok',
+    'facebook',
+    'saved',
+    'playlist',
+    'watch',
+    'channel',
+    'videos',
+    'shorts',
+    'reels',
+    'reel',
+    'liked',
+    'later',
+    'list',
+    'user',
+    'ts.net',
+    'net',
+    'com',
+    'all-posts',
+    'all posts',
+    'liked videos',
+    'watch later',
+    'iphone',
+    'android',
+    'macbook',
+    'localhost',
+  ].map((w) => w.toLowerCase()),
+);
+
+/**
+ * Cleans candidate terms: trims, splits URLs into their identifying parts, drops generic words, numbers under six
+ * digits and anything shorter than 4 characters, and removes duplicates (case ignored).
+ */
+export function denylistTerms(candidates: readonly (string | null | undefined)[]): string[] {
+  const out = new Map<string, string>();
+  const add = (raw: string) => {
+    const t = raw.trim().replace(/^@/, '');
+    const key = t.toLowerCase();
+    if (t.length < 4 || GENERIC.has(key) || /^\d{1,5}$/.test(t)) return;
+    if (!out.has(key)) out.set(key, t);
+  };
+  for (const c of candidates) {
+    if (!c) continue;
+    if (/^https?:\/\//.test(c)) {
+      try {
+        const u = new URL(c);
+        for (const part of u.pathname.split('/')) if (part) add(decodeURIComponent(part));
+        for (const [, v] of u.searchParams) add(v);
+        const host = u.hostname.replace(/^www\./, '');
+        if (host.endsWith('.ts.net')) for (const label of host.split('.').slice(0, -2)) add(label);
+      } catch {
+        add(c);
+      }
+    } else if (/^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net\.?$/i.test(c)) {
+      for (const label of c.replace(/\.$/, '').split('.').slice(0, -2)) add(label);
+    } else add(c);
+  }
+  return [...out.values()].sort((a, b) => a.localeCompare(b));
+}
+
+/** Replaces the refreshed block of the denylist file with `terms`, keeping every line you wrote yourself. */
+export function mergeDenylist(existing: string, terms: readonly string[]): string {
+  const lines = existing.split('\n');
+  const begin = lines.indexOf(DENYLIST_BEGIN);
+  const end = lines.indexOf(DENYLIST_END);
+  const own =
+    begin >= 0 && end > begin ? [...lines.slice(0, begin), ...lines.slice(end + 1)] : lines;
+  const kept = own.join('\n').trim();
+  const header = kept
+    ? kept
+    : '# Private terms the privacy check refuses (docs/process.md § 10). One per line; # for comments.\n' +
+      '# Add your own above the BEGIN line; never commit this file (it lives in .git/info).';
+  return `${header}\n\n${DENYLIST_BEGIN}\n${terms.join('\n')}${terms.length ? '\n' : ''}${DENYLIST_END}\n`;
+}

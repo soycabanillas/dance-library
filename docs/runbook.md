@@ -1,28 +1,73 @@
-# Runbook (outline: filled in after the spec gate)
+# Runbook
 
-How to get things done with Dance Library, for you. Each procedure names the skill Claude follows for it, and says
-the same thing as that skill. The rules behind them are in `docs/process.md`.
+How to get things done with Dance Library, for you. Each procedure names the skill Claude follows for it, and says the
+same thing as that skill (`.claude/skills/dl-*/SKILL.md`; a test checks that the two agree). The rules behind them are
+in `docs/process.md`.
 
-## 0. Working with Claude in Claude Desktop
+## Working with Claude in Claude Desktop
 
-- Open Claude Desktop › **Code**, choose the folder `~/Developer/DanceVideos`, and turn on **worktree** for the
-  session.
-- Type what you want: `/dl-new-feature show the song on the card`, `/dl-fix-bug 15` (issue #15), `/dl-small-change …`.
-- Spec gate: read the requirement and criteria Claude shows; answer "OK" or say what to change.
-- Merge gate: Claude sends the PR link. Read it (on GitHub, also from the phone); say **"merge"** when you're happy.
-- Claude merges, deploys, tags, checks health and closes the issue, then reports the new version.
-- From the phone: open an issue with the Feature or Bug template; start it later from the Mac with its number.
+1. Open Claude Desktop › **Code**, choose the folder `~/Developer/DanceVideos`, and turn on **worktree** for the
+   session, so the work happens on its own branch and never on `main`.
+2. Type what you want, starting with a skill. Typing `/dl-` lists them all:
+   - `/dl-new-feature show the song on the card`, or `/dl-new-feature 12` to start from issue #12;
+   - `/dl-fix-bug the upload stalls on the iPhone`, or `/dl-fix-bug 15`;
+   - `/dl-small-change …`, `/dl-change-requirement …`.
+3. **Spec gate** (features and requirement changes): Claude shows the requirement and its acceptance criteria. Answer
+   "OK", or say what to change.
+4. **Merge gate:** Claude sends the pull request (PR) link and a summary. Read it on GitHub (the phone app works too).
+   Say **"merge"** in the chat when you're happy.
+5. Claude merges, deploys, tags the version, checks health and closes the issue, then tells you the new version.
+
+From the phone: open an issue in the `dance-library` repository with the **Feature** or **Bug** template; start it
+later from the Mac with its number. Don't put real collection names, usernames or links in issues: describe them.
 
 ## 1. Build
 
-| Procedure              | You say                      | Skill                    |
-| ---------------------- | ---------------------------- | ------------------------ |
-| A new feature          | `/dl-new-feature …` or `#12` | `/dl-new-feature`        |
-| A bug fix              | `/dl-fix-bug …` or `#15`     | `/dl-fix-bug`            |
-| A small change         | `/dl-small-change …`         | `/dl-small-change`       |
-| Changing a requirement | `/dl-change-requirement …`   | `/dl-change-requirement` |
+| Procedure              | You say                                | Skill                    |
+| ---------------------- | -------------------------------------- | ------------------------ |
+| A new feature          | `/dl-new-feature …` or with an issue # | `/dl-new-feature`        |
+| A bug fix              | `/dl-fix-bug …` or with an issue #     | `/dl-fix-bug`            |
+| A small change         | `/dl-small-change …`                   | `/dl-small-change`       |
+| Changing a requirement | `/dl-change-requirement …`             | `/dl-change-requirement` |
 
-Each: steps, where Claude stops for you, what you check, what "done" means.
+### A new feature
+
+Skill: `/dl-new-feature`. A new requirement: two stops for you.
+
+1. Claude writes the requirement (next free ID in its area, for example `MAC-4`) and its acceptance criteria, and
+   **stops for your OK**. Check that it says what you want, in words you'd use.
+2. Claude writes failing tests titled with the ID, then the code, updates the docs, bumps the minor version and
+   writes the changelog line. `npm run verify` must be green.
+3. Claude opens the PR, waits for CI and **stops for your "merge"**. Check the summary, what was tested where, and
+   "Decisions you should know about".
+4. After "merge": the deploy (below). Done when the new version runs and the issue is closed.
+
+### A bug fix
+
+Skill: `/dl-fix-bug`. The app doesn't do what its spec says.
+
+1. Claude reproduces the bug with a failing test (or tells you it can't, and asks).
+2. If the right behaviour is different from the spec, it stops: that's a requirement change, with the spec gate.
+3. Claude fixes it, bumps the patch version, opens the PR and **stops for your "merge"**. Then the deploy.
+
+### A small change
+
+Skill: `/dl-small-change`. Wording, layout, a refactor, a test, docs or tooling: nothing a requirement describes.
+
+1. Claude makes the change on a branch. If a requirement would read differently afterwards, it becomes a
+   requirement change instead.
+2. If it changes what the app runs, it gets a patch version and is deployed; docs, tests, skills or CI only get no
+   version, and the merge just updates the main checkout.
+3. PR, then **your "merge"**.
+
+### Changing a requirement
+
+Skill: `/dl-change-requirement`. An existing behaviour should work differently, or go away.
+
+1. Claude edits the requirement where it is (marked "changed in X.Y.0") and its acceptance criteria, shows you the
+   old and the new side by side, and **stops for your OK**.
+2. Tests first, then the code; a test removed with its requirement is named in the PR. Minor version.
+3. PR, then **your "merge"**, then the deploy.
 
 ## 2. Ship
 
@@ -32,7 +77,47 @@ Each: steps, where Claude stops for you, what you check, what "done" means.
 | Roll back to the previous version | `/dl-rollback` |
 | Clean up old worktrees, branches  | `/dl-cleanup`  |
 
-Each: what the script does, what you see, what to do if a step fails.
+### Deploy
+
+Skill: `/dl-deploy`. Only after you say "merge" for that PR.
+
+1. Claude squash-merges the PR (Claude Code asks you to allow `gh pr merge`).
+2. In the main checkout (`~/Developer/DanceVideos`), `npm run deploy`:
+   - **preflight:** on `main`, up to date with GitHub, CI green, the version not released yet, its changelog entry
+     present (a merge that changes only docs, tests or skills stops here: nothing to restart);
+   - **database copy** into `<library>/.deploy-backups/` (the last 5 are kept);
+   - `npm ci` if the dependencies changed, then the login item is rebuilt and restarted;
+   - **health checks:** the app answers, shows the new version and commit, the phone files load, no errors in the
+     log;
+   - the version is **tagged** (`v1.2.0`) and the issue closed.
+3. What you see: Claude reports the version now running. On the phones, the new version arrives the next time you
+   open the app; Settings › Diagnostics shows the version on each device.
+4. If a health check fails, nothing is tagged and Claude offers to roll back. If the preflight fails (CI red, a
+   change not on GitHub), Claude fixes the cause; it never skips a check.
+
+If Claude's session can't leave its worktree to run the deploy, it asks you to run `npm run deploy` in Terminal in
+`~/Developer/DanceVideos`.
+
+### Roll back
+
+Skill: `/dl-rollback`. The new version misbehaves and you want the previous one back.
+
+1. `npm run rollback -- --dry-run` shows the plan: from which version to which, and whether a database change
+   (migration) came with the new version.
+2. No migration: Claude rolls back at once (`npm run rollback`). Nothing is lost.
+3. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
+   before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current
+   database keeps them.
+4. The app restarts on the older version and is health-checked. `main` doesn't change: the fix comes as a new
+   version through `/dl-fix-bug`, and its deploy moves forward again.
+
+### Clean up
+
+Skill: `/dl-cleanup`. Finished worktrees and branches pile up in `.claude/worktrees/`.
+
+1. Claude lists the worktrees and branches whose PRs were merged and that have no unsaved work.
+2. You choose what goes; Claude removes only that. The build-phase worktrees (phases 2 and 3, the first Instagram
+   sync) stay until you say otherwise.
 
 ## 3. Maintain
 
@@ -41,9 +126,39 @@ Each: what the script does, what you see, what to do if a step fails.
 | Monthly health check (scheduled, reports only) | `/dl-maintenance`         |
 | npm and Node updates                           | `/dl-update-dependencies` |
 | Downloads broke (yt-dlp or gallery-dl)         | `/dl-fix-downloads`       |
-| Live YouTube and Instagram tests               | `/dl-maintenance`         |
-| Disk space                                     | `/dl-maintenance`         |
-| Logs: where they are, what's normal            | `/dl-troubleshoot`        |
+
+### Monthly health check
+
+Skill: `/dl-maintenance`. A Claude Desktop scheduled task runs it on the **1st of every month at 10:00**; you can
+also ask for it any time.
+
+- It runs `npm run health` (app, version, backup age, disk, download tools, failed jobs, log errors),
+  `npm run test:live` (real YouTube, a few MB), refreshes the private privacy list (`npm run privacy:refresh`), checks
+  for dependency updates and, if there are any, prepares them as a PR, and lists clean-up candidates.
+- It **reports only**: it never merges, deploys, restarts the app or changes your library. The report ends with
+  "Needs you": for example "say merge on PR #8", "plug in the backup drive".
+- Change its day or pause it in Claude Desktop › Scheduled. The tests with your own accounts
+  (`DL_LIVE_ACCOUNTS=1 npm run test:live`) need the Keychain prompt, so they run only when you ask.
+
+### npm and Node updates
+
+Skill: `/dl-update-dependencies`.
+
+1. Claude updates the npm packages on a branch (major versions one at a time, after reading their notes) and the
+   Playwright browsers, and runs everything.
+2. A patch version with one changelog line; PR; **your "merge"**; deploy (`npm ci` runs because the lockfile changed).
+3. Node itself (`brew upgrade node`) changes the whole Mac, so Claude only tells you when there's a new one; a new
+   Node major is its own PR.
+
+### Downloads broke
+
+Skill: `/dl-fix-downloads`. YouTube or Instagram downloads, links or collection refreshes fail.
+
+1. Claude reads the Jobs errors, `npm run health` and the log, and runs `npm run test:live`.
+2. An Instagram stop (a verification check, "try again later") is on purpose: you answer it on Instagram in Chrome,
+   then resume in Collections. Claude never retries in a loop.
+3. Usually the fix is updating the tools (Diagnostics › Update tools, or `brew upgrade yt-dlp gallery-dl`). If the
+   tool's output changed and the app misreads it, it becomes a bug fix.
 
 ## 4. Operate
 
@@ -52,13 +167,55 @@ Each: what the script does, what you see, what to do if a step fails.
 | Backup and restore                          | `/dl-restore-library`            |
 | A new phone, or a phone can't reach the app | `/dl-troubleshoot`               |
 | Tailscale problems                          | `/dl-troubleshoot`               |
-| Sync your Instagram collections             | `/dl-sync-instagram-collections` |
+| Logs: where they are, what's normal         | `/dl-troubleshoot`               |
 | The Chrome Keychain prompt                  | `/dl-troubleshoot`               |
+| Sync your Instagram collections             | `/dl-sync-instagram-collections` |
 | Moving to a new Mac                         | `/dl-restore-library`            |
+
+### Troubleshooting
+
+Skill: `/dl-troubleshoot`. Claude looks first and asks before restarting anything.
+
+- **The app doesn't answer:** `npm run health`; the login item's state; `<library>/logs/service.err.log`. With your
+  OK, `sh scripts/launchd/install-login-item.sh` rebuilds and restarts it.
+- **Logs:** `<library>/logs/app.log` (moves to `app.1.log` above 5 MB). `info` and `warn` lines are normal; `error`
+  lines are not. Diagnostics shows the latest lines.
+- **A phone can't reach the app:** the Mac on and awake, Tailscale connected on both. Settings › Phones shows the
+  address and whether `tailscale serve` forwards to the app; if it doesn't, you run `tailscale serve --bg 4747`.
+  Claude never changes your Tailscale settings.
+- **A new phone:** install Tailscale, sign in with the same account, open the address, add it to the home screen
+  (README › Phones).
+- **A phone shows an older version:** Settings › Diagnostics on the phone › Reload.
+- **The Chrome Keychain prompt:** the app asks once per session when it needs your Chrome sign-in. Press **Allow**,
+  not "Always Allow". The sign-in stays in memory for 60 minutes; Collections › "Forget sign-in now" drops it.
+
+### Backup, restore and a new Mac
+
+Skill: `/dl-restore-library`. Claude asks before replacing anything, and copies it first.
+
+- **Backups:** pick the drive once in Settings › Backup; they run when it's plugged in, or with "Back up now". The
+  app warns after 7 days without one.
+- **Restore everything:** Settings › Restore, or `node scripts/restore.ts --from "<backup folder>" --to "<library>"`
+  with the app stopped.
+- **Undo a deploy's database changes:** `/dl-rollback` uses the copy made before the deploy.
+- **A new Mac:** Homebrew tools, `gh repo clone`, `sh scripts/setup-clone.sh`, `npm ci`, restore the library,
+  `sh scripts/launchd/install-login-item.sh`, Tailscale and `tailscale serve --bg 4747`, the phones open the new
+  address, and the monthly task is created again.
+
+### Sync your Instagram collections
+
+Skill: `/dl-sync-instagram-collections`. Claude reads the names of your Instagram saved collections from your own
+Chrome (read only, slowly, stopping at the first verification check) and sends them to the app, which adds new
+ones, renames renamed ones and marks deleted ones as gone, without deleting anything.
 
 ## 5. Reference
 
-- Where things are: the app, the library, logs, the pre-deploy database copies, the login item.
-- Versions: how to see which version runs (Diagnostics, `/api/version`), the changelog.
-- What's checked where: git hooks, Claude Code hooks, CI, the deploy script.
-- The monthly scheduled task: when it runs, what it reports, how to change or pause it.
+- **Where things are:** the app's code in `~/Developer/DanceVideos` (the main checkout, always on `main`, or on a
+  release tag after a rollback); the library in `~/Movies/Dance Library` (videos, `library.sqlite`, `logs/`,
+  `.deploy-backups/`); the login item `com.dancelibrary.app` in `~/Library/LaunchAgents`.
+- **Versions:** Settings › Diagnostics, or `curl -s http://127.0.0.1:4747/api/version`. What changed in each version:
+  `CHANGELOG.md`. Each release is a git tag `vX.Y.Z` on GitHub.
+- **What's checked where:** git hooks before each commit and push, Claude Code hooks before each command Claude runs,
+  CI on each PR, the deploy script before each release (`docs/process.md` § 11).
+- **Commands you might type yourself:** `npm run health` (read-only report), `npm run deploy`, `npm run rollback`,
+  `npm run verify`.
