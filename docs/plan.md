@@ -153,8 +153,8 @@ Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: A
 
 ### Finish phase 3
 
-- [ ] iOS Simulator check against a temp instance (home screen, offline playback)
-- [ ] Phase-3 summary in `docs/progress-log.md`; README › Phones (setup, deployment, manual checklist);
+- [x] iOS Simulator check against a temp instance (home screen, offline playback); six fixes it found (8b)
+- [x] Phase-3 summary in `docs/progress-log.md`; README › Phones (setup, deployment, manual checklist);
       `docs/traceability.md` regenerated
 
 ## Deferred

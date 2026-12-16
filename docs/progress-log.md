@@ -507,3 +507,89 @@ Chrome, after `context.setOffline(true)`, the page reloaded from the worker and 
   `localhost`).
 - **Traceability** now covers phase 3. The eight phase-3 IDs are deferred in `docs/plan.md` while their steps are
   built, as was done for phase 2.
+
+## 2026-12-16 — Phase 3 (phones and offline): summary
+
+Built on branch `claude/phase-3-phones-d33d56` (a git worktree cut from `main` at `c061cd1`), one commit per green
+step (7a–8, then this summary). Nothing is merged or pushed. The running login item, `~/Movies/Dance Library` and the
+`main` checkout were not touched: every test and check used temp libraries on other ports (4791, 4795–4799).
+
+### What works
+
+- **PHN-1, phone access** (step 7c): Settings › Phones finds the Mac's Tailscale address and turns phone access on.
+  Requests for that address need Tailscale's identity header (your account, if known); everything else is refused
+  as before. Phone settings can only be changed from the Mac.
+- **PHN-2, upload** (step 7d): menu › Upload, one or many files, progress per file and overall, chunks of the size
+  the Mac asks for (8 MiB), resume after a dropped connection or a reload, the duplicate warning before uploading,
+  then the same shrinking and **New** view as the Inbox.
+- **PHN-3, touch** (step 7e): 44-pixel controls on touch screens, press and hold on a card for its preview, Slower
+  and Faster buttons, a full-screen button that fills the window where the browser has no element full screen
+  (iPhone), timeline dragging without scrolling the page.
+- **OFF-1 … OFF-5, offline** (step 8): manifest, icons and a service worker, so the app installs on the home screen
+  and opens without a connection; Keep offline per video and in bulk (marks on the Mac), plus the first N of the
+  practice list (default 10); offline Library, New and Practice lists with search; offline playback with every
+  practice tool, through Range responses from the worker; editing disabled offline; copies updated when the app
+  opens or reconnects; menu › Offline with the device switch, sizes, storage estimate, persistent storage, remove one
+  or all.
+
+### Tested where
+
+| What                                                        | Chrome | WebKit | iPhone emul. | Pixel emul. | iOS Simulator | Real phones |
+| ----------------------------------------------------------- | ------ | ------ | ------------ | ----------- | ------------- | ----------- |
+| Every phase-1 and phase-2 E2E suite                         | yes    | yes    | –            | –           | –             | –           |
+| Phone access rules (PHN-1)                                  | yes    | yes    | yes          | yes         | –             | no          |
+| Upload, dropped connection, resume, duplicate (PHN-2)       | yes    | yes    | yes          | yes         | –             | no          |
+| Touch: hold preview, 44 px, every tool by tap, drag (PHN-3) | –      | –      | yes          | yes         | yes (by hand) | no          |
+| Install, offline browsing, playback, Range, sync, removal   | yes    | yes    | yes          | yes         | yes (by hand) | no          |
+| Upload from the phone's picker                              | –      | –      | –            | –           | no            | no          |
+
+**iOS Simulator** (iPhone 16e, iOS 26.5, Safari against a temp instance on `localhost:4791`; "offline" = that server
+stopped): Add to Home Screen shows the Dance icon and name and opens standalone with the dark status bar; the web app
+gets persistent storage ("Protected from automatic cleanup"; plain Safari doesn't); copies sync on opening; offline,
+the lists show the stored copies with thumbnails, and a stored video plays, seeks to a marker (Range from the
+worker), mirrors, slows down, loops a saved A–B and fills the screen with Full screen; a press and hold on a card
+neither opens it nor shows iOS's callout; reconnecting brings back the full library. Not tried there: uploading from
+the Photos picker (it would need test videos in the shared simulator's Photos library).
+
+It found six problems, all fixed in step 8b with tests where a browser test can catch them:
+
+1. **Stored media didn't play offline** after the worker updated mid-session: the worker answered only URLs on an
+   in-memory list the page updated by message, and the list went stale. Now every media request is looked up in
+   storage (ADR 0012); the offline E2E also checks thumbnails.
+2. **A missing app file got the app's page** (200, HTML), so a phone updating while the Mac rebuilds could store the
+   page as the app's code and open blank. Now 404 (OFF-1 spec, integration test).
+3. **After reconnecting, pages kept their offline error** ("Needs a connection to the Mac") until reloaded. Now pages
+   load again when the Mac answers (OFF-3 spec, E2E).
+4. **The menu was squeezed to ~60 px** on a phone when the backup notice showed: the header now has two rows on
+   narrow screens.
+5. **Holding a player button selected its text** (Copy / Look Up): buttons aren't selectable on touch screens.
+6. **The date field was wider than its panel** on iPhone. Also: the iPhone install text now says where Share is on
+   iOS 26 (⋯ menu, then View More), the install panel is hidden when opened from the home screen, and the page is
+   dark from the first paint.
+
+Unit and integration tests cover the upload protocol (server and client queue), the press-and-hold state machine,
+`parseRange`, `planOfflineSync` and the server's offline selection. Tailscale itself isn't installed, so
+`tailscale serve` and real `ts.net` certificates were not tried: a fake Tailscale adapter and the headers it would add
+stand in for it. The manual checklist in README › Phones covers what only real phones can show.
+
+### Decisions to review
+
+1. **Tailscale identity required** for the phone address, matched against your login when it's known (ADR 0010).
+2. **The Mac sets the upload chunk size** (8 MiB, smaller in E2E); uploads keep their originals in Originals until you
+   confirm, like Inbox imports (ADR 0011).
+3. **Duplicate warning before upload uses a quick fingerprint** (size plus first and last MiB), then the full hash on
+   the Mac. The iPhone picker may hand over a converted copy, whose bytes differ from the same video sent by AirDrop:
+   neither check finds that pair. The same phone video uploaded twice is found.
+4. **Upload list stays while you move around the app**, and is cleared by a reload; the page asks to stay awake.
+5. **Keep offline marks are global** (on the Mac) and **the device switch is per device** (off on the Mac's own
+   browser). `keep_offline` isn't in the per-video sidecar file, so a restore from sidecars alone loses the marks
+   (a backup restore keeps them).
+6. **The practice top N counts linked videos** for the position, but only downloaded videos are copied: with N = 10
+   and two linked videos near the top, a phone keeps 8.
+7. **The service worker answers only quick API reads** with a 6-second timeout, then stored details or a 503 marked
+   offline. Slow pages (Diagnostics) go to the network untouched. A malformed Range header gets the whole file
+   instead of 416 (ADR 0012).
+8. **E2E blocks the service worker** except in `offline.spec.ts`, because Playwright can't intercept requests a
+   worker handles.
+9. **Status bar `black-translucent`** on iPhone, with safe-area padding, so the dark header runs under the clock.
+10. **Icons are generated** from `icon.svg` by `scripts/make-icons.ts` and committed as PNGs.
