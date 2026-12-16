@@ -115,7 +115,7 @@ Instagram jobs follow a queue policy: spaced out, and stopped (waiting jobs paus
 or login redirect until you press Resume. See ADRs 0006–0008.
 
 **Instagram saved-collections sync (COL-12):** the app can't read the names of your saved collections, so the
-project skill `.claude/skills/sync-instagram-collections/` reads them in your Chrome with Claude in Chrome
+project skill `.claude/skills/dl-sync-instagram-collections/` reads them in your Chrome with Claude in Chrome
 (`collect-saved.js`, read in checked slices and put back together by `scripts/instagram-sync-assemble.ts`) and posts
 them to `POST /api/collections/instagram-sync`. A pure planner (`planInstagramSync`) matches them by Instagram ID: it
 adds, renames, marks `gone_at` or clears it, and never deletes. New rows aren't listed until first opened, so a sync
@@ -142,3 +142,15 @@ tailscale serve on the Mac ──► http://127.0.0.1:4747 (same server; adds Ta
   stored media with Range support. The page's sync (`src/client/offline/*`) stores what `GET /api/offline` lists in
   Cache Storage. Marks live on the Mac (`videos.keep_offline`). Pure pieces (`parseRange`, `planOfflineSync`) are in
   `src/shared/offline.ts`; the server's selection (`offlineWanted`) in `src/server/domain/offline.ts`.
+
+## Releases (from 1.1.0)
+
+- **Version (MAC-3):** `vite.config.ts` writes `dist/client/build-info.json` (package version, 7-character commit,
+  build time; `scripts/lib/build-info.ts`) and defines the same values in the client bundle. The server's
+  `GET /api/version` reads `package.json` and that file; Diagnostics compares it with the bundle the device runs.
+- **Deploy and rollback (ADR 0013):** `scripts/deploy.ts` and `scripts/rollback.ts` drive the main checkout and the
+  login item; their rules (versions, changelog, database copies, log errors, migrations added) are pure functions in
+  `scripts/lib/release.ts`. Database copies go to `<library>/.deploy-backups/`.
+- **Guards (`docs/process.md` § 11):** `.githooks/` and `.claude/settings.json` call `scripts/guards/`, whose rules
+  are in `scripts/lib/guards.ts`; the privacy patterns are in `scripts/lib/privacy.ts`. CI is
+  `.github/workflows/ci.yml`.

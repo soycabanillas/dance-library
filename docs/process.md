@@ -1,0 +1,238 @@
+# How Dance Library changes (from 1.0.0 on)
+
+The protocol every feature, fix and update follows, for the app's whole lifetime. Claude follows it through the
+project skills in `.claude/skills/`; `docs/runbook.md` is the same procedures written for you. The build phases
+(1–3) are history: their diary is in `docs/history/`.
+
+## 1. Who decides what
+
+- **You** decide what the app should do, and when a change goes live. There are two stops, called gates:
+  - **Spec gate:** Claude writes the requirement and its acceptance criteria, shows them, and waits for your OK
+    before writing code or tests.
+  - **Merge gate:** Claude builds and tests on a branch, opens a pull request (PR) and waits. Nothing is merged or
+    deployed until you say **"merge"** in the chat.
+- **Claude** does the rest: branch, tests, code, PR, CI, and after your "merge": merge, deploy, tag, health check
+  and closing the issue.
+
+## 2. Kinds of change
+
+| Kind                   | What it is                                                            | Spec gate | Merge gate | Version | Deploy | Skill                     |
+| ---------------------- | --------------------------------------------------------------------- | --------- | ---------- | ------- | ------ | ------------------------- |
+| **Feature**            | Something new the app does: a new requirement ID                      | yes       | yes        | minor   | yes    | `/dl-new-feature`         |
+| **Requirement change** | An existing requirement should work differently                       | yes       | yes        | minor   | yes    | `/dl-change-requirement`  |
+| **Bug fix**            | The app doesn't do what its spec says                                 | no ¹      | yes        | patch   | yes    | `/dl-fix-bug`             |
+| **Small change**       | Wording, layout, a refactor, a test: nothing a spec describes changes | no ¹      | yes        | patch ² | yes ²  | `/dl-small-change`        |
+| **Dependency update**  | npm packages, Node, Playwright browsers                               | no        | yes        | patch   | yes    | `/dl-update-dependencies` |
+| **Rollback**           | Go back to the previous release                                       | —         | — ³        | —       | yes    | `/dl-rollback`            |
+
+1. If the fix or change turns out to need a different behaviour than the spec says, Claude stops and it becomes a
+   **requirement change**, with the spec gate.
+2. A change that touches only docs, skills, tests, CI or hooks (nothing the app runs) gets no version and no
+   deploy: after the merge, the main checkout just pulls it.
+3. A rollback needs no "merge", because it only goes back to code you already approved. Claude still asks before
+   restoring the database from the pre-deploy copy (see § 8).
+
+Maintenance has its own skills: `/dl-maintenance` (the monthly health check), `/dl-fix-downloads` (yt-dlp or gallery-dl
+broke), `/dl-cleanup` (old worktrees and branches), `/dl-troubleshoot` and `/dl-restore-library`. They change no code by
+themselves; anything they find that needs code goes through one of the kinds above.
+
+**Every project skill's name starts with `dl-`**, so typing `/dl-` in Claude Code lists them all. They live in the
+repository (`.claude/skills/dl-*/SKILL.md`), so every worktree and every clone has them. A test checks that each
+skill has the prefix and is named in `docs/runbook.md`, and that the runbook names no skill that doesn't exist.
+
+## 3. Where work happens
+
+- **Never on `main`.** Every change is made on its own branch in a git worktree under `.claude/worktrees/`, then
+  merged through a PR. The main checkout (`~/Developer/DanceVideos`) stays on `main`; the running app is served from
+  it, and only the deploy and rollback scripts change what it has checked out.
+- **Branch names:**
+  - A session that Claude Desktop starts with a worktree already has a branch (`claude/<name>`): keep it.
+  - A branch Claude creates itself is named `<kind>/<issue>-<slug>`, for example `feat/12-show-version`,
+    `fix/15-upload-stalls`, `change/clip-titles`, `deps/2027-01`, `docs/runbook-typo`.
+- **PR titles** say the kind and the change in plain words, with the requirement IDs:
+  `feat: show the running version (MAC-3)`, `fix: uploads stall after a dropped connection (PHN-2)`.
+- **One change per PR**, and one PR deployed at a time. Each PR is squash-merged, so `main` has one commit per
+  change, whose message is the PR's title and description.
+
+## 4. Issues (the backlog)
+
+- Ideas and bugs live as **GitHub Issues** in the private `dance-library` repository. The Feature and Bug templates
+  are short enough to fill in on a phone.
+- `/dl-new-feature 12` or `/dl-fix-bug 15` starts from issue #12 or #15: Claude reads it with `gh issue view`.
+- The PR description says `Issue: #12` (not "Closes", so merging alone doesn't close it). The deploy closes the
+  issue with a comment naming the release.
+- An issue may contain personal details you typed on the phone. Claude never copies those into the repository or
+  the PR (§ 10).
+
+## 5. Requirement IDs after 1.0.0
+
+- **IDs are per area** (`ADD`, `MAC`, `COL`, …; the areas are the sections of `docs/requirements.md`). A new
+  requirement gets **the next free number in its area**: after `MAC-2` comes `MAC-3`. IDs are never reused, even
+  after a requirement is removed.
+- **New requirements go in § 12 "Since 1.0.0"** of `docs/requirements.md`, under their area's name, marked with the
+  version that adds them: `**MAC-3** _(added in 1.1.0)_ …`. The phase sections (§ 3–5) stay as they were built.
+- **Changing a requirement** edits it where it is, marks it `_(changed in 1.4.0)_`, and adds one line to § 12's
+  change list saying what changed and why. Its acceptance criteria and tests change in the same PR.
+- **Removing a requirement** strikes it through and marks it `_(removed in 2.0.0)_`; its criteria and tests go in
+  the same PR.
+- A **new area** gets a three-letter code, a heading in § 12 and a spec file `docs/specs/<area>.md`.
+- **Acceptance criteria** go in `docs/specs/<area>.md` under `### <ID> — <title>`, written so each one can be
+  checked by a test.
+- **While a feature is being built**, the spec commit lists its new IDs in the Deferred table of `docs/plan.md` as
+  `In progress (<branch>)`, so the traceability check passes. The commit that adds their tests removes the row. CI
+  runs `npm run trace -- --release`, which fails on any `In progress` row, so it can't be merged that way.
+
+## 6. Definition of done
+
+A change is done, and its PR can ask for "merge", when all of these hold. The PR template repeats this list.
+
+1. The requirement and its acceptance criteria say what the code does (features and requirement changes: approved
+   at the spec gate).
+2. Every new or changed requirement ID has tests whose titles start with the ID, and they were seen failing before
+   the code was written (bug fixes: a test that reproduces the bug).
+3. No test was weakened, skipped or deleted to get green. A test removed because its requirement changed is named
+   in the PR.
+4. `npm run verify` is green on the Mac (it runs everything, including what CI can't), and CI is green on the PR.
+5. Compatibility rules hold (§ 9): new migrations only, the backup fixture untouched, the previous phone app still
+   works.
+6. User-visible text is in English and Spanish.
+7. Docs that describe the change are updated: README for anything you do, `docs/architecture.md` or an ADR for a
+   lasting technical decision, `docs/runbook.md` and the matching skill if a procedure changed.
+8. If the app changes: the version is bumped in `package.json` and `CHANGELOG.md` has its entry (§ 7).
+9. The PR description says what changed, why, what was tested where (Mac, CI, phones), decisions you should know
+   about, and anything left. This is the change's permanent note (it becomes the squash commit's message).
+10. Nothing personal is in the diff, the PR or the commit messages (§ 10).
+
+## 7. Versions, tags and the changelog
+
+- **Semantic versions**, kept in `package.json`:
+  - **major** (2.0.0): the backup format changes (`formatVersion`), or you must do something by hand to keep using
+    the app (for example set up the phones again);
+  - **minor** (1.2.0): a feature or a requirement change;
+  - **patch** (1.1.1): bug fixes, small changes, dependency updates.
+- **1.0.0** is the app as built in phases 1–3 (tag `v1.0.0` on commit `a958bb2`, deployed before versions existed;
+  its `package.json` still says 0.1.0). This protocol and the version display (MAC-3) are **1.1.0**.
+- **The PR bumps the version and writes the changelog entry**, as its last commit. CI checks that a PR changing what
+  the app runs has a higher version than `main` and a matching `CHANGELOG.md` section.
+- **The deploy tags the release** (`v1.1.0`) only after its health checks pass, and pushes the tag.
+- **`CHANGELOG.md`** has one section per release, newest first: `## [1.1.0] - 2026-12-16`, then **Added**,
+  **Changed**, **Fixed** or **Removed**. Each line says in plain words what you'll notice, with the requirement IDs:
+  "Diagnostics shows which version is running on the Mac and on this device (MAC-3)." No internal jargon, no file
+  names unless you'd type them, nothing personal. Changes that only touch docs, tests or tooling aren't listed.
+
+## 8. Deploy and rollback
+
+The running app is the login item `com.dancelibrary.app`, serving the main checkout on port 4747. Both scripts run
+only in the main checkout: a Claude session working in a worktree leaves it first (or asks you to run the command in
+Terminal).
+
+- **Deploy** (`npm run deploy`, in the main checkout, after the merge):
+  1. **Preflight:** on `main`, nothing uncommitted, equal to `origin/main`, CI green for that commit, the version
+     not yet tagged and present in `CHANGELOG.md`. A merge that changes nothing the app runs (§ 2, note 2) ends here:
+     the checkout is up to date, nothing restarts, nothing is tagged.
+  2. **Database copy:** `sqlite3 .backup` of `library.sqlite` into `<library>/.deploy-backups/`, named with the old
+     and new versions and the time. The last 5 are kept.
+  3. `npm ci` if `package-lock.json` changed since the running release.
+  4. `scripts/launchd/install-login-item.sh`: build, render the plist, restart and wait for the app.
+  5. **Health checks:** `/api/health` answers; `/api/version` shows the new version and commit; `/sw.js` and
+     `/manifest.webmanifest` load; the app log has no errors since the restart.
+  6. **Tag** `vX.Y.Z` with the changelog entry, push the tag, close the released issues.
+  - If a health check fails, nothing is tagged, and the script prints the rollback command.
+- **Rollback** (`npm run rollback`, in the main checkout) goes back to the previous tag:
+  - The migration runner **skips applied migrations it doesn't know** (it only checks the ones it has), so an
+    older release starts on a database that a newer one migrated. Because migrations only add (§ 9), the older code
+    ignores the new tables and columns.
+  - **No migration added since the previous tag:** copy the database, check out the previous tag (detached), `npm ci`
+    if needed, reinstall, check health. Nothing is lost.
+  - **A migration was added:** Claude asks you first, and recommends restoring the pre-deploy copy, because the
+    newer release may have written data the older one misreads. Restoring loses what changed in the library since
+    the deploy (the script lists it: videos added, edits made); video files added since then stay on disk and are
+    listed. If you'd rather keep those changes, the rollback keeps the current database instead.
+  - `main` isn't changed by a rollback. The fix comes as a new patch release through a normal PR; its deploy checks
+    out `main` again.
+
+## 9. Compatibility rules
+
+- **Migrations are append-only and additive.** Never edit or delete a migration once it is on `main` (the hooks
+  refuse it; on its own branch it can still be fixed); add `NNNN_name.sql` and
+  run `npm run migrations:lock`. Within one release a migration only adds tables, or columns with defaults. Dropping
+  or renaming something the previous release reads takes two releases: stop using it first, remove it in a later
+  release. This is what makes a rollback by one release safe.
+- **The backup format is versioned** (`backup-manifest.json` → `formatVersion`). `tests/fixtures/backup-v1/` never
+  changes, and restoring it, and every later format's fixture, must keep working. A new format is a major version
+  with its own new fixture.
+- **The previous phone app keeps working for at least one release.** A phone can keep running the app it stored
+  (service worker) while the Mac runs a newer one: when it's offline, or when the app stayed open across a deploy.
+  So the server keeps accepting the previous release's requests:
+  - new request fields are optional, with the old behaviour as the default;
+  - an endpoint, or a field the previous release sends or reads, is removed or renamed only in a later release than
+    the one that stopped using it;
+  - responses only gain fields;
+  - stored offline copies (cache names, media URLs) stay readable, or the new app moves them.
+    The PR description says how the change keeps to this when it touches the API.
+
+## 10. Privacy (the code is on GitHub)
+
+The repository is private, but it is a copy of your project outside the Mac. These never go in the repository,
+commits, issues, PRs, test fixtures, logs that get committed, or CI output:
+
+- real Instagram or YouTube collection names, usernames, account names or IDs, post or video IDs from your
+  collections, captions;
+- cookies, tokens, keys, passwords;
+- email addresses (other than the commit author's);
+- your Tailscale machine name, tailnet name or `ts.net` address, and your Mac's or phones' names.
+
+Tests use synthetic data (`tests/fixtures/`, `src/server/adapters/fakes/world.ts`); docs use placeholders like
+`<mac>.<tailnet>.ts.net`. The commit hook checks staged changes against generic patterns (cookies, tokens, `ts.net`
+names, emails) and against a private list of your own terms kept outside the repository
+(`.git/info/privacy-denylist`, rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI runs the generic patterns on the whole tree.
+
+**Your GitHub account.** The repository is `dance-library` under your personal GitHub account. `gh` on this Mac may
+have another account active, so:
+
+- scripts and skills run `gh` through `sh scripts/gh.sh …`, which uses the token of the account that owns `origin`,
+  whichever account is active;
+- git uses a credential helper set in this clone's own git config, which asks `gh` for that account's token when
+  pushing (no token is stored in a file);
+- commits use your GitHub no-reply email (this clone's `user.email`). Commits made before 1.1.0 carry the Mac's
+  automatic address; they stay as they are, because changing them would need a force-push.
+
+`sh scripts/setup-clone.sh` sets the last two up in a new clone (for example on a new Mac).
+
+## 11. What enforces this
+
+| Rule                                              | Git hooks (`.githooks/`) | Claude Code hooks (`.claude/settings.json`) | CI (GitHub Actions)  | Deploy script |
+| ------------------------------------------------- | ------------------------ | ------------------------------------------- | -------------------- | ------------- |
+| No commits or pushes to `main`                    | pre-commit, pre-push     | blocks `git commit`/`push` on `main`        | —                    | —             |
+| No force-push                                     | pre-push ⁴               | blocks `--force`, `-f`, `+ref`              | —                    | —             |
+| No bypassing hooks                                | —                        | blocks `--no-verify`, `core.hooksPath`      | —                    | —             |
+| Fast checks green to commit                       | pre-commit (~15 s)       | —                                           | everything           | CI green      |
+| Committed migrations and `backup-v1` never change | pre-commit               | blocks edits to those files                 | migrations lock test | —             |
+| Every requirement ID has spec + tests             | pre-commit (`trace`)     | —                                           | `trace --release`    | —             |
+| Version + changelog when the app changes          | —                        | —                                           | `check:release`      | preflight     |
+| Privacy patterns                                  | pre-commit               | —                                           | `check:privacy`      | —             |
+| Merge only after your "merge"                     | —                        | `gh pr merge` asks for permission           | —                    | —             |
+| Repository stays private                          | —                        | blocks `gh repo … --visibility public`      | —                    | —             |
+
+⁴ A pre-push hook sees a force-push only as a non-fast-forward update; it refuses those to any branch.
+
+- The git hooks are committed in `.githooks/` and turned on by `npm install` (`prepare` sets
+  `core.hooksPath=.githooks`). The rules are in `scripts/lib/guards.ts` (unit-tested in
+  `tests/unit/guards.test.ts`); `scripts/guards/` holds the entry points the git hooks and the Claude Code hook call.
+  The checks run without git's `GIT_*` hook variables, so a test's temporary repository can never write to this one.
+- **Fast checks** (`npm run check:fast`): typecheck, lint, format, unit tests, traceability. **Full check**
+  (`npm run verify`): fast checks plus integration and E2E tests, run before asking for "merge". CI runs everything
+  that works on Linux; what only works on macOS stays in the local `npm run verify` (listed in `docs/testing.md`).
+- **GitHub itself doesn't protect `main`:** branch protection and rulesets need GitHub Pro for a private
+  repository (checked when the repository was created, 16 Dec 2026). The rules above are enforced on this Mac
+  instead: the pre-push hook refuses pushes to `main`, rewritten history and deleted or moved tags; the Claude Code
+  hooks refuse the commands; the deploy refuses a `main` with commits GitHub doesn't have or without green CI. The
+  repository only allows squash merges and deletes merged branches. With GitHub Pro, protect `main` (PRs only, the
+  CI check "Checks and tests (Linux)" required, no force-push, no deletion).
+
+## 12. Notes and decisions
+
+- **Per change:** the PR description (§ 6, item 9), which becomes the squash commit's message, so `git log` keeps
+  it too.
+- **Lasting decisions:** an ADR in `docs/decisions/` (next number, never renumbered).
+- **The phases' diary** (`docs/history/progress-log-phases-1-3.md`) is closed; nothing new goes there.

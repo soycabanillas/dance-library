@@ -295,6 +295,12 @@ export const es: Record<MessageKey, string> = {
   'header.backupWarning': 'Sin copia desde hace 7 días',
 
   'diag.title': 'Diagnóstico',
+  'diag.onMac': 'Dance Library en el Mac',
+  'diag.onDevice': 'Dance Library en este dispositivo',
+  'diag.builtAt': 'compilada el {when}',
+  'diag.versionDiffers':
+    'Este dispositivo usa Dance Library {device} y el Mac usa {mac}. La app se actualiza la próxima vez que la abras con conexión al Mac.',
+  'diag.reload': 'Recargar ahora',
   'diag.tools': 'Herramientas',
   'diag.notFound': 'no encontrada',
   'diag.queueErrors': 'Errores de la cola',

@@ -11,7 +11,13 @@ afterEach(() => {
 });
 
 describe('login item', () => {
-  it('MAC-1: the login item plist is valid and runs the app at login, kept alive, with Homebrew on PATH', () => {
+  it('MAC-1: the login item plist is valid and runs the app at login, kept alive, with Homebrew on PATH', (ctx) => {
+    // plutil exists only on macOS. CI runs on Linux and reports this test as skipped; `npm run verify` on the Mac
+    // runs it before every merge (docs/testing.md › CI).
+    ctx.skip(
+      process.platform !== 'darwin',
+      'plutil is macOS-only; runs in npm run verify on the Mac',
+    );
     dir = mkdtempSync(join(tmpdir(), 'dl-plist-'));
     const xml = renderPlist({
       node: '/opt/homebrew/bin/node',

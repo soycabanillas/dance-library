@@ -1,8 +1,25 @@
 # Changelog
 
-All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
+All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-16
+
+### Added
+
+- Diagnostics shows which version is running on the Mac and on this device, and offers to reload when a phone still
+  has an older one (MAC-3).
+- Updates now come as numbered releases. If one misbehaves, `/dl-rollback` goes back to the previous release, after
+  asking you about the library database when needed.
+
+### Changed
+
+- The Instagram collections sync skill is now `/dl-sync-instagram-collections`. All project skills start with
+  `/dl-`, so typing `/dl-` lists them.
+
+## [1.0.0] - 2026-12-16
+
+The app as built in phases 1–3 (tag `v1.0.0`, deployed before versions existed).
 
 ### Added
 
@@ -30,3 +47,8 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
   remembered tags and categories, account ↔ teacher links, YouTube preview in the app. Uses your Chrome sign-in (one
   Keychain prompt per session, kept in memory, no passwords). Instagram is slow on purpose and stops all Instagram
   work at the first verification check until you resume. gallery-dl is in Diagnostics and the weekly update.
+- Phones (phase 3): open the app on both phones through Tailscale, without a password (PHN-1); upload videos from the
+  phone with progress, resuming after a dropped connection (PHN-2); touch controls and press-and-hold previews
+  (PHN-3); install it on the home screen (OFF-1); keep videos offline, by hand or the top of the practice list
+  (OFF-2), and practise with them offline (OFF-3), with copies that update when you're back online (OFF-4) and a
+  storage view (OFF-5).

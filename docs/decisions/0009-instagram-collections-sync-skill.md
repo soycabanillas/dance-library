@@ -1,6 +1,7 @@
 # 0009 — Instagram collection names synced by a Claude Code skill, not by the app
 
-- **Status:** accepted · 2026-12-16 (COL-12)
+- **Status:** accepted · 2026-12-16 (COL-12). The skill was renamed `dl-sync-instagram-collections` in 1.1.0, when every
+  project skill got the `dl-` prefix (`docs/process.md`); the old name is kept below as written.
 
 ## Context
 

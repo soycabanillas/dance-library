@@ -68,7 +68,7 @@ collection (open it in the browser and copy the link).
   or login page. A banner then says what to do, with **Resume Instagram**
   ([ADR 0008](docs/decisions/0008-instagram-with-gallery-dl.md)).
 - **Sync your Instagram saved collections** (all of them at once, again whenever you like): in Claude Code, in this
-  folder, with Chrome open and signed in to Instagram, run `/sync-instagram-collections`. Claude reads your Saved
+  folder, with Chrome open and signed in to Instagram, run `/dl-sync-instagram-collections`. Claude reads your Saved
   page with Claude in Chrome, slowly and read only, and stops at the first verification check. The app then adds new
   collections, renames renamed ones and marks deleted ones **Gone from Instagram** without deleting anything. New
   collections are listed the first time you open them. Why it's a skill and not a button:
@@ -135,26 +135,38 @@ only.
    new title appears in menu › Offline.
 7. Menu › Offline › Remove all from this device: the copies and the space they used are gone.
 
+## Versions and changes
+
+The running version is in Settings › Diagnostics (on the Mac and on each phone) and at
+<http://localhost:4747/api/version>; `CHANGELOG.md` says what changed in each one. Changes are made with Claude in
+Claude Desktop, following [docs/process.md](docs/process.md): you approve the spec of a feature, then say "merge" on
+its pull request, and Claude deploys it (`npm run deploy`: a database copy, the restart, health checks and a version
+tag). [docs/runbook.md](docs/runbook.md) lists every procedure, from a new feature to a rollback or a new Mac.
+
 ## Commands
 
 | Command                                | What it does                                                                                   |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `npm start`                            | Build the web client and start the app on port 4747                                            |
 | `npm run dev`                          | Server with auto-restart (port 4748) + Vite dev server (port 5173), dev library                |
-| `npm run verify`                       | Everything that must pass before a commit: types, lint, format, tests, traceability            |
+| `npm run verify`                       | Everything that must pass before a merge: types, lint, format, privacy, tests, traceability    |
 | `npm test`                             | Unit + integration tests (Vitest)                                                              |
 | `npm run test:e2e`                     | Browser tests (Playwright: Chrome, WebKit, iPhone and Pixel emulation)                         |
 | `npm run test:live`                    | Real yt-dlp against YouTube (network; not part of verify)                                      |
 | `DL_LIVE_ACCOUNTS=1 npm run test:live` | Also your accounts: Liked videos, Instagram Saved (first page), one download (Keychain prompt) |
-| `npm run trace`                        | Check every requirement ID (phases 1–3) has a test (`trace:report` writes a matrix)            |
+| `npm run trace`                        | Check every requirement ID has a test (`trace:report` writes a matrix)                         |
 | `npm run migrations:lock`              | Record the checksum of a new database migration                                                |
+| `npm run health`                       | Read-only report on the running app: version, backups, disk, tools, log errors                 |
+| `npm run deploy`                       | Deploy `main` to the running app (main checkout, after a merge; see the runbook)               |
+| `npm run rollback`                     | Go back to the previous version (asks about the database when needed)                          |
 
 ## Where things are
 
 - `src/server` — Fastify API, services, SQLite, adapters for ffmpeg / yt-dlp / gallery-dl / browser sign-in / Trash
 - `src/client` — React app (mobile-first, English and Spanish)
 - `src/shared` — types, link parsing, player logic, translations
-- `docs/` — requirements, specs per area (Given/When/Then per ID), decisions (ADRs), plan, progress log, testing
+- `docs/` — requirements, specs per area (Given/When/Then per ID), decisions (ADRs), plan, process, runbook,
+  testing; `docs/history/` has the build phases' log
 - `tests/` — unit, integration, e2e and live tests; titles start with the requirement ID they cover
   ([docs/traceability.md](docs/traceability.md) lists them per ID)
 - `scripts/launchd/` — login item template and install/uninstall scripts

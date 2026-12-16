@@ -18,7 +18,7 @@ import { javascriptTool, OUTPUT_LIMIT, TRUNCATED, type JavascriptTool } from './
 // wait for Promises and cuts output at 1,000 characters, as the real tool did on the first real sync.
 
 const COLLECTOR = readFileSync(
-  '.claude/skills/sync-instagram-collections/collect-saved.js',
+  '.claude/skills/dl-sync-instagram-collections/collect-saved.js',
   'utf8',
 );
 const FIXTURE = readFileSync('tests/fixtures/instagram-saved/saved-page.html', 'utf8');
@@ -396,7 +396,7 @@ test('COL-12: synced collections show their Instagram names; one deleted on Inst
 });
 
 test('COL-12: SKILL.md gives exactly the snippets these tests run', () => {
-  const skill = readFileSync('.claude/skills/sync-instagram-collections/SKILL.md', 'utf8');
+  const skill = readFileSync('.claude/skills/dl-sync-instagram-collections/SKILL.md', 'utf8');
   for (const snippet of [STATUS, SLICE(0), RESLICE, UNNAMED, FORGET, ASSEMBLE]) {
     expect(skill).toContain(snippet);
   }

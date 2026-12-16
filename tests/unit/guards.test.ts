@@ -1,0 +1,321 @@
+// Guards that enforce docs/process.md § 11: the rules behind the Claude Code hook and the git hooks.
+// These are tooling, not app requirements, so the tests carry no requirement ID.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  checkBash,
+  checkCommit,
+  checkFileEdit,
+  checkPush,
+  isProtectedPath,
+  parseNameStatusZ,
+  parsePushUpdates,
+  splitCommands,
+  words,
+  type BashContext,
+} from '../../scripts/lib/guards.ts';
+
+const ctx = (
+  over: Partial<BashContext> & { branch?: string | null; hasMain?: boolean } = {},
+): BashContext => ({
+  cwd: '/repo/wt',
+  home: '/Users/me',
+  branchAt: () => (over.branch === undefined ? 'feat/1-thing' : over.branch),
+  remoteHasMain: () => over.hasMain ?? true,
+  ...over,
+});
+const decision = (cmd: string, c: BashContext = ctx()) => checkBash(cmd, c).decision;
+
+describe('shell parsing', () => {
+  it('splits command lines outside quotes and keeps redirections', () => {
+    expect(splitCommands('a && b || c; d | e & f')).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(splitCommands('git commit -m "a && b; c"')).toEqual(['git commit -m "a && b; c"']);
+    expect(splitCommands('npm test 2>&1 | tail -3')).toEqual(['npm test 2>&1', 'tail -3']);
+    expect(splitCommands('echo x\ngit push')).toEqual(['echo x', 'git push']);
+  });
+
+  it('splits words and removes quotes', () => {
+    expect(words(`git commit -m 'one two' "three"`)).toEqual([
+      'git',
+      'commit',
+      '-m',
+      'one two',
+      'three',
+    ]);
+    expect(words('a\\ b c')).toEqual(['a b', 'c']);
+  });
+});
+
+describe('Claude Code hook: git', () => {
+  it('blocks commits on main and allows them on a branch', () => {
+    expect(decision('git commit -m x', ctx({ branch: 'main' }))).toBe('deny');
+    expect(decision('git commit -m x')).toBe('allow');
+    expect(decision('git cherry-pick abc', ctx({ branch: 'main' }))).toBe('deny');
+  });
+
+  it('follows cd and git -C to the repository the command really runs in', () => {
+    const c = ctx({
+      branchAt: (d) => (d === '/Users/me/Developer/DanceVideos' ? 'main' : 'feat/1-x'),
+    });
+    expect(decision('cd ~/Developer/DanceVideos && git commit -m x', c)).toBe('deny');
+    expect(decision('git -C /Users/me/Developer/DanceVideos commit -m x', c)).toBe('deny');
+    expect(decision('cd /tmp && git commit -m x', c)).toBe('allow');
+  });
+
+  it('on main allows only fast-forward pulls and merges', () => {
+    const main = ctx({ branch: 'main' });
+    expect(decision('git pull --ff-only', main)).toBe('allow');
+    expect(decision('git pull', main)).toBe('deny');
+    expect(decision('git merge origin/main', main)).toBe('deny');
+    expect(decision('git merge --ff-only origin/main', main)).toBe('allow');
+    expect(decision('git status && git log --oneline -3', main)).toBe('allow');
+  });
+
+  it('blocks --no-verify and -n on commit, and changing core.hooksPath', () => {
+    expect(decision('git commit --no-verify -m x')).toBe('deny');
+    expect(decision('git commit -nm x')).toBe('deny');
+    expect(decision('git commit -m -n')).toBe('allow'); // -n is the message here
+    expect(decision('git push --no-verify')).toBe('deny');
+    expect(decision('git -c core.hooksPath=/dev/null commit -m x')).toBe('deny');
+    expect(decision('git config core.hooksPath /tmp/none')).toBe('deny');
+    expect(decision('git config --unset core.hooksPath')).toBe('deny');
+    expect(decision('git config core.hooksPath .githooks')).toBe('allow');
+    expect(decision('git config --get core.hooksPath')).toBe('allow');
+  });
+
+  it('blocks every form of force-push', () => {
+    for (const cmd of [
+      'git push --force',
+      'git push -f origin feat/1-x',
+      'git push -uf origin feat/1-x',
+      'git push --force-with-lease',
+      'git push origin +feat/1-x',
+      'git push origin +HEAD:feat/1-x',
+    ])
+      expect(decision(cmd), cmd).toBe('deny');
+    expect(decision('git push -u origin feat/1-x')).toBe('allow');
+  });
+
+  it('blocks pushes to main once GitHub has it, and allows the very first one', () => {
+    expect(decision('git push origin main')).toBe('deny');
+    expect(decision('git push origin HEAD:main')).toBe('deny');
+    expect(decision('git push origin HEAD:refs/heads/main')).toBe('deny');
+    expect(decision('git push', ctx({ branch: 'main' }))).toBe('deny');
+    expect(decision('git push origin main', ctx({ hasMain: false }))).toBe('allow');
+    expect(decision('git push -u origin chore/process-and-runbook')).toBe('allow');
+  });
+
+  it('allows pushing a release tag but never deleting main or a tag', () => {
+    expect(decision('git push origin v1.1.0')).toBe('allow');
+    expect(decision('git push origin --delete v1.0.0')).toBe('deny');
+    expect(decision('git push origin :refs/tags/v1.0.0')).toBe('deny');
+    expect(decision('git push origin --delete main')).toBe('deny');
+    expect(decision('git push origin --delete feat/1-x')).toBe('allow');
+    expect(decision('git push --all origin')).toBe('deny');
+    expect(decision('git push --mirror origin')).toBe('deny');
+  });
+
+  it('never pushes the old build-phase branches', () => {
+    expect(decision('git push origin claude/phase-3-phones-d33d56')).toBe('deny');
+    expect(decision('git push', ctx({ branch: 'claude/phase-2-collections-9aed43' }))).toBe('deny');
+  });
+
+  it('blocks removing or overwriting committed migrations and the backup fixture from the shell', () => {
+    expect(decision('git rm src/server/db/migrations/0001_init.sql')).toBe('deny');
+    expect(decision('rm tests/fixtures/backup-v1/backup-manifest.json')).toBe('deny');
+    expect(decision("sed -i '' 's/a/b/' src/server/db/migrations/0002_seed_categories.sql")).toBe(
+      'deny',
+    );
+    expect(decision('echo x >> src/server/db/migrations/0003_collections.sql')).toBe('deny');
+    expect(decision('cp /tmp/x.sql src/server/db/migrations/0001_init.sql')).toBe('deny');
+    expect(decision('cp src/server/db/migrations/0001_init.sql /tmp/copy.sql')).toBe('allow');
+    expect(decision('cat src/server/db/migrations/0001_init.sql')).toBe('allow');
+    expect(decision("sed -n '1,5p' src/server/db/migrations/0001_init.sql")).toBe('allow');
+  });
+});
+
+describe('Claude Code hook: gh', () => {
+  it('keeps the repository private', () => {
+    expect(decision('gh repo create soy/dance-library --public')).toBe('deny');
+    expect(decision('gh repo edit --visibility public')).toBe('deny');
+    expect(decision('sh scripts/gh.sh repo edit --visibility=public')).toBe('deny');
+    expect(decision('gh api -X PATCH repos/o/r -f private=false')).toBe('deny');
+    expect(decision('gh repo delete o/r --yes')).toBe('deny');
+    expect(decision('gh repo create o/dance-library --private')).toBe('allow');
+  });
+
+  it('asks before merging a PR, so only an explicit "merge" from you gets approved', () => {
+    expect(decision('gh pr merge 3 --squash')).toBe('ask');
+    expect(decision('sh scripts/gh.sh pr merge 3 --squash --delete-branch')).toBe('ask');
+    expect(decision('gh pr view 3 && gh pr merge 3')).toBe('ask');
+    expect(decision('gh pr merge 3 && git push --force')).toBe('deny');
+    expect(decision('gh pr create --fill')).toBe('allow');
+  });
+});
+
+describe('Claude Code hook: file edits', () => {
+  it('blocks editing a migration or the backup fixture once it is on main', () => {
+    const onMain = (p: string) => p !== 'src/server/db/migrations/0006_new.sql';
+    expect(checkFileEdit('src/server/db/migrations/0001_init.sql', onMain).decision).toBe('deny');
+    expect(checkFileEdit('tests/fixtures/backup-v1/videos/a/video.json', onMain).decision).toBe(
+      'deny',
+    );
+    expect(checkFileEdit('src/server/db/migrations/0006_new.sql', onMain).decision).toBe('allow');
+    expect(checkFileEdit('src/server/db/migrations.lock.json', onMain).decision).toBe('allow');
+    expect(checkFileEdit('docs/process.md', onMain).decision).toBe('allow');
+    expect(checkFileEdit(null, onMain).decision).toBe('allow');
+  });
+
+  it('recognises protected paths', () => {
+    expect(isProtectedPath('./src/server/db/migrations/0001_init.sql')).toBe(true);
+    expect(isProtectedPath('src/server/db/migrations/README.md')).toBe(false);
+    expect(isProtectedPath('tests/fixtures/backup-v2/x.json')).toBe(false);
+  });
+});
+
+describe('git hooks', () => {
+  it('pre-commit refuses main and changes to protected files that are on main', () => {
+    const onMain = (p: string) => !p.includes('0006');
+    const staged = parseNameStatusZ(
+      [
+        'M',
+        'src/server/db/migrations/0001_init.sql',
+        'A',
+        'src/server/db/migrations/0006_new.sql',
+        'R100',
+        'tests/fixtures/backup-v1/a.json',
+        'tests/fixtures/backup-v2/a.json',
+        'M',
+        'docs/process.md',
+        '',
+      ].join('\0'),
+    );
+    expect(staged[2]).toEqual({
+      status: 'R',
+      path: 'tests/fixtures/backup-v2/a.json',
+      from: 'tests/fixtures/backup-v1/a.json',
+    });
+    const errors = checkCommit({ branch: 'feat/1-x', staged, isOnMain: onMain });
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toContain('0001_init.sql');
+    expect(errors[1]).toContain('backup-v1/a.json');
+    expect(checkCommit({ branch: 'main', staged: [], isOnMain: onMain })).toHaveLength(1);
+    expect(
+      checkCommit({ branch: 'feat/1-x', staged: [staged[1]!, staged[3]!], isOnMain: onMain }),
+    ).toEqual([]);
+  });
+
+  it('pre-push refuses main, rewritten history, moved or deleted tags and the old branches', () => {
+    const z = '0'.repeat(40);
+    const a = 'a'.repeat(40);
+    const b = 'b'.repeat(40);
+    const isAncestor = (older: string, newer: string) => older === a && newer === b;
+    const push = (remoteRef: string, localSha: string, remoteSha: string) =>
+      checkPush([{ localRef: 'refs/heads/x', localSha, remoteRef, remoteSha }], isAncestor);
+    expect(push('refs/heads/main', a, z)).toEqual([]); // first push of main
+    expect(push('refs/heads/main', b, a)).toHaveLength(1);
+    expect(push('refs/heads/feat/1-x', b, a)).toEqual([]); // fast-forward
+    expect(push('refs/heads/feat/1-x', a, b)[0]).toContain('force-push');
+    expect(push('refs/tags/v1.1.0', a, z)).toEqual([]);
+    expect(push('refs/tags/v1.1.0', b, a)[0]).toContain('never moved');
+    expect(push('refs/tags/v1.0.0', z, a)[0]).toContain('never deleted');
+    expect(push('refs/heads/main', z, a)[0]).toContain('never deleted');
+    expect(push('refs/heads/feat/1-x', z, a)).toEqual([]);
+    expect(push('refs/heads/claude/phase-3-phones-d33d56', a, z)[0]).toContain('stays local');
+    expect(parsePushUpdates(`refs/heads/x ${a} refs/heads/x ${z}\n`)).toHaveLength(1);
+  });
+});
+
+describe('hook entry points', () => {
+  it('tests run without the GIT_* variables git sets for hooks, so temp repositories never reach this one', () => {
+    expect(Object.keys(process.env).filter((k) => k.startsWith('GIT_'))).toEqual([]);
+    const hook = readFileSync('scripts/guards/git-hook.ts', 'utf8');
+    expect(hook).toMatch(/'check:fast'\], withoutGitEnv\(\)\)/);
+  });
+
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  /** A throwaway repository with one commit on main. */
+  function repo(): string {
+    const d = mkdtempSync(join(tmpdir(), 'dl-guards-'));
+    dirs.push(d);
+    const g = (...args: string[]) => execFileSync('git', ['-C', d, ...args], { stdio: 'ignore' });
+    g('init', '-q', '-b', 'main');
+    g('config', 'user.email', 'test@example.test');
+    g('config', 'user.name', 'Test');
+    execFileSync('mkdir', ['-p', join(d, 'src/server/db/migrations')]);
+    writeFileSync(join(d, 'src/server/db/migrations/0001_init.sql'), 'CREATE TABLE a (x);\n');
+    g('add', '.');
+    g('commit', '-q', '-m', 'init');
+    return d;
+  }
+
+  const hook = (input: object) => {
+    const r = spawnSync(process.execPath, ['scripts/guards/claude-hook.ts'], {
+      input: JSON.stringify(input),
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(0);
+    return r.stdout.trim()
+      ? (JSON.parse(r.stdout) as { hookSpecificOutput: { permissionDecision: string } })
+      : null;
+  };
+
+  it('the Claude Code hook prints a deny decision for a commit on main and nothing for an allowed call', () => {
+    const d = repo();
+    const denied = hook({ tool_name: 'Bash', cwd: d, tool_input: { command: 'git commit -m x' } });
+    expect(denied?.hookSpecificOutput.permissionDecision).toBe('deny');
+    expect(hook({ tool_name: 'Bash', cwd: d, tool_input: { command: 'git status' } })).toBeNull();
+    const edit = hook({
+      tool_name: 'Edit',
+      cwd: d,
+      tool_input: { file_path: join(d, 'src/server/db/migrations/0001_init.sql') },
+    });
+    expect(edit?.hookSpecificOutput.permissionDecision).toBe('deny');
+    const newFile = hook({
+      tool_name: 'Write',
+      cwd: d,
+      tool_input: { file_path: join(d, 'src/server/db/migrations/0002_x.sql') },
+    });
+    expect(newFile).toBeNull();
+  });
+
+  it('the Claude Code hook asks instead of failing open when its input is broken', () => {
+    const r = spawnSync(process.execPath, ['scripts/guards/claude-hook.ts'], {
+      input: 'not json',
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(r.stdout) as { hookSpecificOutput: { permissionDecision: string } };
+    expect(parsed.hookSpecificOutput.permissionDecision).toBe('ask');
+  });
+
+  it('the pre-push hook refuses a push to main that GitHub already has', () => {
+    const d = repo();
+    const sha = execFileSync('git', ['-C', d, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const r = spawnSync(
+      process.execPath,
+      [join(process.cwd(), 'scripts/guards/git-hook.ts'), 'pre-push', 'origin'],
+      {
+        cwd: d,
+        input: `refs/heads/main ${sha} refs/heads/main ${sha}\n`,
+        encoding: 'utf8',
+      },
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('merged PR');
+  });
+
+  it('the git hooks are executable shell scripts that call the guard', () => {
+    for (const h of ['.githooks/pre-commit', '.githooks/pre-push']) {
+      expect(spawnSync('sh', ['-n', h]).status).toBe(0);
+      expect(statSync(h).mode & 0o111).not.toBe(0);
+      expect(readFileSync(h, 'utf8')).toContain('scripts/guards/git-hook.ts');
+    }
+  });
+});

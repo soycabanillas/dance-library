@@ -1,0 +1,32 @@
+name: Feature
+description: Something new the app should do
+title: 'Feature: '
+labels: [feature]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What should the app do?
+      description: In your own words. One idea per issue.
+      placeholder: When I open a video, show the song it's danced to.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why? (optional)
+      description: What you're trying to do, or what bothers you today.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - On the Mac
+        - On the phones
+        - Both
+        - Not sure
+  - type: markdown
+    attributes:
+      value: >-
+        Don't paste real Instagram or YouTube names, usernames or links here: describe them instead
+        ("a teacher's account", "one of my saved collections"). Start it from the Mac with `/dl-new-feature <number>`.

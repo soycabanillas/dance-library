@@ -1,0 +1,139 @@
+// Personal-data check (docs/process.md § 10). Tooling, so the tests carry no requirement ID.
+// Real-looking values here are made up; this file is allowed to contain them (SELF_FILES).
+import { describe, expect, it } from 'vitest';
+import {
+  DENYLIST_BEGIN,
+  DENYLIST_END,
+  denylistTerms,
+  mergeDenylist,
+  parseDenylist,
+  scanDiff,
+  scanText,
+  SELF_FILES,
+} from '../../scripts/lib/privacy.ts';
+
+const rules = (text: string, denylist: string[] = []) =>
+  scanText('x.md', text, denylist).map((f) => f.rule);
+
+describe('privacy patterns', () => {
+  it('flags real-looking Tailscale names and lets the placeholders through', () => {
+    expect(rules('open https://studio-mac.tail9f3c2a.ts.net')).toEqual([
+      'Tailscale name',
+      'Tailscale tailnet',
+    ]);
+    expect(rules('open https://studio-mac.cat-crocodile.ts.net')).toEqual(['Tailscale name']);
+    expect(
+      rules(
+        'mac.tail1234.ts.net, dance-mac.tailnet-example.ts.net, https://<mac>.<tailnet>.ts.net',
+      ),
+    ).toEqual([]);
+    expect(rules('not `*.ts.net`, any https://…ts.net address')).toEqual([]);
+  });
+
+  it('flags email addresses except test domains, no-reply addresses and git@github.com', () => {
+    expect(rules('write to someone.real@gmail.com')).toEqual(['email address']);
+    expect(
+      rules('me@example.test, a@b.example, x@example.com, 1+me@users.noreply.github.com'),
+    ).toEqual([]);
+    expect(rules('Co-Authored-By: Claude <noreply@anthropic.com>; git@github.com:o/r.git')).toEqual(
+      [],
+    );
+    expect(rules('"vite@8.4.4", @types/node, user@localhost')).toEqual([]);
+  });
+
+  it('flags tokens, keys and cookie values but not cookie names alone', () => {
+    expect(rules(`token ghp_${'a1B2'.repeat(9)}`)).toEqual(['GitHub token']);
+    expect(rules(`sk-ant-api03-${'x'.repeat(30)}`)).toEqual(['Anthropic key']);
+    expect(rules('-----BEGIN OPENSSH PRIVATE KEY-----')).toEqual(['private key']);
+    expect(rules('sessionid=12345678%3AabcdefGHIJKLmnop%3A12')).toEqual(['cookie value']);
+    expect(rules('.instagram.com\tTRUE\t/\tTRUE\t1790000000\tcsrftoken\tabc')).toContain(
+      'cookie file line',
+    );
+    expect(rules('Instagram counts as signed in when `sessionid` is present.')).toEqual([]);
+    expect(rules("name: 'sessionid', value: 'ig-value'")).toEqual([]);
+  });
+
+  it('matches private denylist terms case-insensitively, without printing them', () => {
+    const findings = scanText(
+      'docs/a.md',
+      'My Lindy Shag Faves are here',
+      parseDenylist('# mine\nlindy shag faves\nab\n'),
+    );
+    expect(findings).toEqual([
+      { file: 'docs/a.md', line: 1, rule: 'private denylist', hint: 'term #1' },
+    ]);
+  });
+
+  it('never prints a match in full', () => {
+    const [f] = scanText('a', 'mail someone.real@gmail.com');
+    expect(f!.hint).not.toContain('gmail');
+    expect(f!.hint).toMatch(/^som…\(\d+\)$/);
+  });
+
+  it('scans only the added lines of a diff, with their line numbers', () => {
+    const diff = [
+      'diff --git a/docs/a.md b/docs/a.md',
+      '--- a/docs/a.md',
+      '+++ b/docs/a.md',
+      '@@ -10,0 +11,2 @@',
+      '+fine line',
+      '+mail someone.real@gmail.com',
+      '@@ -20 +21 @@',
+      '-removed someone.else@gmail.com',
+      '+also fine',
+      'diff --git a/scripts/lib/privacy.ts b/scripts/lib/privacy.ts',
+      '--- a/scripts/lib/privacy.ts',
+      '+++ b/scripts/lib/privacy.ts',
+      '@@ -1 +1 @@',
+      '+// someone.real@gmail.com is how a pattern is described',
+    ].join('\n');
+    expect(scanDiff(diff, [], 'abc1234:')).toEqual([
+      {
+        file: 'abc1234:docs/a.md',
+        line: 12,
+        rule: 'email address',
+        hint: expect.any(String) as string,
+      },
+    ]);
+    expect(SELF_FILES).toContain('scripts/lib/privacy.ts');
+  });
+});
+
+describe('refreshing the private denylist', () => {
+  it('keeps the identifying parts of names, links and Tailscale names and drops generic words', () => {
+    expect(
+      denylistTerms([
+        'Shag Drills',
+        'shag drills',
+        'https://www.instagram.com/fake.teacher/saved/aerials-2025/17890000000000001/',
+        'https://www.youtube.com/playlist?list=PLfakeFAKEfake01',
+        'studio-mac.tail9f3c2a.ts.net.',
+        'https://studio-mac.tail9f3c2a.ts.net',
+        'Liked videos',
+        'Saved',
+        'abc',
+        '1234',
+        null,
+      ]),
+    ).toEqual([
+      '17890000000000001',
+      'aerials-2025',
+      'fake.teacher',
+      'PLfakeFAKEfake01',
+      'Shag Drills',
+      'studio-mac',
+      'tail9f3c2a',
+    ]);
+  });
+
+  it('rewrites only its own block and keeps the lines you wrote', () => {
+    const first = mergeDenylist('', ['alpha-term']);
+    expect(first).toContain(`${DENYLIST_BEGIN}\nalpha-term\n${DENYLIST_END}\n`);
+    const mine = first.replace('# Add your own', 'my-own-term\n# Add your own');
+    const second = mergeDenylist(mine, ['beta-term']);
+    expect(second).toContain('my-own-term');
+    expect(second).toContain('beta-term');
+    expect(second).not.toContain('alpha-term');
+    expect(parseDenylist(second)).toEqual(['my-own-term', 'beta-term']);
+  });
+});

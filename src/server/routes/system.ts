@@ -16,6 +16,9 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext): voi
 
   app.get('/api/health', () => ({ ok: true }));
 
+  // Running version (MAC-3)
+  app.get('/api/version', () => s().diagnostics.version());
+
   // Adding by link (ADD-1, ADD-2, LNK-1)
   app.post('/api/add', (req) => {
     const b = z

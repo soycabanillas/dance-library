@@ -1,6 +1,6 @@
 {
   "name": "dance-library",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Personal library for swing dance videos: add, shrink, organize, practice, cut clips, back up.",
   "type": "module",
@@ -24,7 +24,15 @@
     "trace": "node scripts/check-traceability.ts",
     "trace:report": "node scripts/check-traceability.ts --write-report",
     "migrations:lock": "node scripts/lock-migrations.ts",
-    "verify": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run test:e2e && npm run trace"
+    "check:fast": "npm run typecheck && npm run lint && npm run format:check && npm run test:unit && npm run trace",
+    "check:privacy": "node scripts/check-privacy.ts",
+    "privacy:refresh": "node scripts/refresh-privacy-denylist.ts",
+    "check:release": "node scripts/check-release.ts",
+    "deploy": "node scripts/deploy.ts",
+    "rollback": "node scripts/rollback.ts",
+    "health": "node scripts/health-report.ts",
+    "verify": "npm run typecheck && npm run lint && npm run format:check && npm run check:privacy && npm run test && npm run test:e2e && npm run trace",
+    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

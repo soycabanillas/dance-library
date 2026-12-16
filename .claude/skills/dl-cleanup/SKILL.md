@@ -1,0 +1,25 @@
+---
+name: dl-cleanup
+description: Tidy the Dance Library repository on this Mac - finished worktrees under .claude/worktrees, local branches whose PRs were merged, stale remote-tracking branches. Lists the candidates and removes only what the user confirms, never anything with uncommitted work. Use after a deploy, when the user asks to clean up worktrees or branches, or when the monthly check lists candidates.
+---
+
+# Clean up
+
+Runbook: docs/runbook.md › Clean up. Nothing here touches the app, the library or GitHub's `main`.
+
+## Steps
+
+1. Run from the main checkout (`~/Developer/DanceVideos`), not from inside a worktree: a session isolated in a
+   worktree can't look at the others. Claude Desktop's own worktree clean-up is fine too.
+2. Gather:
+   - `git worktree list` and, for each, `git -C <path> status --porcelain` (uncommitted work) and its branch;
+   - merged PRs: `sh scripts/gh.sh pr list --state merged --limit 100 --json number,headRefName,mergedAt`;
+   - local branches: `git branch --format='%(refname:short) %(upstream:track)'`;
+   - `git fetch --prune` to forget remote branches GitHub deleted.
+3. A **candidate** is a worktree or branch whose PR was merged (or that has no commits `origin/main` lacks) and that
+   has no uncommitted work. Squash-merged branches aren't ancestors of `main`, so go by the PR list.
+4. Show the user the list (path, branch, PR, last commit date) and **ask which to remove**. The build-phase worktrees
+   and their `claude/phase-…`/`claude/ig-…` branches are history: they stay until the user says otherwise.
+5. Remove what the user confirmed: `git worktree remove <path>` (it refuses if there is uncommitted work: then ask
+   again; never `--force` without the user's OK for that worktree), then `git branch -D <branch>`.
+6. Never delete `main`, tags, or branches on GitHub by hand; never push old branches.

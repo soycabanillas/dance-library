@@ -1,0 +1,76 @@
+// Looks for personal data (docs/process.md § 10).
+//   npm run check:privacy                 every tracked file (CI runs this)
+//   npm run check:privacy -- --staged     only the lines being committed (the pre-commit hook)
+//   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
+// The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { formatFindings, parseDenylist, scanDiff, scanText, type Finding } from './lib/privacy.ts';
+
+const git = (args: string[]) =>
+  execFileSync('git', args, {
+    encoding: 'utf8',
+    maxBuffer: 1 << 30,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+
+const args = process.argv.slice(2);
+const mode = args.includes('--staged') ? 'staged' : args.includes('--history') ? 'history' : 'tree';
+const refs = args.filter((a) => !a.startsWith('--'));
+
+const denylistFile = join(
+  resolve(git(['rev-parse', '--git-common-dir']).trim()),
+  'info',
+  'privacy-denylist',
+);
+const denylist = existsSync(denylistFile) ? parseDenylist(readFileSync(denylistFile, 'utf8')) : [];
+
+let findings: Finding[] = [];
+let scanned: string;
+if (mode === 'staged') {
+  findings = scanDiff(
+    git(['diff', '--cached', '-U0', '--no-color', '--no-ext-diff', '--text']),
+    denylist,
+  );
+  scanned = 'staged changes';
+} else if (mode === 'history') {
+  const revs = refs.length ? refs : ['HEAD'];
+  const commits = git(['rev-list', ...revs])
+    .split('\n')
+    .filter(Boolean);
+  for (const c of commits) {
+    const short = c.slice(0, 7);
+    const message = git(['log', '-1', '--format=%B', c]);
+    findings.push(...scanText(`${short} (message)`, message, denylist));
+    const patch = git(['show', '--format=', '-U0', '--no-color', '--no-ext-diff', '--text', c]);
+    findings.push(...scanDiff(patch, denylist, `${short}:`));
+  }
+  const people = new Set(
+    git(['log', '--format=%ae%n%ce', ...revs])
+      .split('\n')
+      .filter(Boolean),
+  );
+  console.log(`Author and committer emails in these commits: ${[...people].join(', ')}`);
+  scanned = `${commits.length} commits`;
+} else {
+  const files = git(['ls-files', '-z']).split('\0').filter(Boolean);
+  for (const f of files) {
+    if (!existsSync(f)) continue;
+    const buf = readFileSync(f);
+    if (buf.includes(0)) continue; // binary
+    findings.push(...scanText(f, buf.toString('utf8'), denylist));
+  }
+  scanned = `${files.length} files`;
+}
+
+const where = denylist.length ? ` (with ${denylist.length} private terms)` : '';
+if (findings.length) {
+  console.error(`Personal data check: ${findings.length} finding(s) in ${scanned}${where}:`);
+  console.error(formatFindings(findings));
+  console.error(
+    'Remove them (docs/process.md § 10). Placeholders: mac.tail1234.ts.net, someone@example.test.',
+  );
+  process.exit(1);
+}
+console.log(`Personal data check passed: ${scanned}${where}.`);

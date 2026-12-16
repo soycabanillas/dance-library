@@ -66,6 +66,23 @@ describe('database migrations', () => {
     db.close();
   });
 
+  // Rollback (docs/process.md § 8) relies on this: the previous release starts on a database that the newer release
+  // migrated, because the runner only checks the migrations it knows.
+  it('an older release starts on a database that a newer release migrated (rollback)', () => {
+    const newer = join(tmp(), 'migrations');
+    cpSync(MIGRATIONS_DIR, newer, { recursive: true });
+    const next = String(loadMigrations().length + 1).padStart(4, '0');
+    writeFileSync(
+      join(newer, `${next}_newer_release.sql`),
+      'CREATE TABLE newer_release (id INTEGER);\n',
+    );
+    const db = new Db(join(tmp(), 'e.sqlite'));
+    expect(migrate(db, { dir: newer }).at(-1)?.file).toBe(`${next}_newer_release.sql`);
+    expect(migrate(db)).toEqual([]); // the older release: nothing to apply, no error
+    expect(schemaVersion(db)).toBe(Number(next));
+    db.close();
+  });
+
   it('ORG-1: a new library starts with the four groups and their values, in order', () => {
     const db = new Db(join(tmp(), 'd.sqlite'));
     migrate(db);

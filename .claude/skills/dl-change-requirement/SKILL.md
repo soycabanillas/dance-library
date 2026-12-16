@@ -1,0 +1,31 @@
+---
+name: dl-change-requirement
+description: Change how an existing Dance Library requirement works, or remove one, following the project protocol (docs/process.md). Edits the requirement and its acceptance criteria and stops for the user's OK (spec gate), then changes tests and code on a branch, opens a PR and stops for the user's "merge". Use when the user wants an existing behaviour to work differently, when a bug fix turns out to need different behaviour than the spec, or on /dl-change-requirement.
+---
+
+# Changing a requirement
+
+Runbook: docs/runbook.md › Changing a requirement. Rules: `docs/process.md` § 5.
+
+## 1. Spec (then STOP)
+
+1. Worktree and branch (§ 3): keep the session's branch, or create `change/<issue>-<slug>`.
+2. Edit the requirement where it is in `docs/requirements.md` and mark it `_(changed in X.Y.0)_`; add one line to
+   § 12's change list saying what changed and why. Removing it: strike it through and mark `_(removed in X.Y.0)_`.
+3. Update its acceptance criteria in `docs/specs/<area>.md`.
+4. **Spec gate:** show the user the old and the new wording and criteria side by side, and **stop until they say
+   OK**.
+
+## 2. Build
+
+1. Change the tests to the new criteria first (they fail), then the code. A test that goes away because its
+   requirement changed is named in the PR; no other test is weakened, skipped or deleted.
+2. Keep the compatibility rules (§ 9). A change the previous phone app can't handle is done over two releases.
+3. Bump the **minor** version and write the `CHANGELOG.md` section (**Changed** or **Removed**).
+4. `npm run verify` green; commit through the hook.
+
+## 3. PR (then STOP)
+
+- `sh scripts/gh.sh pr create --base main --title "change: <what now works differently> (<ID>)" --body-file <file>`
+  with the template; bind it in Claude Desktop; fix CI properly.
+- **Merge gate:** send the link and **stop until the user says "merge"**. Then `/dl-deploy`.

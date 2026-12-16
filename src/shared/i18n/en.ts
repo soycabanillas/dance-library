@@ -289,6 +289,12 @@ export const en = {
   'header.backupWarning': 'No backup in 7 days',
 
   'diag.title': 'Diagnostics',
+  'diag.onMac': 'Dance Library on the Mac',
+  'diag.onDevice': 'Dance Library on this device',
+  'diag.builtAt': 'built {when}',
+  'diag.versionDiffers':
+    'This device runs Dance Library {device}, and the Mac runs {mac}. The app updates the next time you open it while connected to the Mac.',
+  'diag.reload': 'Reload now',
   'diag.tools': 'Tools',
   'diag.notFound': 'not found',
   'diag.queueErrors': 'Queue errors',

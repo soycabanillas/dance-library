@@ -151,11 +151,11 @@ describe('Instagram saved-collections sync plan (COL-12)', () => {
 });
 
 describe('the sync skill (COL-12)', () => {
-  const dir = '.claude/skills/sync-instagram-collections';
+  const dir = '.claude/skills/dl-sync-instagram-collections';
 
   it('COL-12: the skill posts a payload the app accepts, to the endpoint the app serves, with the collector it ships', () => {
     const skill = readFileSync(`${dir}/SKILL.md`, 'utf8');
-    expect(skill).toMatch(/^---\nname: sync-instagram-collections\ndescription: .+\n---\n/);
+    expect(skill).toMatch(/^---\nname: dl-sync-instagram-collections\ndescription: .+\n---\n/);
     expect(skill).toContain('/api/collections/instagram-sync');
     expect(skill).toContain('collect-saved.js');
     expect(existsSync(`${dir}/collect-saved.js`)).toBe(true);
