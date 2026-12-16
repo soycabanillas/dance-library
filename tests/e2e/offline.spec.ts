@@ -94,6 +94,9 @@ test('OFF-1: installable, and the app opens without a connection', async ({
   await expect(page.getByTestId('offline-library')).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 20_000 });
+  // Connected again: the page loads the library from the Mac, without a reload.
+  await expect(page.getByTestId('count')).toBeVisible();
+  await expect(page.locator('main .error')).toHaveCount(0);
 });
 
 test('OFF-2, OFF-3, OFF-5: keep offline and the practice top N; browse and practice offline with Range', async ({
@@ -154,6 +157,15 @@ test('OFF-2, OFF-3, OFF-5: keep offline and the practice top N; browse and pract
   const cards = page.getByTestId('offline-library').getByTestId('video-card');
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toHaveAttribute('data-id', practice);
+  // Thumbnails come from the stored copies.
+  await expect
+    .poll(() =>
+      cards
+        .first()
+        .locator('img')
+        .evaluate((i: HTMLImageElement) => i.naturalWidth),
+    )
+    .toBeGreaterThan(0);
   await page.getByTestId('offline-search').fill('marked');
   await expect(cards).toHaveCount(1);
   await page.goto('/#/practice');

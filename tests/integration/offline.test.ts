@@ -1,4 +1,7 @@
 // Keep offline marks and the list phones sync from (OFF-2).
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { OfflineList } from '../../src/shared/offline.ts';
 import type { Settings, VideoDetail } from '../../src/shared/types.ts';
@@ -88,5 +91,39 @@ describe('offline marks', () => {
     const s = await h.api<Settings>('GET', '/api/settings');
     expect(s.offlinePracticeTopN).toBe(0);
     await h.api('PATCH', '/api/settings', { offlinePracticeTopN: 101 }, 400);
+  });
+});
+
+describe("the app's files", () => {
+  it('OFF-1: a missing app file is 404, never the page, so a phone never stores a broken app', async () => {
+    const client = mkdtempSync(join(tmpdir(), 'dl-client-'));
+    mkdirSync(join(client, 'assets'));
+    writeFileSync(
+      join(client, 'index.html'),
+      '<!doctype html><script src="/assets/a.js"></script>',
+    );
+    writeFileSync(join(client, 'assets', 'a.js'), 'console.log(1)');
+    try {
+      const h = await createHarness({ config: { clientDir: client } });
+      open.push(h);
+      const app = await h.app();
+      const get = (url: string) =>
+        app.inject({ method: 'GET', url, headers: { host: 'localhost:4747' } });
+      expect((await get('/')).body).toContain('/assets/a.js');
+      expect((await get('/assets/a.js')).headers['content-type']).toMatch(/javascript/);
+      // Rebuilt while running: the new file isn't known yet, and an old one is gone.
+      writeFileSync(join(client, 'assets', 'b.js'), 'console.log(2)');
+      for (const url of ['/assets/b.js', '/assets/old-123.css', '/icons/gone.png', '/sw.js?v=2']) {
+        const res = await get(url);
+        expect(res.statusCode, url).toBe(404);
+        expect(res.body, url).not.toContain('<script');
+      }
+      // Anything else still opens the app.
+      const page = await get('/settings');
+      expect(page.statusCode).toBe(200);
+      expect(page.body).toContain('/assets/a.js');
+    } finally {
+      rmSync(client, { recursive: true, force: true });
+    }
   });
 });

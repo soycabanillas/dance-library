@@ -85,7 +85,10 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       index: ['index.html'],
     });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.url.startsWith('/media/')) {
+      // A missing file of the app (say, while it's being rebuilt) is 404, never the page: a phone's service worker
+      // must not store the page in place of the app's code (OFF-1).
+      const path = req.url.split('?')[0]!;
+      if (path.startsWith('/api/') || path.startsWith('/media/') || /\.[a-z0-9]+$/i.test(path)) {
         return reply.code(404).send({ error: 'not_found', message: 'Not found' });
       }
       return reply.sendFile('index.html', ctx.config.clientDir);

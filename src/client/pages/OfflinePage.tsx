@@ -9,6 +9,14 @@ import { useOffline } from '../offline/context.tsx';
 import { storageInfo, type StorageInfo } from '../offline/store.ts';
 import { href } from '../router.ts';
 
+/** Opened from the home screen (nothing left to install). */
+function installed(): boolean {
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as { standalone?: boolean }).standalone === true
+  );
+}
+
 /** This device's offline copies: the device switch, storage, sync, removal and installing (OFF-1, OFF-2, OFF-5). */
 export function OfflinePage() {
   const t = useT();
@@ -131,21 +139,23 @@ export function OfflinePage() {
           )}
         </>
       )}
-      <div className="panel" data-testid="install-help">
-        <h2 style={{ marginTop: 0 }}>{t('offline.install')}</h2>
-        <p>{t('offline.installIphone')}</p>
-        <p>{t('offline.installAndroid')}</p>
-        {o.canInstall && (
-          <button
-            type="button"
-            className="primary"
-            onClick={() => void o.install()}
-            data-testid="install"
-          >
-            {t('offline.installButton')}
-          </button>
-        )}
-      </div>
+      {!installed() && (
+        <div className="panel" data-testid="install-help">
+          <h2 style={{ marginTop: 0 }}>{t('offline.install')}</h2>
+          <p>{t('offline.installIphone')}</p>
+          <p>{t('offline.installAndroid')}</p>
+          {o.canInstall && (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void o.install()}
+              data-testid="install"
+            >
+              {t('offline.installButton')}
+            </button>
+          )}
+        </div>
+      )}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

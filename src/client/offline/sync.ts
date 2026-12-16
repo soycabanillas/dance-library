@@ -10,14 +10,7 @@ import {
 } from '../../shared/offline.ts';
 import type { VideoDetail } from '../../shared/types.ts';
 import { checkConnection } from './connection.ts';
-import {
-  copyUrls,
-  deleteUrls,
-  deviceKeepsCopies,
-  listCopies,
-  removeCopy,
-  tellWorker,
-} from './store.ts';
+import { copyUrls, deleteUrls, deviceKeepsCopies, listCopies, removeCopy } from './store.ts';
 
 export interface SyncStatus {
   running: boolean;
@@ -201,7 +194,6 @@ export class OfflineSync {
       const now = new Set(copyUrls(item));
       await deleteUrls(copyUrls(replaces).filter((u) => !now.has(u)));
     }
-    tellWorker();
   }
 
   /** Same file: new details, and a new thumbnail or preview if they changed. */
@@ -217,7 +209,6 @@ export class OfflineSync {
     const { detail, json } = await detailOf(item.id);
     await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
     await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
-    tellWorker();
   }
 }
 

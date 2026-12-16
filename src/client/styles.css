@@ -180,6 +180,7 @@ label {
 }
 
 /* Header */
+/* Phones: brand, notices and language on the first row, the whole menu on the second (BRW-1, PHN-3). */
 .app-header {
   position: sticky;
   top: 0;
@@ -187,8 +188,9 @@ label {
   background: var(--panel);
   border-bottom: 1px solid var(--line);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   padding: 6px 10px;
   /* Installed on iPhone the page runs under the status bar and around the notch (OFF-1). */
   padding-top: max(6px, env(safe-area-inset-top));
@@ -205,7 +207,11 @@ label {
   gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
-  flex: 1;
+  order: 10;
+  flex: 1 0 100%;
+}
+.lang-switch {
+  margin-left: auto;
 }
 .app-nav a {
   color: var(--muted);
@@ -229,6 +235,26 @@ label {
   font-size: 0.8rem;
   color: var(--accent);
   white-space: nowrap;
+}
+.backup-pill,
+.sync-pill {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (min-width: 720px) {
+  .app-header {
+    flex-wrap: nowrap;
+  }
+  .app-nav {
+    order: 0;
+    flex: 1 1 auto;
+  }
+  .backup-pill,
+  .sync-pill {
+    flex: 0 1 auto;
+  }
 }
 main {
   padding: 12px;
@@ -828,6 +854,20 @@ main {
   .button,
   select {
     min-height: 44px;
+  }
+  /* Holding a button (say, before a frame step) mustn't select its text or open iPhone's callout. */
+  button,
+  .button {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* iPhone draws date fields wider than their box unless they're drawn here. */
+  input[type='date'] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    min-width: 0;
   }
   /* Safari draws its own menu at a fixed small height; drawn here it can be a real touch target. */
   select {

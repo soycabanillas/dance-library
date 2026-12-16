@@ -509,7 +509,8 @@ export const es: Record<MessageKey, string> = {
   'offline.onThisDevice': 'En este dispositivo',
   'offline.search': 'Buscar vídeos sin conexión',
   'offline.install': 'Instalar en la pantalla de inicio',
-  'offline.installIphone': 'iPhone: en Safari, toca Compartir y luego Añadir a pantalla de inicio.',
+  'offline.installIphone':
+    'iPhone: en Safari, toca Compartir (en iOS 26 está en el menú ⋯) y luego Añadir a pantalla de inicio (en Ver más).',
   'offline.installAndroid':
     'Android: en Chrome, toca ⋮ y luego Instalar app (o Añadir a pantalla de inicio).',
   'offline.installButton': 'Instalar',

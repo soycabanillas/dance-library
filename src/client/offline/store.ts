@@ -47,18 +47,11 @@ export async function deleteUrls(urls: string[]): Promise<void> {
 
 export async function removeCopy(c: OfflineCopy): Promise<void> {
   await deleteUrls(copyUrls(c));
-  tellWorker();
 }
 
 export async function removeAllCopies(): Promise<void> {
   if (!offlineSupported()) return;
   await caches.delete(OFFLINE_CACHE);
-  tellWorker();
-}
-
-/** The worker keeps a list of stored media to answer from; this makes it read the list again. */
-export function tellWorker(): void {
-  navigator.serviceWorker?.controller?.postMessage({ type: 'offline-changed' });
 }
 
 export interface StorageInfo {

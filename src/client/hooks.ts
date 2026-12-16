@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onConnection } from './offline/connection.ts';
 
 /** Loads data and exposes reload(). */
 export function useLoad<T>(
@@ -36,7 +37,15 @@ export function useLoad<T>(
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
+  useReconnect(() => void reload());
   return { data, error, loading, reload, setData };
+}
+
+/** Calls fn when the Mac can be reached again after being offline (OFF-3). */
+export function useReconnect(fn: () => void): void {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => onConnection((offline) => !offline && ref.current()), []);
 }
 
 /** Calls fn every `ms` while `active`. */

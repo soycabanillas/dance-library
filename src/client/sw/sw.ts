@@ -1,6 +1,7 @@
 // The service worker (OFF-1, OFF-3, ADR 0012), built by vite.config.ts into /sw.js with the list of the app's files.
 // - The app's own files come from storage, so the app opens without a connection.
-// - Stored offline copies (video, thumbnail, preview) are answered from storage, with Range support for Safari.
+// - Stored offline copies (video, thumbnail, preview) are answered from storage, with Range support for Safari;
+//   other media goes to the network unchanged.
 // - Quick reads from the Mac give up after 6 seconds; a stored video's details are then answered from its copy.
 // Everything else goes to the network untouched.
 import {
@@ -54,48 +55,14 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-/** Media URLs (path + query) stored as offline copies; null until read. */
-let stored: Set<string> | null = null;
-let reading: Promise<Set<string>> | null = null;
-function storedMedia(): Promise<Set<string>> {
-  reading ??= caches
-    .open(OFFLINE_CACHE)
-    .then((c) => c.keys())
-    .then((keys) => {
-      const set = new Set(
-        keys
-          .map((k) => new URL(k.url))
-          .filter((u) => u.pathname.startsWith('/media/'))
-          .map((u) => u.pathname + u.search),
-      );
-      stored = set;
-      reading = null;
-      return set;
-    });
-  return reading;
-}
-void storedMedia();
-
-self.addEventListener('message', (event) => {
-  // The page stored or removed copies.
-  if ((event.data as { type?: string } | null)?.type === 'offline-changed') {
-    stored = null;
-    reading = null;
-    void storedMedia();
-  }
-});
-
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') return event.respondWith(openApp(req));
-  if (url.pathname.startsWith('/media/')) {
-    // Not stored: the browser loads it as usual (no detour through the worker).
-    if (stored && !stored.has(url.pathname + url.search)) return;
-    return event.respondWith(media(req, url));
-  }
+  // Looked up in storage on every request, so it's never out of date; not stored → the network, unchanged.
+  if (url.pathname.startsWith('/media/')) return event.respondWith(media(req, url));
   if (url.pathname.startsWith('/api/')) {
     if (QUICK_READS.some((r) => r.test(url.pathname))) event.respondWith(quickRead(req, url));
     return;

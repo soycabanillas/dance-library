@@ -500,7 +500,8 @@ export const en = {
   'offline.onThisDevice': 'On this device',
   'offline.search': 'Search offline videos',
   'offline.install': 'Install on the home screen',
-  'offline.installIphone': 'iPhone: in Safari, tap Share, then Add to Home Screen.',
+  'offline.installIphone':
+    'iPhone: in Safari, tap Share (on iOS 26 it’s in the ⋯ menu), then Add to Home Screen (under View More).',
   'offline.installAndroid': 'Android: in Chrome, tap ⋮, then Install app (or Add to home screen).',
   'offline.installButton': 'Install',
   'bulk.keepOffline': 'Keep offline',

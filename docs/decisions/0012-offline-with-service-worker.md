@@ -31,8 +31,10 @@ minute at 720p, so the top 10 of the practice list is a few hundred MB.
   `206` answers with `Content-Range`. The worker reads the stored response as a `Blob` and answers with a slice of it
   (`parseRange`, a pure function, unit-tested: `bytes=a-b`, `bytes=a-`, `bytes=-n`; past the end → 416; malformed or
   several ranges → the whole file, as servers may ignore Range). Blobs from Cache Storage are backed by files, so
-  slicing doesn't load the whole video into memory. Media that isn't stored isn't touched: the worker keeps the list
-  of stored URLs (the page tells it when copies change) and lets the browser load the rest as usual.
+  slicing doesn't load the whole video into memory. Every media request is looked up in storage, and one that isn't
+  stored goes to the network unchanged. (A first version kept the list of stored URLs in the worker's memory, updated
+  by a message from the page; on the iOS Simulator the list went stale after the worker updated, and stored videos
+  didn't play offline.)
 - **Network-first with a timeout for quick reads**, then storage: reads that are always quick on the Mac
   (`/api/health`, `/api/settings`, `/api/videos`, `/api/videos/<id>`, `/api/practice`, `/api/categories`, `/api/tags`,
   `/api/offline`) give up after 6 seconds. A stored video's details (`GET /api/videos/<id>`) are then answered from

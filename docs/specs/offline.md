@@ -18,11 +18,15 @@ Words used below:
   `index.html` links it and has a 180 px PNG `apple-touch-icon` and the iOS web-app meta tags.
 - A service worker (`/sw.js`, scope `/`) is registered by production builds. On install it stores the app's own files
   (the "shell"), so the app opens without a connection. Development (`npm run dev`) doesn't register it.
-- The Offline page explains how to install: iPhone, Share › Add to Home Screen; Android, ⋮ › Install app. When the
-  browser offers its own install prompt (Chrome's `beforeinstallprompt`), the page shows an Install button.
+- The Offline page explains how to install: iPhone, Share (in Safari's ⋯ menu on iOS 26) › Add to Home Screen (under
+  View More); Android, ⋮ › Install app. When the browser offers its own install prompt (Chrome's
+  `beforeinstallprompt`), the page shows an Install button. Opened from the home screen, the page doesn't show them.
 - Installing needs HTTPS (the phone address) or `localhost`.
 - After the Mac's app is updated, a phone gets the new version the next time it opens the app while connected.
   Old shell files are deleted then. Offline copies are kept.
+- A file of the app that the Mac doesn't have (a path with a file extension, such as `/assets/index-abc.js` while
+  the app is being rebuilt) gets **404**, never the app's page. Otherwise a phone updating at that moment could store
+  the page in place of the app's code and open blank until the next update. Other paths still get the app's page.
 
 ### OFF-2 — Keep offline
 
@@ -44,7 +48,8 @@ Words used below:
 
 - The app notices it's offline when a request to the Mac fails or takes longer than 6 seconds. It then shows the
   banner "Offline: showing the videos kept on this device". It checks again every 15 seconds and when the network
-  comes back, and the banner goes away when the Mac answers.
+  comes back, and the banner goes away when the Mac answers. The page then loads again from the Mac (the full
+  library, not the offline list), without a reload.
 - Offline, the app opens from the home screen or from the phone address in the browser, in the language last used
   (the page keeps the last settings it got).
 - Offline, Library, New and Practice show the **offline videos**: thumbnail, title, length and practice position,
