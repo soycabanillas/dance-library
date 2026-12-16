@@ -32,12 +32,12 @@ is committed. Phases 2 and 3 are out of scope here.
 
 ## Step 2 — Player and practice (PLY, PRC, THM)
 
-- [ ] Player logic: speed steps, keymap, A/B loop, frame step (PLY-1…PLY-6)
-- [ ] Markers and loops API + UI (PLY-3, PLY-4)
-- [ ] Thumbnails: auto, "Use this frame", 12 frames (THM-1)
-- [ ] Hover previews: auto + custom start/length, small files (THM-2, THM-3)
-- [ ] Practice list: add, bulk add, reorder, move to top, remove, play through (PRC-1, PRC-2)
-- [ ] E2E: play with practice tools, markers, practice list
+- [x] Player logic: speed steps, keymap, A/B loop, frame step (PLY-1…PLY-6)
+- [x] Markers and loops API + UI (PLY-3, PLY-4)
+- [x] Thumbnails: auto, "Use this frame", 12 frames (THM-1)
+- [x] Hover previews: auto + custom start/length, small files (THM-2, THM-3)
+- [x] Practice list: add, bulk add, reorder, move to top, remove, play through (PRC-1, PRC-2)
+- [x] E2E: play with practice tools, markers, practice list
 
 ## Step 3 — Clips and trash (CLP)
 
@@ -71,7 +71,6 @@ Requirement IDs listed here are allowed to have no test. Each needs a reason.
 
 | ID    | Reason                                      |
 | ----- | ------------------------------------------- |
-| PLY-4 | Scheduled for step 2: tests not written yet |
 | BAK-3 | Scheduled for step 4: tests not written yet |
 | BAK-4 | Scheduled for step 4: tests not written yet |
 | BAK-6 | Scheduled for step 4: tests not written yet |

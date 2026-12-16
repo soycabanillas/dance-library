@@ -13,3 +13,6 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
   to 720p H.264/AAC (≤ 60 fps, never enlarged, orientation kept); background queues with pause/resume/retry;
   categories with nested values, tags, details, bulk edit; library grid with filters, search, sort and New view;
   link ↔ download switching; JSON sidecar per video; Diagnostics page.
+- Player and practice (step 2): mirror, 0.25–1.5× speed keeping pitch, A/B loops (saved by name), markers, frame
+  step, full screen, keyboard shortcuts; one ordered practice list with Play in order; automatic thumbnails, "Use this
+  frame", 12-frame picker, small silent hover previews with a custom start and length.

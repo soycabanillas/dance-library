@@ -40,12 +40,16 @@ export async function addLinks(
 }
 
 /** Drops a generated video into the Inbox and waits for it to be imported and shrunk. */
-export async function importIntoInbox(request: APIRequestContext, name: string): Promise<string> {
+export async function importIntoInbox(
+  request: APIRequestContext,
+  name: string,
+  seconds = 3,
+): Promise<string> {
   const { inboxPath } = (await (await request.get('/api/originals')).json()) as {
     inboxPath: string;
   };
   await makeTestVideo(join(inboxPath, `${name}.mp4`), {
-    seconds: 3,
+    seconds,
     width: 640,
     height: 360,
     tag: name,

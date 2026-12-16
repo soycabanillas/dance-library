@@ -88,6 +88,7 @@ export function createAnnotationsService(ctx: AppContext) {
       let a = patch.startMs !== undefined ? checkTime(patch.startMs) : l.startMs;
       let b = patch.endMs !== undefined ? checkTime(patch.endMs) : l.endMs;
       if (b < a) [a, b] = [b, a];
+      if (b === a) throw badRequest('A loop needs B after A');
       ctx.db.run(
         'UPDATE loops SET name = ?, start_ms = ?, end_ms = ? WHERE id = ?',
         patch.name !== undefined ? patch.name.trim() || l.name : l.name,

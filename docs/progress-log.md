@@ -31,3 +31,13 @@ Newest entries at the bottom. Decisions taken without the user are marked **Deci
 - **Decision:** the Inbox treats files with identical content (SHA-256) as duplicates even when names differ (ADD-7),
   so test videos are generated with a distinct metadata tag.
 - BRW-5: a filtered + searched + sorted page over 5,000 videos is well under the 300 ms budget on this Mac.
+
+### Step 2 (player, practice list, thumbnails: PLY, PRC, THM)
+
+- Integration tests for markers, loops, the practice list (order, move to top, removal on trash, neighbours) and
+  thumbnails/previews with real ffmpeg (10% thumbnail, 12 frames, 4 s preview from 25%, custom window, ≤ 400 px,
+  silent, < 250 KB).
+- E2E in Chrome: mirror (CSS flip), speed with `preservesPitch`, frame step, A/B loop really jumping back while playing,
+  markers and every keyboard shortcut (ignored while typing), "Use this frame", 12-frame picker, hover preview, and the
+  practice list (add from player, move to top, down, drag, play through with Previous/Next, linked video in the list).
+- Fix: editing a saved loop so that A equals B is now rejected (it was only checked on create).
