@@ -22,3 +22,5 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 - Backup, language and Mac (step 4): pick a backup drive once, automatic incremental backups when it is plugged in,
   "Back up now", 7-day warning, readable backup folder, restore from Settings or `scripts/restore.ts`; English/Spanish
   with an automatic mode; localhost-only server; login item scripts (not installed); weekly yt-dlp update.
+- Live yt-dlp test (`npm run test:live`), traceability matrix (`docs/traceability.md`), README sections for start at
+  login and restore.

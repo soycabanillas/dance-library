@@ -15,7 +15,12 @@ import {
   FakeToolUpdater,
   FakeTrash,
 } from '../../src/server/adapters/fakes/index.ts';
-import { systemClock, type Clock, type MediaTool } from '../../src/server/adapters/types.ts';
+import {
+  systemClock,
+  type Clock,
+  type Downloader,
+  type MediaTool,
+} from '../../src/server/adapters/types.ts';
 import {
   makeTestVideo,
   type TestVideoOptions,
@@ -48,6 +53,8 @@ export function createHarness(
   opts: {
     clock?: Clock | 'fake';
     media?: MediaTool;
+    /** Real downloader for live tests; the fake otherwise (exposed as `h.downloader` only when fake). */
+    downloader?: Downloader;
     config?: Partial<AppConfig>;
     libraryRoot?: string;
     startQueue?: boolean;
@@ -70,7 +77,7 @@ export function createHarness(
   const ctx = createContext({
     config,
     adapters: {
-      downloader,
+      downloader: opts.downloader ?? downloader,
       media: opts.media ?? new FfmpegMediaTool(),
       trash,
       system,

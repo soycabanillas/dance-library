@@ -22,9 +22,14 @@
 - **Queues in tests:** download spacing is 0 and `ctx.queue.drain()` waits until both queues are idle.
 - **Performance:** BRW-5 seeds 5,000 videos and checks that list/filter/search stay under budget.
 - **Migrations:** applied migrations are checksummed in `migrations.lock.json` (a unit test compares them), and
-  `tests/integration/migrations.test.ts` upgrades a database step by step, keeping its data.
+  `tests/unit/migrations.test.ts` upgrades a database step by step, keeping its data.
 - **Backup format:** `tests/fixtures/backup-v1/` is a committed version-1 backup (sidecars + manifest, no binaries);
   restoring it must keep working forever.
+- **Several app instances:** the E2E restore test starts a second `tests/e2e/server.ts` on port 4798 with an empty
+  temp library. Every E2E server deletes its temp library when it gets SIGTERM.
+- **Login item:** `tests/unit/launchd.test.ts` renders the plist into a temp folder and runs `plutil -lint`; the
+  install scripts are only syntax-checked (`sh -n`), never run.
+- **Live tests** use "Me at the zoo" (YouTube `jNQXAC9IVRw`, 19 s, under 1 MB) and only run when `DL_LIVE_TESTS=1`.
 
 ## Adding a feature
 

@@ -25,5 +25,7 @@ export default defineConfig({
     timeout: 60_000,
     stdout: 'pipe',
     stderr: 'pipe',
+    // SIGTERM lets tests/e2e/server.ts delete its temp library.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
   },
 });

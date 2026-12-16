@@ -75,3 +75,106 @@ Newest entries at the bottom. Decisions taken without the user are marked **Deci
   - The install script builds the client once (`npm run build`) and the service runs `src/server/main.ts` directly,
     instead of `npm start`, which rebuilds on every start.
   - The E2E server now deletes its temp library when it stops.
+
+### Finish
+
+- Live test, run once: `npm run test:live` passed (2 tests, 13 s). yt-dlp read the metadata of YouTube `jNQXAC9IVRw`
+  ("Me at the zoo", 19 s), then downloaded, shrank and thumbnailed it in a temp library. The test checks that the
+  temp library is gone afterwards.
+- `npm start` checked against a temp library (`DL_LIBRARY_ROOT=<temp>`, so `~/Movies` was not touched): it serves the
+  app at <http://localhost:4747> on 127.0.0.1 only, and a foreign `Host` gets 403. Then I stopped it.
+- `docs/traceability.md` generated: 55/55 phase-1 IDs have tests, nothing deferred.
+- Playwright now stops its web server with SIGTERM, so E2E temp libraries are deleted.
+
+## Morning summary
+
+**Phase 1 is done.** Every phase-1 requirement (ADD, SHR, ORG, BRW, THM, PLY, PRC, CLP, BAK, LNG, MAC, LNK; 55 IDs) is
+implemented and traced to passing tests. `npm run verify` is green: types, lint, format, 168 unit and integration
+tests in 25 files, 14 Playwright tests in Chrome, and traceability. There are 5 local commits on `main`, one per green
+step. There is no remote and nothing was pushed.
+
+### What works
+
+- **Adding:** paste one or many links (YouTube, Instagram, TikTok, Facebook, anything yt-dlp reads). Each one is
+  downloaded or kept as a link only. Pasting the same video again is flagged as a duplicate. Playlists are expanded.
+  The queue is spaced out, can be paused per queue or per job, and survives a restart. Phone videos dropped into
+  `~/Movies/Dance Library/Inbox` are imported, and originals are kept until you confirm them.
+- **Shrinking:** H.264 with AAC sound, short side 720 px by default (the quality setting offers 480, 720 or 1080),
+  up to 60 fps. Videos that are already small are never enlarged. Processing runs one video at a time, and failures
+  show up in the queue with Retry.
+- **Organizing and browsing:** category groups with nested values (seeded with Solo/Couple, Dance style, Video type
+  and Teacher), free tags, bulk edit, notes, song and recorded date. The grid has filters that combine AND across
+  groups and OR within a group, plus Uncategorized, search across title, notes, tags, song and channel, sorting, and a
+  "New" view. It fits 375 px phones.
+- **Player:** mirror, speeds from 0.25× to 1.5× that keep pitch, saved A/B loops, markers (including YouTube
+  chapters), frame step, full screen and keyboard shortcuts. One practice list with Play in order.
+- **Thumbnails:** automatic at 10% of the video, "Use this frame", a 12-frame picker, and small silent hover previews
+  with a custom start and length.
+- **Clips:** cut any number of parts with exact frames. Each clip keeps the categories, tags and notes and gets the
+  markers that fall inside it. The original goes to the app trash, which keeps things 30 days and has Restore and
+  "Empty now".
+- **Linked videos:** stored as links, with Open in browser and timestamped marker links. They can be downloaded later,
+  and a downloaded video can go back to "link only".
+- **Backup:** pick a drive once. A backup starts when the drive is plugged in, then daily while it stays connected,
+  and "Back up now" works any time. Backups are incremental, and the folder can be read without the app (`video.json`
+  per video plus a copy of the database). After 7 days without a backup there is a warning in Settings and the
+  header. Restore works from Settings or with `node scripts/restore.ts`.
+- **Other:** English and Spanish (Automatic follows the Mac's language). A Diagnostics page shows tool versions, the
+  library, queue errors and the log. yt-dlp is updated weekly. The server answers this Mac only.
+
+### How to try it
+
+```bash
+cd ~/Developer/DanceVideos
+npm start
+```
+
+Open <http://localhost:4747>. The first start creates `~/Movies/Dance Library`. To try it on a throwaway library
+first, use `DL_LIBRARY_ROOT=/tmp/dance-try npm start`, or `npm run dev` for the `dev-library/` folder at
+<http://localhost:5173>. Things to try:
+
+1. **Add:** paste a YouTube link and choose Download, or Link only.
+2. **Inbox:** drop a phone video into `~/Movies/Dance Library/Inbox`.
+3. **Organize:** open a video, set categories and tags, then filter the Library.
+4. **Practice:** add markers, an A/B loop, mirror and 0.5× speed; add a few videos to Practice and Play in order.
+5. **Clips:** Cut clips on a longer video, then look in Trash.
+6. **Backup:** in Settings, choose a drive (or a custom folder), then Back up now.
+
+**Start at login.** This is not installed; run it yourself when you want it:
+
+```bash
+sh ~/Developer/DanceVideos/scripts/launchd/install-login-item.sh
+```
+
+Undo with `sh ~/Developer/DanceVideos/scripts/launchd/uninstall-login-item.sh`.
+
+### Not verified for real (by design, or no way to check overnight)
+
+- Downloads were live-tested only on YouTube. Instagram, TikTok and Facebook go through the same yt-dlp adapter,
+  and their link parsing is unit-tested, but no real download from those sites was made. Posts that need you signed in
+  (some Instagram links, per ADD-2) are phase 2; in phase 1 they fail in the queue with yt-dlp's message and Retry.
+- The real Mac Trash adapter (used for confirmed originals and for "keep link only") and `brew upgrade yt-dlp` were
+  never run; tests use fakes, as required. Backup was tested against folders, not a physical external drive.
+- E2E ran in Chrome only. Safari, which you would use for Add to Dock, was not automated.
+- The login item was only linted, never loaded.
+
+### What's left
+
+- Nothing in phase 1. Phases 2 (phone and offline) and 3 are out of scope. The API is JSON, screens are mobile-first,
+  and `video.json` sidecars plus the sync-friendly IDs (12 base-36 characters) are meant to keep those phases easy to
+  add.
+
+### Decisions to review
+
+All are listed above under each step. The ones most worth a look:
+
+1. **Stack** (ADR 0001): Fastify, `node:sqlite`, React and Vite, with Node 24 running TypeScript directly (no build
+   step for the server).
+2. **Video format** (ADR 0002): H.264, 720p, up to 60 fps. **Storage** (ADR 0003): SQLite plus a `video.json` per
+   video.
+3. **Localhost only, no password** (ADR 0005). Data-changing requests from other sites are refused.
+4. The Inbox treats files with identical content as duplicates, even when their names differ.
+5. Search also matches the source channel or account.
+6. The login item runs the Homebrew `node` symlink and `src/server/main.ts` directly, with the client built once at
+   install time.
+7. The default library is `~/Movies/Dance Library`, and the default port is 4747.

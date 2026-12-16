@@ -20,7 +20,7 @@ npm install
 npm start
 ```
 
-Then open <http://localhost:4747>. The library lives in `~/Movies/Dance Library` (videos, `library.sqlite`, the
+Then open <http://localhost:4747>. The server only answers this Mac (127.0.0.1). The library lives in `~/Movies/Dance Library` (videos, `library.sqlite`, the
 `Inbox` folder, originals and the app trash). To use another folder, start with `DL_LIBRARY_ROOT=/path npm start` or
 put `{ "libraryRoot": "/path" }` in `~/Library/Application Support/Dance Library/config.json`.
 
@@ -29,8 +29,21 @@ For development, `npm run dev` serves the app with live reload at <http://localh
 
 ### Start at login
 
-`scripts/launchd/install-login-item.sh` installs a launchd agent that starts the app when you log in and restarts it
-if it stops. `scripts/launchd/uninstall-login-item.sh` removes it.
+Install a launchd agent that builds the app once, starts it when you log in and restarts it if it stops:
+
+```bash
+sh scripts/launchd/install-login-item.sh
+```
+
+Remove it again (your library is not touched):
+
+```bash
+sh scripts/launchd/uninstall-login-item.sh
+```
+
+The agent runs `node src/server/main.ts` from this folder with Homebrew on its `PATH`; its own output goes to
+`<library>/logs/service.out.log` and `service.err.log`. In Safari, File › Add to Dock turns
+<http://localhost:4747> into a Dock app.
 
 ## Commands
 
@@ -52,6 +65,8 @@ if it stops. `scripts/launchd/uninstall-login-item.sh` removes it.
 - `src/shared` — types, link parsing, player logic, translations
 - `docs/` — requirements, specs per area (Given/When/Then per ID), decisions (ADRs), plan, progress log, testing
 - `tests/` — unit, integration, e2e and live tests; titles start with the requirement ID they cover
+  ([docs/traceability.md](docs/traceability.md) lists them per ID)
+- `scripts/launchd/` — login item template and install/uninstall scripts
 
 Restore a library from a backup folder with the app (Settings → Restore) or from the command line:
 

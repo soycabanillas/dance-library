@@ -61,9 +61,9 @@ is committed. Phases 2 and 3 are out of scope here.
 
 ## Finish
 
-- [ ] Live test run once (`npm run test:live`)
-- [ ] Morning summary in `docs/progress-log.md`; README "how to try it"
-- [ ] `docs/traceability.md` generated
+- [x] Live test run once (`npm run test:live`)
+- [x] Morning summary in `docs/progress-log.md`; README "how to try it"
+- [x] `docs/traceability.md` generated
 
 ## Deferred
 
