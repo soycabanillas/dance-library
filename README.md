@@ -37,6 +37,10 @@ Install a launchd agent that builds the app once, starts it when you log in and 
 sh scripts/launchd/install-login-item.sh
 ```
 
+Run the same command after updating the code. It stops the running app, waits until launchd has really unloaded it,
+loads the new version, and waits until <http://localhost:4747> answers. If something doesn't come up, it says so and
+exits with an error.
+
 Remove it again (your library is not touched):
 
 ```bash
@@ -60,6 +64,12 @@ collection (open it in the browser and copy the link).
 - **Instagram is slow on purpose,** and it stops all Instagram work at the first verification check, "please wait"
   or login page. A banner then says what to do, with **Resume Instagram**
   ([ADR 0008](docs/decisions/0008-instagram-with-gallery-dl.md)).
+- **Sync your Instagram saved collections** (all of them at once, again whenever you like): in Claude Code, in this
+  folder, with Chrome open and signed in to Instagram, run `/sync-instagram-collections`. Claude reads your Saved
+  page with Claude in Chrome, slowly and read only, and stops at the first verification check. The app then adds new
+  collections, renames renamed ones and marks deleted ones **Gone from Instagram** without deleting anything. New
+  collections are listed the first time you open them. Why it's a skill and not a button:
+  [ADR 0009](docs/decisions/0009-instagram-collections-sync-skill.md).
 
 ## Commands
 

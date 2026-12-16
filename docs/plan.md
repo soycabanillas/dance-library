@@ -100,6 +100,14 @@ Spec: `docs/specs/collections.md`. Decisions: ADR 0006 (sign-in), 0007 (YouTube)
 - [x] `npm run test:live` with your accounts (minimal), once
 - [x] Phase-2 summary in `docs/progress-log.md`; `docs/traceability.md` regenerated; README
 
+### After phase 2: Instagram collections sync and login item restart
+
+- [x] COL-12 added and COL-3, COL-9 amended; MAC-1 restart criteria; ADR 0009 (no in-app button)
+- [x] Migration 0004 (`collections.gone_at`); sync planner (pure) and `POST /api/collections/instagram-sync` (COL-12)
+- [x] "Gone from Instagram" on the Collections page and the collection's page; removing a saved collection hides it
+- [x] Project skill `sync-instagram-collections` with its collector, tested against a synthetic Saved page (COL-12)
+- [x] `reload-service.sh`: wait for the old service to be gone, retry bootstrap, wait for the app; stubbed tests (MAC-1)
+
 ## Deferred
 
 Requirement IDs listed here are allowed to have no test. Each needs a reason.

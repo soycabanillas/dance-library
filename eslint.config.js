@@ -46,6 +46,13 @@ export default tseslint.config(
     rules: { 'no-console': 'off' },
   },
   {
+    // Browser scripts that skills run in a page (e.g. the Instagram collections collector, COL-12): plain JS,
+    // linted without type information.
+    files: ['.claude/skills/**/*.js'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { sourceType: 'script', globals: { ...globals.browser } },
+  },
+  {
     files: ['src/client/**/*.{ts,tsx}'],
     languageOptions: { globals: { ...globals.browser } },
     plugins: { 'react-hooks': reactHooks },

@@ -18,8 +18,7 @@ mv "$PLIST.new" "$PLIST"
 LOG_DIR=$(dirname "$(plutil -extract StandardOutPath raw "$PLIST")")
 mkdir -p "$LOG_DIR"
 
-# Reload if it was already installed.
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
+# Stop the old service if it runs, wait until it's gone, load the new one and wait until the app answers.
+sh scripts/launchd/reload-service.sh "$PLIST"
 echo "Installed. Dance Library now starts at login: http://localhost:4747"
 echo "Service logs: $LOG_DIR"

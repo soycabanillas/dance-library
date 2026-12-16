@@ -1,6 +1,11 @@
 // Pure rules for collections (COL): item status, "new since last visit", tool error classification,
 // account keys and Instagram pacing. No I/O; unit-tested in tests/unit/collections.test.ts.
-import type { InstagramStopKind, ItemStatus, RefreshStatus } from '../../shared/types.ts';
+import type {
+  InstagramStopKind,
+  InstagramSyncResult,
+  ItemStatus,
+  RefreshStatus,
+} from '../../shared/types.ts';
 import type { SourceSite } from '../../shared/source-url.ts';
 
 export interface LibraryMatch {
@@ -127,4 +132,108 @@ export function sleepRange(min: number, max: number): [number, number] {
   const lo = Math.max(3, Number.isFinite(min) ? min : 8);
   const hi = Math.max(lo, Number.isFinite(max) ? max : 15);
   return [lo, hi];
+}
+
+/** A saved collection read from your Saved page, its link already parsed (COL-12). */
+export interface IncomingSavedCollection {
+  externalId: string;
+  name: string;
+  url: string;
+  webUrl: string;
+  owner: string | null;
+}
+
+/** A saved collection already in the app (COL-12). */
+export interface StoredSavedCollection {
+  rowId: number;
+  externalId: string;
+  name: string;
+  customName: string | null;
+  goneAt: string | null;
+  hidden: boolean;
+}
+
+export interface InstagramSyncPlan {
+  add: IncomingSavedCollection[];
+  update: {
+    rowId: number;
+    name: string;
+    customName: string | null;
+    url: string;
+    webUrl: string;
+    owner: string | null;
+  }[];
+  /** Rows newly missing from a complete list. */
+  gone: number[];
+  result: InstagramSyncResult;
+}
+
+export class SyncPlanError extends Error {}
+
+/**
+ * Plans a sync of your Instagram saved collections (COL-12), matched by Instagram collection ID:
+ * new ones are added, names and links follow Instagram, missing ones are marked gone only when the list is
+ * complete, and gone ones that are back lose the mark. A custom name wins unless it equals the new Instagram name.
+ * Nothing is ever deleted. Collections you removed (hidden) are updated but not reported.
+ */
+export function planInstagramSync(
+  stored: readonly StoredSavedCollection[],
+  incoming: readonly IncomingSavedCollection[],
+  complete: boolean,
+): InstagramSyncPlan {
+  if (complete && incoming.length === 0) {
+    throw new SyncPlanError(
+      'A complete list with no collections would mark every collection as gone. Was the Saved page loaded?',
+    );
+  }
+  const seen = new Set<string>();
+  for (const c of incoming) {
+    if (seen.has(c.externalId))
+      throw new SyncPlanError(`Collection ${c.externalId} is listed twice`);
+    seen.add(c.externalId);
+  }
+  const byId = new Map(stored.map((r) => [r.externalId, r]));
+  const plan: InstagramSyncPlan = {
+    add: [],
+    update: [],
+    gone: [],
+    result: { added: [], renamed: [], gone: [], back: [], unchanged: 0 },
+  };
+  for (const c of incoming) {
+    const r = byId.get(c.externalId);
+    if (!r) {
+      plan.add.push(c);
+      plan.result.added.push(c.name);
+      continue;
+    }
+    const customName = r.customName !== null && r.customName !== c.name ? r.customName : null;
+    plan.update.push({
+      rowId: r.rowId,
+      name: c.name,
+      customName,
+      url: c.url,
+      webUrl: c.webUrl,
+      owner: c.owner,
+    });
+    if (r.hidden) continue;
+    const shown = customName ?? c.name;
+    let changed = false;
+    if (r.goneAt !== null) {
+      plan.result.back.push(shown);
+      changed = true;
+    }
+    if (r.name !== c.name) {
+      plan.result.renamed.push({ from: r.name, to: c.name });
+      changed = true;
+    }
+    if (!changed) plan.result.unchanged++;
+  }
+  if (complete) {
+    for (const r of stored) {
+      if (seen.has(r.externalId) || r.goneAt !== null) continue;
+      plan.gone.push(r.rowId);
+      if (!r.hidden) plan.result.gone.push(r.customName ?? r.name);
+    }
+  }
+  return plan;
 }

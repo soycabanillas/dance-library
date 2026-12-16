@@ -14,6 +14,19 @@ const prefill = z.object({
 });
 const site = z.enum(['youtube', 'instagram']);
 
+/** Body of the Instagram saved-collections sync (COL-12). The skill's example payload is checked against it. */
+export const instagramSyncBody = z.object({
+  complete: z.boolean(),
+  collections: z
+    .array(
+      z.object({
+        url: z.string().min(1).max(2000),
+        name: z.string().min(1).max(200),
+      }),
+    )
+    .max(500),
+});
+
 export function registerCollectionRoutes(app: FastifyInstance, ctx: AppContext): void {
   const s = () => ctx.services;
 
@@ -23,6 +36,9 @@ export function registerCollectionRoutes(app: FastifyInstance, ctx: AppContext):
     return s().collections.add(url);
   });
   app.post('/api/collections/discover-youtube', () => ({ jobId: s().collections.discover() }));
+  app.post('/api/collections/instagram-sync', (req) =>
+    s().collections.instagramSync(instagramSyncBody.parse(req.body)),
+  );
 
   app.get('/api/collections/:id', (req) => s().collections.detail(numId.parse(req.params).id));
   app.patch('/api/collections/:id', (req) => {

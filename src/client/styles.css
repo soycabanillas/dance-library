@@ -676,6 +676,9 @@ main {
   background: var(--accent);
   color: var(--accent-ink);
 }
+.badge.gone {
+  background: var(--danger);
+}
 .badge.status-downloaded {
   background: #1f7a4d;
 }

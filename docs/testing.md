@@ -28,7 +28,14 @@
 - **Several app instances:** the E2E restore test starts a second `tests/e2e/server.ts` on port 4798 with an empty
   temp library. Every E2E server deletes its temp library when it gets SIGTERM.
 - **Login item:** `tests/unit/launchd.test.ts` renders the plist into a temp folder and runs `plutil -lint`; the
-  install scripts are only syntax-checked (`sh -n`), never run.
+  install scripts are only syntax-checked (`sh -n`), never run. `reload-service.sh` (MAC-1) runs against a fake
+  `launchctl` and a fake `curl` placed first on `PATH`, with the test label `com.dancelibrary.test`. The fake launchd
+  keeps the service loaded for a few `print` calls after `bootout` and refuses `bootstrap` meanwhile, like the real
+  race.
+- **Instagram sync skill (COL-12):** `tests/e2e/instagram-sync.spec.ts` runs the skill's `collect-saved.js` in Chrome
+  against `tests/fixtures/instagram-saved/saved-page.html`, a synthetic Saved page (lazy loading, virtualised grid)
+  served by the test on `https://instagram.test` through `page.route`, so nothing reaches Instagram. A unit test
+  checks the skill's example payload against the endpoint's schema.
 - **Live tests** use "Me at the zoo" (YouTube `jNQXAC9IVRw`, 19 s, under 1 MB) and only run when `DL_LIVE_TESTS=1`.
 - **Live account tests** (`tests/live/collections.test.ts`) run only with `DL_LIVE_ACCOUNTS=1` as well. They read the
   real Chrome sign-in (one Keychain prompt), list Liked videos, list at most 12 Instagram Saved posts with the real

@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -54,11 +54,191 @@ describe('login item', () => {
     const install = readFileSync('scripts/launchd/install-login-item.sh', 'utf8');
     expect(install).toMatch(/render-plist\.ts > "\$PLIST\.new"/);
     expect(install).toMatch(/plutil -lint/);
-    expect(install).toMatch(/launchctl bootstrap "gui\/\$\(id -u\)" "\$PLIST"/);
+    // Loading goes through reload-service.sh, which waits for the old service to be gone (tested below).
+    expect(install).toMatch(/sh scripts\/launchd\/reload-service\.sh "\$PLIST"/);
+    expect(install).not.toMatch(/launchctl (bootout|bootstrap)/);
+    const reload = readFileSync('scripts/launchd/reload-service.sh', 'utf8');
+    expect(reload).toMatch(/DOMAIN="gui\/\$\(id -u\)"/);
+    expect(reload).toMatch(/launchctl bootstrap "\$DOMAIN" "\$PLIST"/);
     const uninstall = readFileSync('scripts/launchd/uninstall-login-item.sh', 'utf8');
     expect(uninstall).toMatch(/launchctl bootout/);
     expect(uninstall).toMatch(/rm -f "\$PLIST"/);
-    for (const f of ['install-login-item.sh', 'uninstall-login-item.sh'])
+    for (const f of ['install-login-item.sh', 'uninstall-login-item.sh', 'reload-service.sh'])
       execFileSync('sh', ['-n', join('scripts/launchd', f)]); // syntax check only; never run
+  });
+});
+
+// reload-service.sh runs here against a fake launchctl and a fake curl, first on PATH, with a test label and a
+// health URL nobody listens on. The real launchd service is never touched.
+// The fake launchd keeps its state in files: after `bootout`, the service stays loaded for `linger` more `print`
+// calls, and `bootstrap` fails with error 5 while it's still loaded, like the real race.
+const FAKE_LAUNCHCTL = `#!/bin/sh
+S="$FAKE_LAUNCHD"
+echo "launchctl $*" >> "$S/calls"
+num() { cat "$S/$1" 2>/dev/null || echo 0; }
+case "$1" in
+  print)
+    [ -f "$S/loaded" ] || { echo "Could not find service" >&2; exit 113; }
+    if [ -f "$S/unloading" ]; then
+      left=$(num unloading)
+      if [ "$left" -le 0 ]; then rm -f "$S/loaded" "$S/unloading"; echo "Could not find service" >&2; exit 113; fi
+      echo $((left - 1)) > "$S/unloading"
+    fi
+    echo "$2 = { state = running }"; exit 0 ;;
+  bootout)
+    [ -f "$S/loaded" ] || exit 3
+    num linger > "$S/unloading"; exit 0 ;;
+  bootstrap)
+    if [ -f "$S/loaded" ]; then echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; fi
+    refuse=$(num refuse)
+    if [ "$refuse" -gt 0 ]; then
+      echo $((refuse - 1)) > "$S/refuse"; echo "Bootstrap failed: 5: Input/output error" >&2; exit 5
+    fi
+    touch "$S/loaded"; exit 0 ;;
+esac
+exit 1
+`;
+const FAKE_CURL = `#!/bin/sh
+S="$FAKE_LAUNCHD"
+echo "curl $*" >> "$S/calls"
+[ -f "$S/loaded" ] || exit 7
+n=$(cat "$S/health" 2>/dev/null || echo 0)
+echo $((n + 1)) > "$S/health"
+[ "$n" -ge "$(cat "$S/ready_after" 2>/dev/null || echo 0)" ] || exit 7
+exit 0
+`;
+const TEST_LABEL = 'com.dancelibrary.test';
+
+interface FakeLaunchd {
+  loaded?: boolean;
+  /** `print` calls that still find the service after `bootout`. */
+  linger?: number;
+  /** `bootstrap` calls refused even once the service is gone. */
+  refuse?: number;
+  /** Health checks that fail before the app answers. */
+  readyAfter?: number;
+}
+
+function fakeLaunchd(state: FakeLaunchd): { bin: string; stateDir: string; plist: string } {
+  dir = mkdtempSync(join(tmpdir(), 'dl-launchd-'));
+  const bin = join(dir, 'bin');
+  const stateDir = join(dir, 'state');
+  mkdirSync(bin);
+  mkdirSync(stateDir);
+  writeFileSync(join(bin, 'launchctl'), FAKE_LAUNCHCTL, { mode: 0o755 });
+  writeFileSync(join(bin, 'curl'), FAKE_CURL, { mode: 0o755 });
+  if (state.loaded) writeFileSync(join(stateDir, 'loaded'), '');
+  writeFileSync(join(stateDir, 'linger'), String(state.linger ?? 0));
+  writeFileSync(join(stateDir, 'refuse'), String(state.refuse ?? 0));
+  writeFileSync(join(stateDir, 'ready_after'), String(state.readyAfter ?? 0));
+  writeFileSync(join(stateDir, 'calls'), '');
+  const plist = join(dir, `${TEST_LABEL}.plist`);
+  writeFileSync(plist, '<plist version="1.0"><dict/></plist>');
+  return { bin, stateDir, plist };
+}
+
+function runWithFakes(
+  state: FakeLaunchd,
+  command: string[],
+): { status: number | null; out: string; calls: string[] } {
+  const f = fakeLaunchd(state);
+  const r = spawnSync(command[0]!, [...command.slice(1), f.plist], {
+    encoding: 'utf8',
+    env: {
+      PATH: `${f.bin}:/usr/bin:/bin`,
+      HOME: dir,
+      FAKE_LAUNCHD: f.stateDir,
+      DL_SERVICE_LABEL: TEST_LABEL,
+      DL_HEALTH_URL: 'http://127.0.0.1:9/api/health',
+      DL_POLL_SECONDS: '0',
+      DL_RETRY_SECONDS: '0',
+      DL_GONE_POLLS: '20',
+      DL_READY_POLLS: '20',
+    },
+    timeout: 20_000,
+  });
+  const calls = readFileSync(join(f.stateDir, 'calls'), 'utf8').trim().split('\n').filter(Boolean);
+  return { status: r.status, out: `${r.stdout}${r.stderr}`, calls };
+}
+
+const reload = (state: FakeLaunchd) =>
+  runWithFakes(state, ['sh', 'scripts/launchd/reload-service.sh']);
+const uid = String(process.getuid?.() ?? '');
+const service = `gui/${uid}/${TEST_LABEL}`;
+const verbs = (calls: string[]) => calls.map((c) => c.split(' ').slice(0, 2).join(' '));
+
+describe('restarting the login item (reload-service.sh)', () => {
+  it('MAC-1: the fake launchd reproduces the bug: bootstrap right after bootout fails with error 5', () => {
+    const r = runWithFakes({ loaded: true, linger: 2 }, [
+      'sh',
+      '-c',
+      `launchctl bootout ${service}; launchctl bootstrap gui/${uid} "$0"`,
+    ]);
+    expect(r.status).toBe(5);
+    expect(r.out).toContain('Bootstrap failed: 5: Input/output error');
+  });
+
+  it('MAC-1: reinstalling waits until the old service is really gone before loading it, then waits until the app answers', () => {
+    const r = reload({ loaded: true, linger: 3, readyAfter: 2 });
+    expect(r.out).toContain('Dance Library is running.');
+    expect(r.status).toBe(0);
+    expect(verbs(r.calls)).toEqual([
+      'launchctl print',
+      'launchctl bootout',
+      'launchctl print',
+      'launchctl print',
+      'launchctl print',
+      'launchctl print', // gone
+      'launchctl bootstrap',
+      'curl -fsS',
+      'curl -fsS',
+      'curl -fsS',
+    ]);
+    expect(r.calls).toContain(`launchctl print ${service}`);
+    expect(r.calls).toContain(`launchctl bootout ${service}`);
+    expect(r.calls.find((c) => c.includes('bootstrap'))).toMatch(
+      new RegExp(`^launchctl bootstrap gui/${uid} .*${TEST_LABEL}\\.plist$`),
+    );
+    expect(r.calls.at(-1)).toContain('http://127.0.0.1:9/api/health');
+  });
+
+  it('MAC-1: a first install loads the service without stopping anything', () => {
+    const r = reload({ loaded: false });
+    expect(r.status).toBe(0);
+    expect(verbs(r.calls)).toEqual(['launchctl print', 'launchctl bootstrap', 'curl -fsS']);
+  });
+
+  it('MAC-1: bootstrap is retried while launchd still refuses, and gives up with an error after 5 tries', () => {
+    const ok = reload({ loaded: true, linger: 0, refuse: 2 });
+    expect(ok.status).toBe(0);
+    expect(verbs(ok.calls).filter((c) => c === 'launchctl bootstrap')).toHaveLength(3);
+
+    const bad = reload({ loaded: false, refuse: 99 });
+    expect(bad.status).toBe(1);
+    expect(verbs(bad.calls).filter((c) => c === 'launchctl bootstrap')).toHaveLength(5);
+    expect(bad.out).toContain('launchctl bootstrap failed 5 times');
+    expect(bad.calls.some((c) => c.startsWith('curl'))).toBe(false);
+  });
+
+  it('MAC-1: gives up with an error when the old service does not go away, or when the app never answers', () => {
+    const stuck = reload({ loaded: true, linger: 1000 });
+    expect(stuck.status).toBe(1);
+    expect(stuck.out).toContain('The old service is still loaded');
+    expect(verbs(stuck.calls)).not.toContain('launchctl bootstrap');
+
+    const silent = reload({ loaded: false, readyAfter: 1000 });
+    expect(silent.status).toBe(1);
+    expect(silent.out).toContain("doesn't answer at http://127.0.0.1:9/api/health");
+    expect(verbs(silent.calls).filter((c) => c === 'curl -fsS')).toHaveLength(20);
+  });
+
+  it('MAC-1: the fakes are the only launchctl and curl the script can reach in these tests', () => {
+    const f = fakeLaunchd({});
+    expect(existsSync(join(f.bin, 'launchctl'))).toBe(true);
+    const which = execFileSync('sh', ['-c', 'command -v launchctl; command -v curl'], {
+      encoding: 'utf8',
+      env: { PATH: `${f.bin}:/usr/bin:/bin` },
+    });
+    expect(which.trim().split('\n')).toEqual([join(f.bin, 'launchctl'), join(f.bin, 'curl')]);
   });
 });

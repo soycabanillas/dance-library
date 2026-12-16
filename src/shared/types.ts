@@ -292,6 +292,8 @@ export interface CollectionSummary {
   lastRefreshedAt: string | null;
   refreshStatus: RefreshStatus;
   refreshError: string | null;
+  /** Instagram saved collection missing from the last complete sync (COL-12); null otherwise. */
+  goneAt: string | null;
 }
 
 export interface CollectionDetail extends CollectionSummary {
@@ -365,6 +367,29 @@ export interface CollectionsOverview {
   instagramStop: InstagramStop | null;
   /** "Find my playlists" is queued or running. */
   discovering: boolean;
+}
+
+/** One saved collection as read from your Saved page (COL-12). */
+export interface InstagramSyncEntry {
+  /** `https://www.instagram.com/<you>/saved/<slug>/<id>/` */
+  url: string;
+  /** Its name on Instagram. */
+  name: string;
+}
+
+export interface InstagramSyncRequest {
+  /** The list is your whole Saved page: only then are missing collections marked gone. */
+  complete: boolean;
+  collections: InstagramSyncEntry[];
+}
+
+/** What a sync changed (COL-12), by name. Collections you removed from the app are not reported. */
+export interface InstagramSyncResult {
+  added: string[];
+  renamed: { from: string; to: string }[];
+  gone: string[];
+  back: string[];
+  unchanged: number;
 }
 
 export interface AccountLink {

@@ -1,0 +1,157 @@
+<!doctype html>
+<!--
+  Synthetic stand-in for an Instagram Saved page (COL-12), for testing the sync skill's collector
+  (.claude/skills/sync-instagram-collections/collect-saved.js). No real account, names or IDs.
+  It copies only what the collector relies on, as seen on 2026-12-16:
+  - each collection is a link /<user>/saved/<slug>/<id>/ whose text ends with the collection's name;
+  - "All posts" links to /<user>/saved/all-posts/;
+  - more collections load when you scroll near the bottom (12 at a time here);
+  - the grid is virtualised: only the rows near the screen are in the page.
+  Tests can replace the list with window.__fixtureCollections = [[slug, id, name], ...] before the page loads.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Saved • Instagram (test fixture)</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: sans-serif;
+      }
+      header {
+        height: 300px;
+      }
+      #grid {
+        position: relative;
+        width: 960px;
+      }
+      .tile {
+        position: absolute;
+        width: 300px;
+        height: 300px;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        background: #ccc;
+        color: #fff;
+        text-decoration: none;
+      }
+      .tile .thumb {
+        flex: 1;
+      }
+      #loading {
+        height: 60px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h2>fake_me</h2>
+      <p>Only you can see what you've saved</p>
+      <a
+        href="/fake_me/saved/all-posts/"
+        class="tile"
+        style="position: static; display: inline-flex"
+      >
+        <div class="thumb"></div>
+        <span>All posts</span>
+      </a>
+    </header>
+    <div id="grid"></div>
+    <div id="loading"></div>
+    <script>
+      const defaults = [];
+      const names = [
+        'Drills to try',
+        'Lindy moves',
+        'Shim Sham!',
+        'Big Apple',
+        'Blues & Soul',
+        'Técnica',
+        'clase musical',
+        'Solo jazz',
+        'Aerials',
+        'Charleston 20s',
+        'Charleston 20s 2',
+        'Collegiate Shag',
+        'Swing outs',
+        'Footwork',
+        'Styling',
+        'Old clips',
+        'Musicality',
+        'Warm up',
+        'Stretching',
+        'Teachers',
+        'Competitions',
+        'Social dancing',
+        'Jam circles',
+        'Tap',
+        'West Coast',
+        'Boogie',
+        'Slides',
+        'Spins',
+        'Partnering',
+        'Ideas',
+      ];
+      names.forEach((name, i) => {
+        const slug = name
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[̀-ͯ]/g, '')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '');
+        defaults.push([slug, `1790000000001${String(1000 + i)}`, name]);
+      });
+      const all = window.__fixtureCollections || defaults;
+      const ROW = 320;
+      const grid = document.getElementById('grid');
+      let loaded = Math.min(12, all.length);
+      let loading = false;
+
+      function render() {
+        const rows = Math.ceil(loaded / 3);
+        grid.style.height = `${rows * ROW}px`;
+        const top = window.scrollY - grid.offsetTop;
+        const first = Math.max(0, Math.floor((top - window.innerHeight) / ROW));
+        const last = Math.min(rows - 1, Math.floor((top + 2 * window.innerHeight) / ROW));
+        grid.replaceChildren();
+        for (let r = first; r <= last; r++) {
+          for (let c = 0; c < 3; c++) {
+            const i = r * 3 + c;
+            if (i >= loaded) break;
+            const [slug, id, name] = all[i];
+            const a = document.createElement('a');
+            a.className = 'tile';
+            a.href = `/fake_me/saved/${slug}/${id}/`;
+            a.style.top = `${r * ROW}px`;
+            a.style.left = `${c * 320}px`;
+            const thumb = document.createElement('div');
+            thumb.className = 'thumb';
+            const label = document.createElement('span');
+            label.textContent = name;
+            a.append(thumb, label);
+            grid.append(a);
+          }
+        }
+      }
+
+      function maybeLoadMore() {
+        if (loading || loaded >= all.length) return;
+        const bottom = window.scrollY + window.innerHeight;
+        if (bottom < document.documentElement.scrollHeight - 400) return;
+        loading = true;
+        setTimeout(() => {
+          loaded = Math.min(all.length, loaded + 12);
+          loading = false;
+          render();
+        }, 150);
+      }
+
+      window.addEventListener('scroll', () => {
+        render();
+        maybeLoadMore();
+      });
+      render();
+    </script>
+  </body>
+</html>

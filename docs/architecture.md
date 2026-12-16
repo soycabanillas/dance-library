@@ -52,7 +52,7 @@ logger and services. Tests and the E2E server build the same context with fakes 
 | `settings`           | Key → JSON value (quality, language, inbox folder, backup drive, download spacing, …).                                                                                                                                               |
 | `backup_runs`        | History of backups (BAK-5, diagnostics).                                                                                                                                                                                             |
 | `schema_migrations`  | Applied migrations with checksums.                                                                                                                                                                                                   |
-| `collections`        | Phase 2: one row per list you browse (Liked videos, Watch later, Saved, a playlist, channel, account or saved collection): site, kind, URL, name, refresh status, visits, remembered pre-fill, hidden.                               |
+| `collections`        | Phase 2: one row per list you browse (Liked videos, Watch later, Saved, a playlist, channel, account or saved collection): site, kind, URL, name, refresh status, visits, remembered pre-fill, hidden, gone from Instagram (COL-12). |
 | `collection_items`   | Phase 2: what the last listing showed, keyed by source key (`youtube:<id>`, `instagram:<shortcode>`), with title, author, account, thumbnail URL, first seen and removed.                                                            |
 | `account_teachers`   | Phase 2: account key (`youtube:channel:UC…`, `instagram:<user>`) → Teacher value. `videos.source_account` stores the account of each new video.                                                                                      |
 
@@ -110,6 +110,12 @@ marked removed only when the listing succeeded). Item status is derived on read 
 pasted links, with the pre-fill and the item's site; an existing linked or failed video is upgraded instead.
 Instagram jobs follow a queue policy: spaced out, and stopped (waiting jobs paused) at the first challenge, rate limit
 or login redirect until you press Resume. See ADRs 0006–0008.
+
+**Instagram saved-collections sync (COL-12):** the app can't read the names of your saved collections, so the
+project skill `.claude/skills/sync-instagram-collections/` reads them in your Chrome with Claude in Chrome
+(`collect-saved.js`) and posts them to `POST /api/collections/instagram-sync`. A pure planner
+(`planInstagramSync`) matches them by Instagram ID: it adds, renames, marks `gone_at` or clears it, and never
+deletes. New rows aren't listed until first opened, so a sync makes no Instagram request from the app. See ADR 0009.
 
 ## Phase 3 hooks
 

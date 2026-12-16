@@ -10,8 +10,11 @@ import {
   isNewItem,
   itemStatus,
   nextVisit,
+  planInstagramSync,
   refreshStatusFor,
   sleepRange,
+  SyncPlanError,
+  type IncomingSavedCollection,
   type LibraryMatch,
 } from '../domain/collections.ts';
 import { badRequest, conflict, errorMessage, notFound } from '../errors.ts';
@@ -34,6 +37,8 @@ import type {
   CollectionsOverview,
   CollectionSite,
   CollectionSummary,
+  InstagramSyncRequest,
+  InstagramSyncResult,
   ItemStatus,
   Prefill,
   RefreshStatus,
@@ -72,6 +77,7 @@ interface CollectionRow {
   prefill_add_tag: number;
   prefill_values: string;
   created_at: string;
+  gone_at: string | null;
 }
 
 interface ItemRow {
@@ -279,6 +285,7 @@ export function createCollectionsService(ctx: AppContext) {
       lastRefreshedAt: r.last_refreshed_at,
       refreshStatus: r.refresh_status,
       refreshError: r.refresh_error,
+      goneAt: r.gone_at,
     };
   }
 
@@ -433,11 +440,13 @@ export function createCollectionsService(ctx: AppContext) {
       c.id,
       seq,
     );
-    const name = c.kind === 'playlist' && listedTitle ? listedTitle : c.name;
+    // Only a playlist takes its name from the listing. Other names are left alone: a sync may have renamed the
+    // collection while it was being listed (COL-12).
+    const listedName = c.kind === 'playlist' && listedTitle ? listedTitle : null;
     db().run(
-      "UPDATE collections SET refresh_status = 'ok', refresh_error = NULL, last_refreshed_at = ?, name = ? WHERE id = ?",
+      "UPDATE collections SET refresh_status = 'ok', refresh_error = NULL, last_refreshed_at = ?, name = COALESCE(?, name) WHERE id = ?",
       now(),
-      name,
+      listedName,
       c.id,
     );
     return `${count} items`;
@@ -625,11 +634,101 @@ export function createCollectionsService(ctx: AppContext) {
       }
     },
 
-    /** Pasted collections are deleted; the ones from your account are hidden. */
+    /**
+     * Pasted collections are deleted; the ones from your account are hidden. Instagram saved collections are always
+     * hidden, so a sync doesn't bring them back (COL-3, COL-12).
+     */
     remove(id: number): void {
       const r = requireCollection(id);
-      if (r.origin === 'pasted') db().run('DELETE FROM collections WHERE id = ?', id);
-      else db().run('UPDATE collections SET hidden = 1 WHERE id = ?', id);
+      const savedCollection = r.site === 'instagram' && r.kind === 'collection';
+      if (r.origin === 'pasted' && !savedCollection) {
+        db().run('DELETE FROM collections WHERE id = ?', id);
+      } else {
+        db().run('UPDATE collections SET hidden = 1 WHERE id = ?', id);
+      }
+    },
+
+    /**
+     * Sync of your Instagram saved collections from the list read on your Saved page (COL-12). Adds, renames and
+     * marks gone by Instagram collection ID; never deletes, never lists, never calls Instagram.
+     */
+    instagramSync(req: InstagramSyncRequest): InstagramSyncResult {
+      const incoming: IncomingSavedCollection[] = req.collections.map((c, i) => {
+        const p = parseCollectionUrl(c.url);
+        if (!p || p.site !== 'instagram' || p.kind !== 'collection') {
+          throw badRequest(
+            `Collection ${i + 1} is not a saved-collection link: ${c.url.slice(0, 200)}`,
+          );
+        }
+        const name = c.name.replace(/\s+/g, ' ').trim();
+        if (!name) throw badRequest(`Collection ${i + 1} has no name`);
+        const owner =
+          /^https:\/\/www\.instagram\.com\/([^/]+)\/saved\//.exec(p.webUrl)?.[1] ?? null;
+        return { externalId: p.externalId, name, url: p.url, webUrl: p.webUrl, owner };
+      });
+      const stored = db()
+        .all<CollectionRow>(
+          "SELECT * FROM collections WHERE site = 'instagram' AND kind = 'collection' ORDER BY id",
+        )
+        .map((r) => ({
+          rowId: r.id,
+          externalId: r.external_id,
+          name: r.name,
+          customName: r.custom_name,
+          goneAt: r.gone_at,
+          hidden: !!r.hidden,
+        }));
+      let plan;
+      try {
+        plan = planInstagramSync(stored, incoming, req.complete);
+      } catch (e) {
+        if (e instanceof SyncPlanError) throw badRequest(e.message);
+        throw e;
+      }
+      const at = now();
+      db().tx(() => {
+        for (const c of plan.add) {
+          // Not listed now: like any collection never listed, it's listed when first opened (COL-9).
+          db().run(
+            `INSERT INTO collections (site, kind, external_id, name, owner, url, web_url, origin, created_at)
+             VALUES ('instagram', 'collection', ?, ?, ?, ?, ?, 'account', ?)`,
+            c.externalId,
+            c.name,
+            c.owner,
+            c.url,
+            c.webUrl,
+            at,
+          );
+        }
+        for (const u of plan.update) {
+          db().run(
+            `UPDATE collections SET name = ?, custom_name = ?, owner = COALESCE(?, owner), url = ?, web_url = ?,
+               gone_at = NULL WHERE id = ?`,
+            u.name,
+            u.customName,
+            u.owner,
+            u.url,
+            u.webUrl,
+            u.rowId,
+          );
+        }
+        for (const rowId of plan.gone) {
+          db().run('UPDATE collections SET gone_at = ? WHERE id = ?', at, rowId);
+        }
+      });
+      const r = plan.result;
+      ctx.log.info(
+        {
+          added: r.added.length,
+          renamed: r.renamed.length,
+          gone: r.gone.length,
+          back: r.back.length,
+          unchanged: r.unchanged,
+          complete: req.complete,
+        },
+        'Instagram saved collections synced',
+      );
+      return r;
     },
 
     /** Queues a listing (COL-9). Refused while Instagram work is stopped (COL-10). */

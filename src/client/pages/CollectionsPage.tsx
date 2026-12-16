@@ -157,6 +157,11 @@ function CollectionRow({
         {t(`col.kind.${c.kind}`) !== collectionName(c, t) && (
           <span className="muted collection-kind">{t(`col.kind.${c.kind}`)}</span>
         )}
+        {c.goneAt && (
+          <span className="badge gone" title={t('col.goneHelp')} data-testid="collection-gone">
+            {t('col.gone')}
+          </span>
+        )}
       </a>
       <span className="collection-counts">
         {c.lastRefreshedAt !== null && <span>{t('col.count', { n: c.itemCount })}</span>}

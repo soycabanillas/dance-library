@@ -174,6 +174,11 @@ export function CollectionPage({ id }: { id: number }) {
         {t(`col.kind.${detail.kind}`) !== name && (
           <span className="muted">{t(`col.kind.${detail.kind}`)}</span>
         )}
+        {detail.goneAt && (
+          <span className="badge gone" data-testid="collection-gone">
+            {t('col.gone')}
+          </span>
+        )}
         <span className="spacer" />
         <a href={detail.webUrl} target="_blank" rel="noopener noreferrer">
           {t('col.open', { site: SITE_LABEL[detail.site] })} ↗
@@ -217,6 +222,11 @@ export function CollectionPage({ id }: { id: number }) {
           {t('col.remove')}
         </button>
       </div>
+      {detail.goneAt && (
+        <p className="muted" data-testid="collection-gone-help">
+          {t('col.goneHelp')}
+        </p>
+      )}
       <InstagramStopBanner
         stop={stopped}
         browser={browser}

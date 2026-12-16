@@ -340,3 +340,74 @@ pushed. All 11 COL IDs are implemented and traced to passing tests. `npm run ver
    `_`; no `..`).
 9. Liked videos, Watch later and Saved keep English names in the database and are shown translated; the "Add the tag"
    pre-fill uses the English name.
+
+## 2026-12-16 — Instagram collections sync (COL-12) and login item restart (MAC-1)
+
+Built on branch `claude/ig-collections-sync-b3a25f` (a git worktree cut from `main` at `f985ad7`), not on `main`.
+Nothing was pushed. The running login item, `~/Movies/Dance Library` and the `main` checkout were not touched.
+
+### Reading your collections (Part A)
+
+- You confirmed that Claude in Chrome was connected to your signed-in Chrome profile. I read your Saved page in a new
+  tab: two loads of the page, slow scrolling, no clicks, and no challenge. It has 36 saved collections plus "All
+  posts". Their names and IDs are not in the repository.
+- **Not added yet, by your choice.** In the running app (`main`), adding a collection lists it from Instagram right
+  away. 36 of them would have meant about 30 to 45 minutes of paced Instagram requests and a Keychain prompt. You
+  chose to wait for the sync instead: it adds collections without listing them. After you merge and update, run
+  `/sync-instagram-collections` once.
+- **What the Saved page uses** (for ADR 0009): Instagram's web app renders the first collections into the page, and
+  persisted GraphQL queries (`/api/graphql`, `/graphql/query`, by `doc_id`) load more on scroll. There is no REST
+  endpoint. The grid is virtualised: only the tiles on screen are in the page.
+
+### Decisions
+
+- **Requirement change:** COL-12 added. COL-3 now mentions the sync. COL-9: collections added by the sync are listed
+  only when first opened.
+- **No in-app "Sync my collections" button** (ADR 0009). A button would need the server to call Instagram's web
+  internals: a `doc_id` that changes with each web release, tokens taken from the page, and a private format. That's
+  fragile, more likely to be flagged than your own browser, and nobody upstream maintains it for us. The skill reads
+  the rendered page in your own Chrome. The endpoint is the stable part, so a button can feed it later if gallery-dl
+  or yt-dlp learns to list collection names.
+- **Sync matches by Instagram collection ID**, and covers pasted collections too.
+  - Renames follow Instagram. A name you gave a collection in the app wins, unless it equals the new Instagram name.
+  - Only a complete list marks collections gone. A complete list with no collections is refused.
+  - "Gone from Instagram" is a mark (`collections.gone_at`, migration 0004). Nothing is deleted.
+- **Removing an Instagram saved collection now hides it,** even a pasted one (it used to delete pasted ones), so the
+  next sync doesn't bring it back. Pasting its link shows it again, with its items.
+- **The skill sends `complete: false`** when the collector stops before the end of the page. It asks you before
+  sending a list that would mark more than half of your collections gone.
+- **The collector returns one JSON string.** Claude in Chrome's output filter hid some link values (those made only
+  of letters, digits and `/`) as "Base64 encoded data". A JSON string is never caught by it.
+- **Login item restart (MAC-1 amended).** `install-login-item.sh` now calls `reload-service.sh`, which:
+  - polls `launchctl print` until the old service is gone (30 s at most);
+  - retries `bootstrap` up to 5 times;
+  - waits for `/api/health` (60 s at most);
+  - fails with a clear message if any of these runs out.
+
+  The old static check that the install script itself contains `launchctl bootstrap` now applies to
+  `reload-service.sh`. The install script is checked to call it. The new behaviour tests run the script against a
+  fake `launchctl` that reproduces the error 5 race.
+
+- **Fixed a race the sync would have exposed:** a finished refresh wrote back the name it had read when it started,
+  which could undo a rename made by a sync during the listing. Now only playlists take their name from a listing.
+  The new test fails without the fix.
+- **Lint:** `.claude/skills/**/*.js` is linted as a plain browser script, without type information. ESLint's type
+  service can't load it.
+
+### Tests
+
+- Unit: the sync planner (7), the skill's example payload against the endpoint schema (1), and `reload-service.sh`
+  with a fake `launchctl` and `curl` (6, all MAC-1).
+- Integration (`tests/integration/collections-sync.test.ts`, 6):
+  - add without listing, then list on first open;
+  - rename and gone while keeping items, choices, visits and videos;
+  - a pasted collection adopted, a removed one kept hidden;
+  - a rename that arrives while the collection is being listed is kept;
+  - refused inputs change nothing;
+  - works while Instagram is stopped, with no sign-in read.
+- E2E (`tests/e2e/instagram-sync.spec.ts`, 3):
+  - the real collector on a synthetic, lazily loading, virtualised Saved page;
+  - it stops on a challenge, a rate-limit message and a login form;
+  - "Gone from Instagram" on the Collections page and the collection's page.
+- Not run live: the skill end to end against your real account (that's the next sync you run) and the install script
+  on your Mac (it would restart the service, which is off limits here).

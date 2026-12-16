@@ -346,6 +346,9 @@ export const en = {
   'col.open': 'Open on {site}',
   'col.remove': 'Remove from the app',
   'col.removeConfirm': 'Remove this list from the app? Videos in your library stay.',
+  'col.gone': 'Gone from Instagram',
+  'col.goneHelp':
+    "This collection is no longer on your Instagram Saved page. Nothing was deleted: its videos stay. Remove it from the app if you don't want it.",
   'col.back': 'All collections',
   'col.filter.all': 'All ({n})',
   'col.filter.notInLibrary': 'Not in library ({n})',

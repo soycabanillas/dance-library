@@ -352,6 +352,9 @@ export const es: Record<MessageKey, string> = {
   'col.open': 'Abrir en {site}',
   'col.remove': 'Quitar de la app',
   'col.removeConfirm': '¿Quitar esta lista de la app? Los vídeos de tu biblioteca se quedan.',
+  'col.gone': 'Ya no está en Instagram',
+  'col.goneHelp':
+    'Esta colección ya no está en tus guardados de Instagram. No se ha borrado nada: sus vídeos se quedan. Quítala de la app si no la quieres.',
   'col.back': 'Todas las colecciones',
   'col.filter.all': 'Todos ({n})',
   'col.filter.notInLibrary': 'Fuera de la biblioteca ({n})',

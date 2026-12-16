@@ -1,6 +1,7 @@
 # Spec — Your YouTube and Instagram collections (COL)
 
-Phase 2. Tool choices and what was checked live: ADR 0006 (sign-in), ADR 0007 (YouTube), ADR 0008 (Instagram).
+Phase 2. Tool choices and what was checked live: ADR 0006 (sign-in), ADR 0007 (YouTube), ADR 0008 (Instagram),
+ADR 0009 (syncing Instagram collection names with a Claude Code skill).
 
 Words used below:
 
@@ -59,7 +60,10 @@ Words used below:
 - **Saved** (all saved posts) is always in the list.
 - **Saved collection:** pasting `instagram.com/<you>/saved/<name>/<id>/` adds a collection named after the link,
   with dashes shown as spaces. You can rename it. Instagram's web API no longer offers the list of collection names:
-  the live check on 2026-12-16 got 404 (ADR 0008).
+  the live check on 2026-12-16 got 404 (ADR 0008). The sync (COL-12) adds all of them at once, with their Instagram
+  names.
+- **Removing a saved collection** from the app hides it, whether it was pasted or synced, so a later sync doesn't
+  bring it back. Pasting its link shows it again, with its items. Other pasted lists are deleted.
 - **Account:** pasting `instagram.com/<username>/` (or its `/reels/` page) adds the account. It lists the account's
   newest 300 posts, newest first.
 - **Videos only:** photos are not listed.
@@ -134,7 +138,8 @@ Words used below:
   without any network request.
 - **Refresh** queues a listing job on the network queue (ADD-4). The page shows "Refreshing…", then the new items
   and the time of the last refresh.
-- A collection that was never refreshed is refreshed when it's added and the first time it's opened.
+- A collection that was never refreshed is refreshed when it's added by pasting, and the first time it's opened.
+  Collections added by the sync (COL-12) are listed only when you first open them.
 - Instagram listings store items as they arrive, so a stopped listing keeps what it read.
 
 ### COL-10 — Careful with Instagram
@@ -170,3 +175,42 @@ Words used below:
   second video is created.
 - **Items whose video is in the app trash:** Download or Add as link restores the video first, then downloads it if
   you asked for a download.
+
+### COL-12 — Sync your Instagram saved collections
+
+- **Why a skill:** the app can't read the names of your saved collections (COL-3, ADR 0008), and reading them from
+  Instagram's web app inside the app was rejected (ADR 0009). The project skill **sync-instagram-collections**
+  (`.claude/skills/sync-instagram-collections/SKILL.md`), run in Claude Code, reads them with Claude in Chrome in your
+  real Chrome and sends them to the app.
+- **What the skill does:**
+  1. Checks that the app answers and that Instagram work isn't stopped (`GET /api/instagram`, COL-10). If it's
+     stopped, it doesn't open Instagram.
+  2. Asks you to confirm the Chrome profile and that you're signed in to Instagram.
+  3. Opens its own tab, finds your username, and opens `instagram.com/<you>/saved/`. It waits at least 5 s between
+     page loads and scrolls slowly to the end, reading each collection's name and link (`collect-saved.js`).
+  4. **Read only:** it only loads pages and scrolls. It never likes, saves, unsaves, follows, comments or changes
+     anything.
+  5. **Stops at once** on a verification check, a "try again later" or rate-limit message, or a login page. It sends
+     nothing to the app and tells you.
+  6. Closes its tab, sends the list to the app, and reports the names added, renamed, gone and back.
+- **The endpoint:** `POST /api/collections/instagram-sync` with
+  `{ "complete": true, "collections": [{ "url": "https://www.instagram.com/<you>/saved/<slug>/<id>/", "name": "…" }] }`.
+  - Each `url` must be a saved-collection link (COL-3), with 0 to 500 collections, names of 1 to 200 characters,
+    and no ID twice. Otherwise the answer is 400 and nothing changes.
+  - `complete: true` says the list is your whole Saved page; only then are missing collections marked gone. The skill
+    sends `false` when it couldn't reach the end of the page. A complete list with no collections is refused, because
+    most likely the page didn't load.
+  - It never calls Instagram and needs no sign-in.
+- **Matching** is by the Instagram collection ID (the number in the link). It covers every saved collection already
+  in the app, pasted or synced, shown or removed.
+- **New collections** are added with their Instagram name. They are **not listed** right away: like any collection
+  never listed, each is listed the first time you open it (COL-9). A sync itself makes no request to Instagram.
+- **Renamed on Instagram:** the name and the link are updated. A name you gave it in the app wins, unless it equals
+  the new Instagram name: then it's dropped, so later renames on Instagram show.
+- **Gone from Instagram:** a saved collection that's in the app but missing from a complete list is marked **Gone
+  from Instagram**, on the Collections page and on its own page. **Nothing is deleted:** its items, your pre-fill
+  choices, its visit times and the videos in your library stay. Remove it yourself if you don't want it.
+- **Back:** a gone collection that appears in a later list loses the mark.
+- **Kept as they are:** items, pre-fill, visits and refresh state of existing collections. A collection you removed
+  stays hidden (COL-3). Saved (all posts) and Instagram accounts are not touched.
+- **Answer:** `{ "added": [names], "renamed": [{ "from", "to" }], "gone": [names], "back": [names], "unchanged": n }`.
