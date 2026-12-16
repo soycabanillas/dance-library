@@ -466,3 +466,44 @@ No server code changed. Updating needs only a merge: the skill and the scripts a
 - With the old collector, the four collector tests fail; without the one-pass guard, the one-pass and no-scroll
   tests fail.
 - Not run live: the updated skill against your real account. That's the next sync you run.
+
+## 2026-12-16 — Phase 3 started: spec (PHN, OFF)
+
+Built on branch `claude/phase-3-phones-d33d56` (a git worktree cut from `main` at `c061cd1`). Nothing is pushed. The
+running login item, `~/Movies/Dance Library` and the `main` checkout are not touched; every test and check uses temp
+libraries and other ports.
+
+### Your answers at the start
+
+- Tailscale isn't installed on the Mac yet. You'll set it up **after the merge**; I build and test without it.
+- `tailscale serve` runs **after the merge, pointing at 4747**, and you run it. No persistent setting changes during
+  the build.
+- Test phones: an iPhone on **iOS 26** (Safari) and an Android phone on **Android 16** (Chrome).
+- Safari testing: Playwright's WebKit was downloaded (`npx playwright install webkit`, 84.7 MiB, into
+  `~/Library/Caches/ms-playwright/webkit-2405`), and the iOS Simulator (Xcode, iOS 26.5) may be used against a temp
+  instance on localhost.
+
+### A quick check before the spec
+
+A throwaway page (in the session's scratch folder, not in the repository) stored a small H.264 video in Cache Storage
+and served it from a service worker with `206` Range responses. In Playwright WebKit with iPhone emulation and in
+Chrome, after `context.setOffline(true)`, the page reloaded from the worker and the video played and seeked. Storing a
+`Response` built from a counting stream also worked in both, which is how the sync shows progress.
+
+### Decisions
+
+- **Requirements detailed** (spec first): PHN-1 adds the phone access switch in Settings › Phones; PHN-2 says the
+  duplicate warning comes before uploading and uploads are imported like Inbox files; PHN-3 adds "every practice tool
+  by touch, including full screen on iPhone"; OFF-2 says the marks are saved on the Mac and the Mac's own browser
+  keeps no copies. Section 8 lists MagicDNS, HTTPS certificates, `tailscale serve` and the switch.
+- **ADR 0010:** the server stays on `127.0.0.1`. Phone access is a switch on the Mac with one exact `ts.net` address
+  (not `*.ts.net`). Requests for that address need Tailscale's `Tailscale-User-Login` header, matching your account
+  when it's known. That refuses Funnel traffic, tagged devices and devices shared with other people.
+- **ADR 0011:** our own small chunk protocol (no tus dependency): 8 MiB chunks stored whole or not at all, strict
+  offsets, a quick fingerprint (size + first and last MiB) for the duplicate warning before uploading, and the full
+  SHA-256 on the Mac afterwards.
+- **ADR 0012:** offline copies in Cache Storage, synced by the page, served by a service worker with Range support.
+  Marks on the Mac; whether a device keeps copies is a per-device switch (on for the phone address, off on
+  `localhost`).
+- **Traceability** now covers phase 3. The eight phase-3 IDs are deferred in `docs/plan.md` while their steps are
+  built, as was done for phase 2.

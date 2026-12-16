@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   deferredIds,
@@ -119,5 +121,24 @@ describe('traceability parser', () => {
       tests: [...base.tests, { file: 'c.test.ts', content: src(`TEST('COL-1: y', () => {})`) }],
     });
     expect(done.ok).toBe(true);
+  });
+
+  it('finds the phase-3 IDs in the real requirements, so the check covers them', () => {
+    const real = readFileSync(join(import.meta.dirname, '../../docs/requirements.md'), 'utf8');
+    expect(phaseIds(real, 3)).toEqual([
+      'PHN-1',
+      'PHN-2',
+      'PHN-3',
+      'OFF-1',
+      'OFF-2',
+      'OFF-3',
+      'OFF-4',
+      'OFF-5',
+    ]);
+    const script = readFileSync(
+      join(import.meta.dirname, '../../scripts/check-traceability.ts'),
+      'utf8',
+    );
+    expect(script).toContain('const PHASES = [1, 2, 3] as const;');
   });
 });

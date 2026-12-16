@@ -14,5 +14,6 @@
 
 ## Phase 3
 
-Tailscale (`tailscale serve`) will proxy HTTPS to `127.0.0.1`. The allowed hosts list then gains the
-`*.ts.net` name from config; nothing else changes.
+Tailscale (`tailscale serve`) proxies HTTPS to `127.0.0.1`; the server still listens on `127.0.0.1` only. ADR 0010
+adds the phone address to the allowed hosts and origins while phone access is on, and requires Tailscale's identity
+header on those requests. It's one exact name from Settings, not `*.ts.net`.

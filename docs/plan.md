@@ -1,7 +1,7 @@
-# Plan — phases 1 and 2
+# Plan — phases 1, 2 and 3
 
 Checklist mapped to requirement IDs. A step is done when its tasks are checked, `npm run verify` is green and it
-is committed. Phase 3 is out of scope here.
+is committed.
 
 ## Step 0 — Maintenance scaffolding
 
@@ -108,8 +108,67 @@ Spec: `docs/specs/collections.md`. Decisions: ADR 0006 (sign-in), 0007 (YouTube)
 - [x] Project skill `sync-instagram-collections` with its collector, tested against a synthetic Saved page (COL-12)
 - [x] `reload-service.sh`: wait for the old service to be gone, retry bootstrap, wait for the app; stubbed tests (MAC-1)
 
+## Phase 3 — Phones
+
+Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: ADR 0010 (Tailscale access), 0011
+(resumable uploads), 0012 (offline copies). Built on branch `claude/phase-3-phones-d33d56`.
+
+### Step 7a — Spec
+
+- [x] PHN-1, PHN-2, PHN-3 and OFF-2 detailed (`docs/requirements.md`); acceptance criteria per PHN and OFF ID
+- [x] ADRs 0010–0012, ADR 0005 updated; traceability covers phases 1, 2 and 3
+
+### Step 7b — Safari and phones in the E2E suite
+
+- [ ] Playwright projects: Chrome and WebKit for the existing suites, iPhone (WebKit) and Pixel (Chrome) for phase 3
+- [ ] Fix whatever the existing suites find in WebKit
+
+### Step 7c — Phone access (PHN-1)
+
+- [ ] Host, origin and Tailscale identity checks (pure, unit-tested) with the phone access settings
+- [ ] Tailscale CLI adapter (status, serve status) + fake; Settings › Phones (Mac only)
+
+### Step 7d — Phone upload (PHN-2)
+
+- [ ] Migration 0005: `uploads`, `originals.quick_hash`, `videos.keep_offline`
+- [ ] Quick fingerprint (shared, same result in Node and the browser); backfill for originals still on disk
+- [ ] Upload service + API: create/resume, chunks, offsets, busy, duplicates, import, expiry, free space
+- [ ] Upload page: picker, progress, reconnect with backoff, resume after reload, wake lock
+- [ ] E2E: upload with a dropped connection, duplicate warning, New view
+
+### Step 7e — Touch controls (PHN-3)
+
+- [ ] Press-and-hold gesture (pure state machine) on cards; large controls, timeline drag, Slower/Faster
+- [ ] Full screen on iPhone (player fills the window)
+- [ ] E2E (iPhone and Pixel emulation): hold to preview, tap to open, practice tools by touch, 360 px widths
+
+### Step 8 — Home screen and offline (OFF-1 … OFF-5)
+
+- [ ] Manifest, PNG icons, iOS meta tags; service worker built by Vite with the shell list (OFF-1)
+- [ ] Keep offline marks, top N setting, `GET /api/offline`, bulk (OFF-2)
+- [ ] Range responses from storage (`parseRange`), offline detection, offline list and video page, editing disabled (OFF-3)
+- [ ] Sync planner (pure) and runner: download, update, remove, progress, quota (OFF-4)
+- [ ] Offline page: storage estimate, persistent storage, remove one / all, device switch (OFF-5)
+- [ ] E2E (WebKit and Chrome): keep offline, top N sync, offline browsing and playback with Range, storage and removal
+
+### Finish phase 3
+
+- [ ] iOS Simulator check against a temp instance (home screen, offline playback)
+- [ ] Phase-3 summary in `docs/progress-log.md`; README › Phones (setup, deployment, manual checklist);
+      `docs/traceability.md` regenerated
+
 ## Deferred
 
-Requirement IDs listed here are allowed to have no test. Each needs a reason.
+Requirement IDs listed here are allowed to have no test. Each needs a reason. Every phase-1 and phase-2 ID has
+tests. Phase-3 IDs are listed while their step is being built and removed as their tests land.
 
-None: every phase-1 and phase-2 ID has tests.
+| ID    | Reason                                     |
+| ----- | ------------------------------------------ |
+| PHN-1 | Phase 3 in progress (step 7c): no code yet |
+| PHN-2 | Phase 3 in progress (step 7d): no code yet |
+| PHN-3 | Phase 3 in progress (step 7e): no code yet |
+| OFF-1 | Phase 3 in progress (step 8): no code yet  |
+| OFF-2 | Phase 3 in progress (step 8): no code yet  |
+| OFF-3 | Phase 3 in progress (step 8): no code yet  |
+| OFF-4 | Phase 3 in progress (step 8): no code yet  |
+| OFF-5 | Phase 3 in progress (step 8): no code yet  |

@@ -1,6 +1,6 @@
 # Dance Library — Requirements
 
-_v2 · approved 16 Dec 2026 · plus section 3.12 (Linked videos, LNK-_) added 16 Dec 2026 · phase 2: COL-11 added and COL-3, COL-4, COL-6 amended 16 Dec 2026 · COL-12 added and COL-3 amended 16 Dec 2026 (see `docs/progress-log.md`)*
+_v2 · approved 16 Dec 2026 · plus section 3.12 (Linked videos, LNK-_) added 16 Dec 2026 · phase 2: COL-11 added and COL-3, COL-4, COL-6 amended 16 Dec 2026 · COL-12 added and COL-3 amended 16 Dec 2026 · phase 3: PHN-1, PHN-2, PHN-3 and OFF-2 detailed 16 Dec 2026 (see `docs/progress-log.md`)*
 
 > Source of truth for what the app does. Change this file (and the matching `docs/specs/*.md`) **before** changing code.
 
@@ -174,11 +174,11 @@ Browse the playlists and collections you already have on YouTube and Instagram f
 
 ## 5. Phase 3 — Phones
 
-- **PHN-1** **Access** through Tailscale, which gives the phones a private `https://…ts.net` address. Only your own devices can reach the app, and it needs no password. The app also works away from home whenever the Mac is on and awake.
-- **PHN-2** **Phone upload** from the phone's browser (iPhone and Android): pick one or many videos and see the progress. Uploads continue where they stopped if the Wi-Fi drops. The duplicate warning (ADD-7) also works here.
-- **PHN-3** **Touch controls**: large player buttons, and press-and-hold a thumbnail to see its preview.
+- **PHN-1** **Access** through Tailscale, which gives the phones a private `https://…ts.net` address. Only your own devices can reach the app, and it needs no password. The app also works away from home whenever the Mac is on and awake. You turn phone access on once, in Settings › Phones on the Mac.
+- **PHN-2** **Phone upload** from the phone's browser (iPhone and Android): pick one or many videos and see the progress. Uploads continue where they stopped if the Wi-Fi drops. The duplicate warning (ADD-7) also works here, before anything is uploaded. Uploaded videos are imported like Inbox files: they're shrunk, show up in the New view, and their originals stay on the Mac until you confirm (ADD-6).
+- **PHN-3** **Touch controls**: large player buttons, press-and-hold a thumbnail to see its preview, and every practice tool works by touch, including full screen on iPhone.
 - **OFF-1** Can be **installed on the home screen**. On iPhone: Share › Add to Home Screen. On Android: Install app.
-- **OFF-2** A **"Keep offline"** switch on each video and in bulk. There's also an automatic option that keeps the **top 10 of the practice list** offline; the number can be changed.
+- **OFF-2** A **"Keep offline"** switch on each video and in bulk. There's also an automatic option that keeps the **top 10 of the practice list** offline; the number can be changed. The marks are saved on the Mac, so both phones keep the same videos and you can also mark videos on the Mac. The Mac's own browser keeps no offline copies.
 - **OFF-3** Offline you can browse your offline videos with their details, play them with all the practice tools, and use markers and loops.
 - **OFF-4** Offline copies update when the phone opens the app while connected: new ones download, and ones you unmarked are removed.
 - **OFF-5** Shows how much phone storage the offline copies use, and lets you remove them.
@@ -218,6 +218,8 @@ Browse the playlists and collections you already have on YouTube and Instagram f
   - The first time, macOS may ask permission for the app to read the browser's sign-in. You approve that yourself.
 - **Phase 3:**
   - Install **Tailscale** on the Mac and on each phone, and sign in with the same account. Creating the account is your step.
+  - In the Tailscale admin console, turn on **MagicDNS** and **HTTPS certificates**.
+  - On the Mac, run `tailscale serve` once (the exact command is in the README), then turn on phone access in Settings › Phones.
   - Recommended: Mac setting "Prevent automatic sleeping when the display is off" while on power.
 
 ## 9. Limits and risks
