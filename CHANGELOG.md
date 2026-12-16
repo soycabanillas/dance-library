@@ -19,3 +19,6 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 - Clips and trash (step 3): clip editor with several parts, frame-exact cuts that keep metadata and shift markers,
   original to the trash, clips take its place in the practice list; app trash with days left, restore, automatic
   purge after 30 days and "Empty now".
+- Backup, language and Mac (step 4): pick a backup drive once, automatic incremental backups when it is plugged in,
+  "Back up now", 7-day warning, readable backup folder, restore from Settings or `scripts/restore.ts`; English/Spanish
+  with an automatic mode; localhost-only server; login item scripts (not installed); weekly yt-dlp update.

@@ -1,0 +1,38 @@
+{
+  "format": "dance-library/video",
+  "formatVersion": 1,
+  "id": "fixturelink1",
+  "kind": "linked",
+  "title": "Balboa basics",
+  "file": null,
+  "categories": [
+    { "group": "Dance style", "path": ["Swing", "Balboa"] },
+    { "group": "Solo or Couple", "path": ["Couple"] }
+  ],
+  "tags": ["basics"],
+  "notes": "",
+  "song": { "title": "", "artist": "" },
+  "markers": [{ "timeMs": 61000, "time": "1:01.0", "label": "lollies", "kind": "user" }],
+  "loops": [],
+  "practicePosition": 1,
+  "source": {
+    "url": "https://www.youtube.com/watch?v=fixtureBal1",
+    "site": "youtube",
+    "key": "youtube:fixtureBal1",
+    "title": "Balboa basics",
+    "channel": "Some Channel",
+    "uploadDate": "2024-03-01",
+    "description": "Pure Balboa basics."
+  },
+  "recordedAt": null,
+  "durationMs": 180000,
+  "width": null,
+  "height": null,
+  "fps": null,
+  "thumbnailTimeMs": null,
+  "preview": { "startMs": null, "durationMs": 4000 },
+  "parentId": null,
+  "createdAt": "2026-01-01T10:00:00.000Z",
+  "updatedAt": "2026-01-01T10:00:00.000Z",
+  "deletedAt": null
+}

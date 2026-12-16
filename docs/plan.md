@@ -49,15 +49,15 @@ is committed. Phases 2 and 3 are out of scope here.
 
 ## Step 4 — Backup, language, start at login (BAK, LNG, MAC)
 
-- [ ] Backup: drive list, incremental copy, sidecars, DB snapshot, manifest, README (BAK-1, BAK-2, BAK-3)
-- [ ] Auto backup on plug-in, "Back up now", last backup + 7-day warning (BAK-1, BAK-5)
-- [ ] Deletions reach backup only after purge (BAK-6)
-- [ ] Restore from DB or sidecars, v1 fixture test, restore CLI (BAK-4)
-- [ ] Language setting: auto/en/es, header switch (LNG-1)
-- [ ] launchd plist template + install/uninstall scripts, not loaded (MAC-1)
-- [ ] Localhost-only binding, host and origin checks (MAC-2)
-- [ ] Weekly yt-dlp update (requirements default #6), production only
-- [ ] E2E: backup and restore, language switch
+- [x] Backup: drive list, incremental copy, sidecars, DB snapshot, manifest, README (BAK-1, BAK-2, BAK-3)
+- [x] Auto backup on plug-in, "Back up now", last backup + 7-day warning (BAK-1, BAK-5)
+- [x] Deletions reach backup only after purge (BAK-6)
+- [x] Restore from DB or sidecars, v1 fixture test, restore CLI (BAK-4)
+- [x] Language setting: auto/en/es, header switch (LNG-1)
+- [x] launchd plist template + install/uninstall scripts, not loaded (MAC-1)
+- [x] Localhost-only binding, host and origin checks (MAC-2)
+- [x] Weekly yt-dlp update (requirements default #6), production only
+- [x] E2E: backup and restore, language switch
 
 ## Finish
 
@@ -67,11 +67,8 @@ is committed. Phases 2 and 3 are out of scope here.
 
 ## Deferred
 
-Requirement IDs listed here are allowed to have no test. Each needs a reason.
+Requirement IDs listed here are allowed to have no test. Each needs a reason. None are deferred now: every
+phase-1 ID has tests.
 
-| ID    | Reason                                      |
-| ----- | ------------------------------------------- |
-| BAK-3 | Scheduled for step 4: tests not written yet |
-| BAK-4 | Scheduled for step 4: tests not written yet |
-| BAK-6 | Scheduled for step 4: tests not written yet |
-| MAC-1 | Scheduled for step 4: tests not written yet |
+| ID  | Reason |
+| --- | ------ |

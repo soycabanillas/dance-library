@@ -1,6 +1,6 @@
 // Server for Playwright: real app, temp library, fake yt-dlp / Trash / drives, real ffmpeg.
 // Never touches ~/Movies, ~/Downloads, the Mac Trash or real drives.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -54,7 +54,10 @@ const stop = () => {
   void app
     .close()
     .then(() => ctx.close())
-    .finally(() => process.exit(0));
+    .finally(() => {
+      rmSync(base, { recursive: true, force: true }); // temp library only
+      process.exit(0);
+    });
 };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

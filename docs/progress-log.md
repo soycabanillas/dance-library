@@ -51,3 +51,27 @@ Newest entries at the bottom. Decisions taken without the user are marked **Deci
 - E2E: clip editor (add parts at the current time, set end from now, type a time, nudge a frame, rename a part,
   preview stops at the part end, cut), trash with reason and days left, delete → restore, empty now.
 - Fix: `queue.drain()` now fails at once when the queue is not running instead of waiting for its timeout.
+
+### Step 4 (backup, language, start at login: BAK, LNG, MAC)
+
+- Integration tests: drive list, choose a drive, back up now (refused without a drive or while running), automatic
+  backup when the drive appears and again after 24 h (fake clock), incremental copy (a second run copies nothing; a
+  rename copies only `video.json`), readable backup layout, 7-day warning, trashed items kept until purged, restore
+  from the database and from `video.json` files, restore from the text-only `tests/fixtures/backup-v1/` fixture,
+  newer formats refused, and the `scripts/restore.ts` CLI.
+- MAC-2: real listen on 127.0.0.1, 403 for other host names (API and media) and for cross-site changes, which change
+  nothing. LNG-1: Automatic follows the Mac's language, the choice persists across restarts.
+- MAC-1: `scripts/launchd/` has the plist template, `render-plist.ts`, `install-login-item.sh` and
+  `uninstall-login-item.sh`. A unit test lints the rendered plist with `plutil` and syntax-checks the scripts.
+  **Nothing was installed or loaded.**
+- Weekly yt-dlp update: `diagnostics.checkToolUpdate()` was extracted from the timer so it can be tested with the fake
+  clock and fake updater.
+- E2E: choose drive → back up now → warning and header pill disappear; restoring over a non-empty library is refused;
+  restore into a second, empty app instance shows the video and plays it. Language: header switch, Settings select,
+  kept after reload, user text not translated, Spanish pages still fit 375 px.
+- Decisions:
+  - The plist runs `/opt/homebrew/bin/node` (the Homebrew symlink), not the versioned Cellar path, so a
+    `brew upgrade node` does not break the login item. Service logs go to `<library>/logs/service.*.log`.
+  - The install script builds the client once (`npm run build`) and the service runs `src/server/main.ts` directly,
+    instead of `npm start`, which rebuilds on every start.
+  - The E2E server now deletes its temp library when it stops.

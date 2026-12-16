@@ -1,0 +1,42 @@
+{
+  "format": "dance-library/video",
+  "formatVersion": 1,
+  "id": "fixturevid01",
+  "kind": "local",
+  "title": "Herräng social – Shim Sham",
+  "file": "video.mp4",
+  "categories": [
+    { "group": "Dance style", "path": ["Swing", "Lindy Hop"] },
+    { "group": "Video type", "path": ["Social"] },
+    { "group": "Teacher / artist", "path": ["Frankie M."] }
+  ],
+  "tags": ["herrang", "shim sham"],
+  "notes": "Watch the breaks at the end.",
+  "song": { "title": "Tuxedo Junction", "artist": "Erskine Hawkins" },
+  "markers": [
+    { "timeMs": 500, "time": "0:00.5", "label": "start", "kind": "user" },
+    { "timeMs": 1500, "time": "0:01.5", "label": "freeze", "kind": "chapter" }
+  ],
+  "loops": [{ "name": "Breaks", "startMs": 1000, "endMs": 1800 }],
+  "practicePosition": 2,
+  "source": {
+    "url": null,
+    "site": null,
+    "key": null,
+    "title": null,
+    "channel": null,
+    "uploadDate": null,
+    "description": null
+  },
+  "recordedAt": "2025-07-20",
+  "durationMs": 2000,
+  "width": 640,
+  "height": 360,
+  "fps": 25,
+  "thumbnailTimeMs": 200,
+  "preview": { "startMs": 0, "durationMs": 4000 },
+  "parentId": null,
+  "createdAt": "2026-01-02T10:00:00.000Z",
+  "updatedAt": "2026-01-03T10:00:00.000Z",
+  "deletedAt": null
+}

@@ -95,14 +95,20 @@ export function createDiagnosticsService(ctx: AppContext) {
     },
 
     /** Requirements default #6: update yt-dlp weekly (production only). */
+    /** Updates the download tools when the last update is over a week old. Exposed for tests. */
+    async checkToolUpdate(): Promise<boolean> {
+      const last = ctx.services.settings.get('lastToolUpdate');
+      if (last && ctx.adapters.clock.now().getTime() - new Date(last.at).getTime() <= WEEK_MS)
+        return false;
+      await service.updateTools();
+      return true;
+    },
+
     startWeeklyToolUpdate(): void {
       const check = () => {
-        const last = ctx.services.settings.get('lastToolUpdate');
-        if (!last || ctx.adapters.clock.now().getTime() - new Date(last.at).getTime() > WEEK_MS) {
-          service
-            .updateTools()
-            .catch((e: unknown) => ctx.log.error({ err: errorMessage(e) }, 'tool update failed'));
-        }
+        service
+          .checkToolUpdate()
+          .catch((e: unknown) => ctx.log.error({ err: errorMessage(e) }, 'tool update failed'));
       };
       timer = setInterval(check, 6 * 60 * 60 * 1000);
       setTimeout(check, 60_000).unref();
