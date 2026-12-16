@@ -4,8 +4,10 @@ import {
   evaluate,
   hasOnly,
   phase1Ids,
+  phaseIds,
   specIds,
   testTitleRefs,
+  tracedIds,
 } from '../../scripts/lib/traceability.ts';
 
 // Test sources are written with upper-case IT/TEST so the real traceability scan of this file doesn't
@@ -88,5 +90,34 @@ describe('traceability parser', () => {
     expect(text).toContain('uses .only');
     expect(text).toContain('unknown requirement ZZZ-9');
     expect(text).toContain('ABC-2: no acceptance criteria');
+  });
+
+  it('reads the IDs of any phase, and of several phases together', () => {
+    expect(phaseIds(req, 1)).toEqual(['ABC-1', 'ABC-2', 'LNK-1']);
+    expect(phaseIds(req, 2)).toEqual(['COL-1']);
+    expect(tracedIds(req, [1, 2])).toEqual(['ABC-1', 'ABC-2', 'LNK-1', 'COL-1']);
+    expect(() => phaseIds(req, 3)).toThrow('"Phase 3" section not found');
+  });
+
+  it('checks phase-2 IDs too when phases 1 and 2 are traced', () => {
+    const base = {
+      requirementsMd: req,
+      specs: [{ file: 's.md', content: '### ABC-1 a\n### ABC-2 b\n### LNK-1 c' }],
+      tests: [{ file: 't.test.ts', content: src(`IT('ABC-1, ABC-2, LNK-1: x', () => {})`) }],
+      planMd: '',
+    };
+    expect(evaluate(base).ok).toBe(true); // default: phase 1 only
+    const both = evaluate({ ...base, phases: [1, 2] });
+    expect(both.ok).toBe(false);
+    expect(both.errors.join('\n')).toContain('COL-1: no acceptance criteria');
+    expect(both.errors.join('\n')).toContain('COL-1: no test');
+    expect([...both.matrix.keys()]).toEqual(['ABC-1', 'ABC-2', 'LNK-1', 'COL-1']);
+    const done = evaluate({
+      ...base,
+      phases: [1, 2],
+      specs: [...base.specs, { file: 'c.md', content: '### COL-1 c' }],
+      tests: [...base.tests, { file: 'c.test.ts', content: src(`TEST('COL-1: y', () => {})`) }],
+    });
+    expect(done.ok).toBe(true);
   });
 });

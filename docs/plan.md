@@ -1,7 +1,7 @@
-# Plan — phase 1
+# Plan — phases 1 and 2
 
 Checklist mapped to requirement IDs. A step is done when its tasks are checked, `npm run verify` is green and it
-is committed. Phases 2 and 3 are out of scope here.
+is committed. Phase 3 is out of scope here.
 
 ## Step 0 — Maintenance scaffolding
 
@@ -65,10 +65,56 @@ is committed. Phases 2 and 3 are out of scope here.
 - [x] Morning summary in `docs/progress-log.md`; README "how to try it"
 - [x] `docs/traceability.md` generated
 
+## Phase 2 — Your collections
+
+Spec: `docs/specs/collections.md`. Decisions: ADR 0006 (sign-in), 0007 (YouTube), 0008 (Instagram).
+
+### Step 5a — Spec
+
+- [x] Live check of both tools with your accounts (minimal; findings in ADRs 0007 and 0008)
+- [x] COL-11 added; COL-3, COL-4, COL-6 amended (`docs/requirements.md`); acceptance criteria per COL ID
+- [x] ADRs 0006–0008; traceability covers phases 1 and 2
+
+### Step 5b — Sign-in and YouTube collections (COL-1, COL-2, COL-4, COL-6, COL-7, COL-8, COL-9, COL-11)
+
+- [ ] Sign-in reader (Chromium cookies, one Keychain prompt) + service (memory, TTL, temp cookie files) (COL-1)
+- [ ] Downloader: cookies, `img_index` → one entry, sign-in retry rules; listing adapter for yt-dlp + fakes (COL-1, COL-2)
+- [ ] Migration 0003: collections, items, account ↔ teacher, `videos.source_account`
+- [ ] Domain: item status, new since last visit, listing merge, collection URL parsing, account keys (COL-4, COL-9, COL-11)
+- [ ] Collections service + API: discover, paste, refresh job, items, visit, download / add as link, pre-fill (COL-2, COL-6, COL-7, COL-9, COL-11)
+- [ ] Account ↔ teacher links applied on every new video; apply to existing (COL-8)
+- [ ] UI: Collections page, collection page (grid, filter, badges, selection, pre-fill, teachers), Settings › Collections
+- [ ] E2E: open a collection, filter, download and add as link, statuses, pre-fill remembered, teacher link, phone width
+
+### Step 6 — Instagram (COL-3, COL-5, COL-10)
+
+- [ ] gallery-dl listing adapter (print template, streaming parser, fixtures) + fake (COL-3)
+- [ ] Saved, pasted collections and accounts; multi-video posts split per video (COL-3)
+- [ ] Preview: YouTube embedded, Instagram opens the post (COL-5)
+- [ ] Slow pacing; stop on challenge / rate limit / login redirect; Resume (COL-10)
+- [ ] E2E: Instagram collection, the stop banner and resume
+- [ ] Weekly update and Diagnostics include gallery-dl
+
+### Finish phase 2
+
+- [ ] `npm run test:live` with your accounts (minimal), once
+- [ ] Phase-2 summary in `docs/progress-log.md`; `docs/traceability.md` regenerated; README
+
 ## Deferred
 
-Requirement IDs listed here are allowed to have no test. Each needs a reason. None are deferred now: every
-phase-1 ID has tests.
+Requirement IDs listed here are allowed to have no test. Each needs a reason. Every phase-1 ID has tests. Phase-2
+IDs are listed while their step is being built and removed as their tests land.
 
-| ID  | Reason |
-| --- | ------ |
+| ID     | Reason                                     |
+| ------ | ------------------------------------------ |
+| COL-1  | Phase 2 in progress (step 5b): no code yet |
+| COL-2  | Phase 2 in progress (step 5b): no code yet |
+| COL-3  | Phase 2 in progress (step 6): no code yet  |
+| COL-4  | Phase 2 in progress (step 5b): no code yet |
+| COL-5  | Phase 2 in progress (step 6): no code yet  |
+| COL-6  | Phase 2 in progress (step 5b): no code yet |
+| COL-7  | Phase 2 in progress (step 5b): no code yet |
+| COL-8  | Phase 2 in progress (step 5b): no code yet |
+| COL-9  | Phase 2 in progress (step 5b): no code yet |
+| COL-10 | Phase 2 in progress (step 6): no code yet  |
+| COL-11 | Phase 2 in progress (step 5b): no code yet |

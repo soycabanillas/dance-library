@@ -15,6 +15,26 @@ export function phase1Ids(requirementsMd: string): string[] {
   return [...ids];
 }
 
+/**
+ * Requirement IDs in the section of one phase ("## <n>. Phase <phase>" up to the next "## " heading).
+ * Phase 1 is section 3, phase 2 is section 4, and so on.
+ */
+export function phaseIds(requirementsMd: string, phase: number): string[] {
+  const start = requirementsMd.search(new RegExp(`^## \\d+\\. Phase ${phase}\\b`, 'm'));
+  if (start < 0) throw new Error(`requirements: "Phase ${phase}" section not found`);
+  const rest = requirementsMd.slice(start + 3);
+  const endRel = rest.search(/^## /m);
+  const section = endRel < 0 ? rest : rest.slice(0, endRel);
+  const ids = new Set<string>();
+  for (const m of section.matchAll(/\*\*([A-Z]{3}-\d+)\*\*/g)) ids.add(m[1]!);
+  return [...ids];
+}
+
+/** IDs that must be traced: those of the given phases, in phase order. */
+export function tracedIds(requirementsMd: string, phases: readonly number[]): string[] {
+  return [...new Set(phases.flatMap((p) => phaseIds(requirementsMd, p)))];
+}
+
 /** All requirement IDs defined anywhere in the requirements file. */
 export function allRequirementIds(requirementsMd: string): Set<string> {
   const ids = new Set<string>();
@@ -87,13 +107,17 @@ export function evaluate(input: {
   specs: { file: string; content: string }[];
   tests: { file: string; content: string }[];
   planMd: string;
+  /** Phases whose IDs must be traced. Default: phase 1 only. */
+  phases?: readonly number[];
 }): TraceResult {
   const errors: string[] = [];
-  const phase1 = phase1Ids(input.requirementsMd);
+  const traced = input.phases
+    ? tracedIds(input.requirementsMd, input.phases)
+    : phase1Ids(input.requirementsMd);
   const known = allRequirementIds(input.requirementsMd);
   const deferred = deferredIds(input.planMd);
   const specCovered = new Set(input.specs.flatMap((s) => specIds(s.content)));
-  const matrix = new Map<string, string[]>(phase1.map((id) => [id, []]));
+  const matrix = new Map<string, string[]>(traced.map((id) => [id, []]));
 
   for (const t of input.tests) {
     if (hasOnly(t.content)) errors.push(`${t.file}: uses .only (forbidden)`);
@@ -115,7 +139,7 @@ export function evaluate(input: {
     if (!known.has(id)) errors.push(`plan.md: deferred ${id} is not a requirement ID`);
   }
 
-  for (const id of phase1) {
+  for (const id of traced) {
     if (!specCovered.has(id)) errors.push(`${id}: no acceptance criteria in docs/specs/*.md`);
     if ((matrix.get(id) ?? []).length === 0 && !deferred.has(id)) {
       errors.push(

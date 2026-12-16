@@ -178,3 +178,38 @@ All are listed above under each step. The ones most worth a look:
 6. The login item runs the Homebrew `node` symlink and `src/server/main.ts` directly, with the client built once at
    install time.
 7. The default library is `~/Movies/Dance Library`, and the default port is 4747.
+
+## 2026-12-16 — phase 2 (your collections)
+
+Built on branch `claude/phase-2-collections-9aed43` (a git worktree), not on `main`. The running login item
+(`main`, port 4747, `~/Movies/Dance Library`) was not touched.
+
+### Step 5a (spec)
+
+- User answers at the start:
+  - browser **Chrome, Default profile**;
+  - Keychain: **"Allow" each time, not "Always Allow"** (with Always Allow, any program could use `security` to read
+    Chrome's key without asking);
+  - `brew install gallery-dl` **yes** (1.32.22 installed);
+  - live checks with their accounts **now and once at the end**.
+- Live check with the user's accounts (minimal; redacted output only; temp files deleted). Three Keychain prompts,
+  because the first two runs of my probe script failed after reading the key (a 64-bit cookie timestamp, then the
+  Instagram endpoint below). Findings are in ADRs 0006–0008:
+  - YouTube: your playlists, Liked and Watch later list with yt-dlp, and public videos download without cookies.
+  - Instagram: Saved lists with gallery-dl; one video of a two-video post downloaded with yt-dlp
+    (`--playlist-items`); no challenge.
+  - Instagram's collection-names endpoint (`/api/v1/collections/list/`) answers 404.
+- **Decision (requirement change):** COL-3 amended. Saved collections are added once by pasting their link, because
+  their names can't be listed (404 above). After that they're listed by name.
+- **Decision (requirement change, asked for):** COL-11 added. COL-4 and COL-6 now use the statuses Downloaded /
+  Linked / In queue / Not in library and the filter "Not in library".
+- **Decision:** ADR 0006. The app reads Chrome's sign-in itself, once per session, and keeps it in memory. That's one
+  Keychain prompt per session instead of one per tool run, which "Allow each time" would otherwise mean. Tools get
+  cookies through a 0600 temp file deleted after each run.
+- **Decision:** ADR 0008. gallery-dl lists Instagram and yt-dlp downloads, so there's one download path. Accounts
+  list `/posts/` (12 per request) rather than `/reels/` (one extra request per reel), capped at the newest 300
+  posts.
+- **Decision:** YouTube downloads stay without cookies. The sign-in is used for one retry only when a video is
+  private, age-restricted or members-only. That's less account exposure (ADR 0007).
+- Traceability now covers phases 1 and 2 (`PHASES` in `scripts/check-traceability.ts`). Phase-2 IDs are deferred in
+  `docs/plan.md` while their step is being built.

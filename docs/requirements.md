@@ -1,6 +1,6 @@
 # Dance Library — Requirements
 
-_v2 · approved 16 Dec 2026 · plus section 3.12 (Linked videos, LNK-_) added 16 Dec 2026*
+_v2 · approved 16 Dec 2026 · plus section 3.12 (Linked videos, LNK-_) added 16 Dec 2026 · phase 2: COL-11 added and COL-3, COL-4, COL-6 amended 16 Dec 2026 (see `docs/progress-log.md`)*
 
 > Source of truth for what the app does. Change this file (and the matching `docs/specs/*.md`) **before** changing code.
 
@@ -156,10 +156,10 @@ Browse the playlists and collections you already have on YouTube and Instagram f
 
 - **COL-1** **Sign-in:** the app uses your existing YouTube and Instagram sign-in from your Mac browser (Chrome by default). It **never asks for or stores your passwords**. If you get signed out, the app tells you to sign in again in the browser.
 - **COL-2** **YouTube:** see a list of your playlists plus **Liked videos** and **Watch later**. You can also paste any channel or playlist page to browse it. Private playlists and your own private videos work too.
-- **COL-3** **Instagram:** see your **Saved** posts and each **saved collection** by name. You can also paste any account's page to browse its reels. Only videos are shown; photos are hidden. A post with several videos shows each video separately.
-- **COL-4** Opening a collection shows a grid with thumbnail, title or caption, length and author. Each item has a status: **In library**, **In queue** or **Not downloaded**. You can filter to "Not downloaded" and see a **"New since last visit"** badge.
+- **COL-3** **Instagram:** see your **Saved** posts and each **saved collection** by name. Instagram doesn't let the app read the list of your collection names, so you add each saved collection once by pasting its link (instagram.com › Saved › the collection); from then on it's listed by name. You can also paste any account's page to browse its reels. Only videos are shown; photos are hidden. A post with several videos shows each video separately.
+- **COL-4** Opening a collection shows a grid with thumbnail, title or caption, length and author. Each item has a status: **Downloaded**, **Linked**, **In queue** or **Not in library** (COL-11). You can filter to "Not in library" and see a **"New since last visit"** badge.
 - **COL-5** **Preview before downloading.** YouTube plays inside the app. Instagram opens the post in your browser.
-- **COL-6** **Download** one item, a selection, or "all not downloaded". They go through the same queue and shrinking as in phase 1.
+- **COL-6** **Download** one item, a selection, or "all not in library". They go through the same queue and shrinking as in phase 1.
 - **COL-7** **Pre-fill on download:**
   - **Tag:** optionally add the playlist or collection name as a tag.
   - **Categories:** optionally set categories for everything you download (for example, Dance style › Lindy Hop and Video type › Class).
@@ -167,6 +167,7 @@ Browse the playlists and collections you already have on YouTube and Instagram f
 - **COL-8** **Link an account to a teacher:** for example, link a YouTube channel or Instagram account to a Teacher / artist value. Videos from it then get that teacher automatically.
 - **COL-9** Collection lists are saved so browsing is quick. A **Refresh** button fetches the latest from the site.
 - **COL-10** **Careful with Instagram:** listing and downloading go slowly on purpose. If Instagram asks you to verify your account, the app stops and tells you rather than retrying.
+- **COL-11** **Add as link:** every item in a collection can also be added as a **link only** (LNK-1), keeping its metadata, with YouTube chapters as markers. This works for one item, a selection or "all not in library", with the same pre-fill (COL-7). Each item's status is **Downloaded**, **Linked**, **In queue** or **Not in library**. Downloading an item that is already linked upgrades that video (LNK-5) instead of adding a second one.
 
 ---
 
