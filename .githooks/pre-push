@@ -1,0 +1,4 @@
+#!/bin/sh
+# Dance Library (docs/process.md § 11): refuses pushes to main (except its very first push), force-pushes,
+# deleting main or release tags, moving tags, and the old build-phase branches.
+exec node "$(git rev-parse --show-toplevel)/scripts/guards/git-hook.ts" pre-push "$@"
