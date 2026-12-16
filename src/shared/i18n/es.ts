@@ -470,4 +470,7 @@ export const es: Record<MessageKey, string> = {
   'upload.state.cancelled': 'Cancelado',
   'upload.duplicateHelp': 'Puedes borrarlo del teléfono sin problema.',
   'upload.empty': 'Todavía no has subido nada desde esta página.',
+  'player.slower': 'Más lento',
+  'player.faster': 'Más rápido',
+  'player.exitFullscreen': 'Salir de pantalla completa',
 };

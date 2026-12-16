@@ -461,6 +461,9 @@ export const en = {
   'upload.state.cancelled': 'Cancelled',
   'upload.duplicateHelp': "It's safe to delete it from your phone.",
   'upload.empty': 'Nothing uploaded from this page yet.',
+  'player.slower': 'Slower',
+  'player.faster': 'Faster',
+  'player.exitFullscreen': 'Exit full screen',
 } as const;
 
 export type MessageKey = keyof typeof en;

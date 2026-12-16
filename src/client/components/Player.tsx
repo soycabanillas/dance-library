@@ -24,9 +24,18 @@ export interface PlayerHandle {
   setAB(ab: AB, loop?: boolean): void;
 }
 
+/** off; `element`: the browser's full screen; `window`: the player fills the window (iPhone, PHN-3). */
+type FullScreen = 'off' | 'element' | 'window';
+
+/** iPhone Safari can't show a page element in full screen (only a bare video, without our tools). */
+function canUseElementFullscreen(el: HTMLElement | null): boolean {
+  return !!el && typeof el.requestFullscreen === 'function' && document.fullscreenEnabled !== false;
+}
+
 /**
  * Video player with the practice tools: mirror (PLY-1), speed with pitch kept (PLY-2), A/B loop (PLY-3),
- * markers on the timeline (PLY-4), frame step and full screen (PLY-5), keyboard shortcuts (PLY-6).
+ * markers on the timeline (PLY-4), frame step and full screen (PLY-5), keyboard shortcuts (PLY-6). On touch
+ * screens the controls are large and the timeline can be dragged; on iPhone, full screen fills the window (PHN-3).
  */
 export function Player({
   src,
@@ -53,6 +62,9 @@ export function Player({
   const [speed, setSpeed] = useState(1);
   const [ab, setAb] = useState<AB>({ a: null, b: null });
   const [loopOn, setLoopOn] = useState(false);
+  const [fs, setFs] = useState<FullScreen>('off');
+  const fsRef = useRef(fs);
+  fsRef.current = fs;
   const abRef = useRef(ab);
   abRef.current = ab;
   const loopRef = useRef(loopOn);
@@ -95,9 +107,37 @@ export function Player({
   );
 
   const fullscreen = useCallback(() => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void boxRef.current?.requestFullscreen?.().catch(() => undefined);
+    if (fsRef.current === 'window') return setFs('off');
+    if (document.fullscreenElement) return void document.exitFullscreen().catch(() => undefined);
+    const box = boxRef.current;
+    if (box && canUseElementFullscreen(box)) {
+      // Refused (no user gesture, a policy): fill the window instead.
+      box.requestFullscreen().catch(() => setFs('window'));
+    } else setFs('window');
   }, []);
+
+  useEffect(() => {
+    const onChange = () => {
+      const inside = !!document.fullscreenElement && document.fullscreenElement === boxRef.current;
+      setFs((cur) => (inside ? 'element' : cur === 'element' ? 'off' : cur));
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  // Filling the window: the page behind doesn't scroll, and Escape returns (PHN-3).
+  useEffect(() => {
+    if (fs !== 'window') return;
+    document.documentElement.classList.add('player-fills-window');
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFs('off');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.documentElement.classList.remove('player-fills-window');
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [fs]);
 
   const setA = useCallback(() => setAb((cur) => setPoint(cur, 'a', v()?.currentTime ?? 0)), []);
   const setB = useCallback(() => {
@@ -203,9 +243,10 @@ export function Player({
   return (
     <div
       ref={boxRef}
-      className={`player${mirror ? ' mirrored' : ''}`}
+      className={`player${mirror ? ' mirrored' : ''}${fs === 'window' ? ' fills-window' : ''}`}
       data-testid="player"
       data-mirrored={mirror}
+      data-fullscreen={fs}
     >
       <video
         ref={videoRef}
@@ -255,6 +296,14 @@ export function Player({
         <button type="button" onClick={() => step(1)} data-testid="frame-fwd">
           {t('player.frameFwd')}
         </button>
+        <button
+          type="button"
+          onClick={() => changeSpeed(stepSpeed(speed, -1))}
+          disabled={speed <= SPEEDS[0]}
+          data-testid="slower"
+        >
+          {t('player.slower')}
+        </button>
         <label className="row" style={{ gap: 4 }}>
           <span className="muted">{t('player.speed')}</span>
           <select
@@ -270,6 +319,14 @@ export function Player({
             ))}
           </select>
         </label>
+        <button
+          type="button"
+          onClick={() => changeSpeed(stepSpeed(speed, 1))}
+          disabled={speed >= SPEEDS[SPEEDS.length - 1]!}
+          data-testid="faster"
+        >
+          {t('player.faster')}
+        </button>
         <button
           type="button"
           aria-pressed={mirror}
@@ -306,8 +363,13 @@ export function Player({
             {t('player.clearLoop')}
           </button>
         )}
-        <button type="button" onClick={fullscreen}>
-          {t('player.fullscreen')}
+        <button
+          type="button"
+          className={fs === 'window' ? 'primary' : ''}
+          onClick={fullscreen}
+          data-testid="fullscreen"
+        >
+          {fs === 'off' ? t('player.fullscreen') : t('player.exitFullscreen')}
         </button>
       </div>
     </div>

@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { formatDuration } from '../../shared/format.ts';
 import type { VideoCard as Card } from '../../shared/types.ts';
+import { useHold } from '../hold.ts';
 import { useT } from '../i18n.tsx';
 import { href } from '../router.ts';
 
-/** Grid card (BRW-1) with hover preview (THM-2) and badges (practice, link, status). */
+/**
+ * Grid card (BRW-1) with badges (practice, link, status). The preview plays on mouse hover (THM-2) and while a finger
+ * presses and holds the card (PHN-3).
+ */
 export function VideoCard({
   video,
   selecting,
@@ -18,15 +22,17 @@ export function VideoCard({
 }) {
   const t = useT();
   const [hover, setHover] = useState(false);
+  const hold = useHold();
+  const preview = hover || hold.holding;
   const body = (
     <>
       <div className="thumb">
         {video.thumbUrl ? (
-          <img src={video.thumbUrl} alt="" loading="lazy" />
+          <img src={video.thumbUrl} alt="" loading="lazy" draggable={false} />
         ) : (
           <div className="placeholder">{t(`status.${video.status}`)}</div>
         )}
-        {hover && video.previewUrl && (
+        {preview && video.previewUrl && (
           <video
             data-testid="hover-preview"
             src={video.previewUrl}
@@ -65,8 +71,11 @@ export function VideoCard({
       className={`card${selected ? ' selected' : ''}`}
       data-testid="video-card"
       data-id={video.id}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      // Pointer events, not mouse events: iPhone sends mouse events after a tap too, and showing the preview then
+      // would turn the tap into a "hover" that doesn't open the video.
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(true)}
+      onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(false)}
+      {...hold.handlers}
     >
       {selecting && (
         <input

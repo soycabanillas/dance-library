@@ -39,7 +39,8 @@ export function Timeline({
       aria-valuemax={duration}
       aria-valuenow={current}
       onPointerDown={(e) => {
-        (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+        // Capture on the bar itself, so a finger dragging over markers or past the ends keeps seeking (PHN-3).
+        e.currentTarget.setPointerCapture?.(e.pointerId);
         seekFrom(e.clientX);
       }}
       onPointerMove={(e) => e.buttons === 1 && seekFrom(e.clientX)}

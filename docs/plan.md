@@ -138,9 +138,9 @@ Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: A
 
 ### Step 7e — Touch controls (PHN-3)
 
-- [ ] Press-and-hold gesture (pure state machine) on cards; large controls, timeline drag, Slower/Faster
-- [ ] Full screen on iPhone (player fills the window)
-- [ ] E2E (iPhone and Pixel emulation): hold to preview, tap to open, practice tools by touch, 360 px widths
+- [x] Press-and-hold gesture (pure state machine) on cards; large controls, timeline drag, Slower/Faster
+- [x] Full screen on iPhone (player fills the window)
+- [x] E2E (iPhone and Pixel emulation): hold to preview, tap to open, practice tools by touch, 360 px widths
 
 ### Step 8 — Home screen and offline (OFF-1 … OFF-5)
 
@@ -162,11 +162,10 @@ Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: A
 Requirement IDs listed here are allowed to have no test. Each needs a reason. Every phase-1 and phase-2 ID has
 tests. Phase-3 IDs are listed while their step is being built and removed as their tests land.
 
-| ID    | Reason                                     |
-| ----- | ------------------------------------------ |
-| PHN-3 | Phase 3 in progress (step 7e): no code yet |
-| OFF-1 | Phase 3 in progress (step 8): no code yet  |
-| OFF-2 | Phase 3 in progress (step 8): no code yet  |
-| OFF-3 | Phase 3 in progress (step 8): no code yet  |
-| OFF-4 | Phase 3 in progress (step 8): no code yet  |
-| OFF-5 | Phase 3 in progress (step 8): no code yet  |
+| ID    | Reason                                    |
+| ----- | ----------------------------------------- |
+| OFF-1 | Phase 3 in progress (step 8): no code yet |
+| OFF-2 | Phase 3 in progress (step 8): no code yet |
+| OFF-3 | Phase 3 in progress (step 8): no code yet |
+| OFF-4 | Phase 3 in progress (step 8): no code yet |
+| OFF-5 | Phase 3 in progress (step 8): no code yet |

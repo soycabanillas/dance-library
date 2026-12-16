@@ -92,7 +92,9 @@ Words used below:
 
 ### PHN-3 — Touch controls
 
-- **Large player controls** on touch screens: every player button and the speed menu are at least 44 × 44 px; the
+- **Large player controls** on touch screens (`pointer: coarse`): every player button and the speed menu are at
+  least 44 × 44 px, and every other button and menu is at least 44 px tall (on touch screens the app draws menus
+  itself, because Safari draws its own at a fixed small height); the
   timeline is at least 32 px tall and can be dragged with a finger to seek (no page scroll while dragging). There are
   also Slower and Faster buttons next to the speed menu.
 - **Press and hold a thumbnail** (library, New view, offline list): after 400 ms without moving more than 10 px, its
