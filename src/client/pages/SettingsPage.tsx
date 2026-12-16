@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import type { LanguageSetting, Quality, Settings } from '../../shared/types.ts';
+import type {
+  CollectionSettings,
+  LanguageSetting,
+  Quality,
+  Settings,
+  SignInBrowser,
+} from '../../shared/types.ts';
+import { BROWSER_LABEL } from '../components/CollectionBits.tsx';
 import { api } from '../api.ts';
 import { useInterval, useLoad, useToast } from '../hooks.ts';
 import { useI18n } from '../i18n.tsx';
@@ -140,6 +147,9 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
         </div>
       </div>
 
+      <h2>{t('settings.collections')}</h2>
+      <CollectionSettingsPanel c={s.collections} save={(collections) => save({ collections })} />
+
       <h2>{t('settings.backup')}</h2>
       <div className="panel" data-testid="backup-panel">
         {b.warning && (
@@ -244,6 +254,123 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
           {toast}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Settings › Collections (COL-1, COL-8, COL-10): browser sign-in, Instagram pacing, teacher links. */
+function CollectionSettingsPanel({
+  c,
+  save,
+}: {
+  c: CollectionSettings;
+  save: (p: Partial<CollectionSettings>) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const links = useLoad(() => api.accountLinks(), []);
+  const num = (key: keyof CollectionSettings, value: string) => {
+    const n = Number(value);
+    if (value.trim() !== '' && Number.isFinite(n) && n !== c[key]) void save({ [key]: n });
+  };
+  return (
+    <div className="panel" data-testid="collection-settings">
+      <label className="field">
+        <span>{t('settings.signInBrowser')}</span>
+        <select
+          value={c.signInBrowser}
+          onChange={(e) => void save({ signInBrowser: e.target.value as SignInBrowser })}
+          data-testid="signin-browser"
+        >
+          {(Object.keys(BROWSER_LABEL) as SignInBrowser[]).map((b) => (
+            <option key={b} value={b}>
+              {BROWSER_LABEL[b]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>{t('settings.signInProfile')}</span>
+        <input
+          defaultValue={c.signInProfile}
+          onBlur={(e) => {
+            const v = e.target.value.trim();
+            if (v && v !== c.signInProfile) void save({ signInProfile: v });
+          }}
+          data-testid="signin-profile"
+        />
+        <small>{t('settings.signInProfileHelp')}</small>
+      </label>
+      <label className="field">
+        <span>{t('settings.signInMemory')}</span>
+        <input
+          type="number"
+          min={5}
+          max={1440}
+          defaultValue={c.signInMemoryMinutes}
+          onBlur={(e) => num('signInMemoryMinutes', e.target.value)}
+        />
+      </label>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={c.instagramLinksUseSignIn}
+          onChange={(e) => void save({ instagramLinksUseSignIn: e.target.checked })}
+        />
+        {t('settings.igLinksSignIn')}
+      </label>
+      <div className="field">
+        <span>{t('settings.igSleep')}</span>
+        <div className="row">
+          <input
+            type="number"
+            min={3}
+            max={300}
+            defaultValue={c.instagramSleepMin}
+            aria-label={`${t('settings.igSleep')} (min)`}
+            onBlur={(e) => num('instagramSleepMin', e.target.value)}
+            style={{ width: 90 }}
+          />
+          <span>–</span>
+          <input
+            type="number"
+            min={3}
+            max={600}
+            defaultValue={c.instagramSleepMax}
+            aria-label={`${t('settings.igSleep')} (max)`}
+            onBlur={(e) => num('instagramSleepMax', e.target.value)}
+            style={{ width: 90 }}
+          />
+        </div>
+      </div>
+      <label className="field">
+        <span>{t('settings.igSpacing')}</span>
+        <input
+          type="number"
+          min={10}
+          max={3600}
+          defaultValue={c.instagramSpacingSeconds}
+          onBlur={(e) => num('instagramSpacingSeconds', e.target.value)}
+        />
+      </label>
+      <h3>{t('settings.accountLinks')}</h3>
+      {links.data && links.data.length === 0 && (
+        <p className="muted">{t('settings.noAccountLinks')}</p>
+      )}
+      <ul className="list" data-testid="account-links">
+        {links.data?.map((l) => (
+          <li key={l.accountKey}>
+            <span className="grow">
+              {l.accountName} → {l.valuePath}
+            </span>
+            <button
+              type="button"
+              onClick={() => void api.unlinkAccount(l.accountKey).then(() => links.reload())}
+            >
+              {t('common.remove')}
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

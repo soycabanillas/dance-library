@@ -6,6 +6,8 @@ import { useInterval, useLoad } from './hooks.ts';
 import { I18nProvider, useI18n } from './i18n.tsx';
 import { AddPage } from './pages/AddPage.tsx';
 import { CategoriesPage } from './pages/CategoriesPage.tsx';
+import { CollectionPage } from './pages/CollectionPage.tsx';
+import { CollectionsPage } from './pages/CollectionsPage.tsx';
 import { ClipEditorPage } from './pages/ClipEditorPage.tsx';
 import { DiagnosticsPage } from './pages/DiagnosticsPage.tsx';
 import { InboxPage } from './pages/InboxPage.tsx';
@@ -22,6 +24,7 @@ const NAV: { path: string; key: MessageKey }[] = [
   { path: '/new', key: 'nav.new' },
   { path: '/practice', key: 'nav.practice' },
   { path: '/add', key: 'nav.add' },
+  { path: '/collections', key: 'nav.collections' },
   { path: '/queue', key: 'nav.queue' },
   { path: '/inbox', key: 'nav.inbox' },
   { path: '/trash', key: 'nav.trash' },
@@ -128,6 +131,11 @@ function Page({ route, onSettings }: { route: Route; onSettings: (s: Settings) =
       return <PracticePage />;
     case 'add':
       return <AddPage />;
+    case 'collections': {
+      const n = Number(second);
+      if (second && Number.isInteger(n) && n > 0) return <CollectionPage key={n} id={n} />;
+      return <CollectionsPage />;
+    }
     case 'queue':
       return <QueuePage />;
     case 'inbox':

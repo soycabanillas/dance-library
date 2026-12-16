@@ -4,13 +4,18 @@ import { api } from '../api.ts';
 import { useInterval, useLoad } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
 import { href } from '../router.ts';
+import { InstagramStopBanner } from '../components/CollectionBits.tsx';
 
 /** Background queue with progress, pause/resume and retry (ADD-4, SHR-4). */
 export function QueuePage() {
   const t = useT();
   const [showDone, setShowDone] = useState(false);
   const { data, reload } = useLoad(() => api.jobs(showDone), [showDone]);
-  useInterval(() => void reload(), 1500);
+  const ig = useLoad(() => api.instagram(), []);
+  useInterval(() => {
+    void reload();
+    void ig.reload();
+  }, 1500);
   if (!data) return <p className="muted">{t('common.loading')}</p>;
   const act = (p: Promise<unknown>) => void p.then(reload);
 
@@ -63,6 +68,14 @@ export function QueuePage() {
           {t('queue.clearDone')}
         </button>
       </div>
+      <InstagramStopBanner
+        stop={ig.data?.stop ?? null}
+        browser={ig.data?.browser ?? 'chrome'}
+        onResumed={() => {
+          void ig.reload();
+          void reload();
+        }}
+      />
       {section('network')}
       {section('process')}
     </div>
@@ -72,7 +85,16 @@ export function QueuePage() {
 function JobRow({ job, act }: { job: Job; act: (p: Promise<unknown>) => void }) {
   const t = useT();
   const type = (
-    ['resolve', 'download', 'transcode', 'link-thumb', 'preview', 'clip'] as const
+    [
+      'resolve',
+      'download',
+      'transcode',
+      'link-thumb',
+      'preview',
+      'clip',
+      'collection-refresh',
+      'collections-discover',
+    ] as const
   ).find((x) => x === job.type);
   return (
     <li data-testid="job" data-status={job.status} data-type={job.type}>

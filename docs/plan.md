@@ -77,14 +77,14 @@ Spec: `docs/specs/collections.md`. Decisions: ADR 0006 (sign-in), 0007 (YouTube)
 
 ### Step 5b — Sign-in and YouTube collections (COL-1, COL-2, COL-4, COL-6, COL-7, COL-8, COL-9, COL-11)
 
-- [ ] Sign-in reader (Chromium cookies, one Keychain prompt) + service (memory, TTL, temp cookie files) (COL-1)
-- [ ] Downloader: cookies, `img_index` → one entry, sign-in retry rules; listing adapter for yt-dlp + fakes (COL-1, COL-2)
-- [ ] Migration 0003: collections, items, account ↔ teacher, `videos.source_account`
-- [ ] Domain: item status, new since last visit, listing merge, collection URL parsing, account keys (COL-4, COL-9, COL-11)
-- [ ] Collections service + API: discover, paste, refresh job, items, visit, download / add as link, pre-fill (COL-2, COL-6, COL-7, COL-9, COL-11)
-- [ ] Account ↔ teacher links applied on every new video; apply to existing (COL-8)
-- [ ] UI: Collections page, collection page (grid, filter, badges, selection, pre-fill, teachers), Settings › Collections
-- [ ] E2E: open a collection, filter, download and add as link, statuses, pre-fill remembered, teacher link, phone width
+- [x] Sign-in reader (Chromium cookies, one Keychain prompt) + service (memory, TTL, temp cookie files) (COL-1)
+- [x] Downloader: cookies, `img_index` → one entry, sign-in retry rules; listing adapter for yt-dlp + fakes (COL-1, COL-2)
+- [x] Migration 0003: collections, items, account ↔ teacher, `videos.source_account`
+- [x] Domain: item status, new since last visit, listing merge, collection URL parsing, account keys (COL-4, COL-9, COL-11)
+- [x] Collections service + API: discover, paste, refresh job, items, visit, download / add as link, pre-fill (COL-2, COL-6, COL-7, COL-9, COL-11)
+- [x] Account ↔ teacher links applied on every new video; apply to existing (COL-8)
+- [x] UI: Collections page, collection page (grid, filter, badges, selection, pre-fill, teachers), Settings › Collections
+- [x] E2E: open a collection, filter, download and add as link, statuses, pre-fill remembered, teacher link, phone width
 
 ### Step 6 — Instagram (COL-3, COL-5, COL-10)
 
@@ -105,16 +105,8 @@ Spec: `docs/specs/collections.md`. Decisions: ADR 0006 (sign-in), 0007 (YouTube)
 Requirement IDs listed here are allowed to have no test. Each needs a reason. Every phase-1 ID has tests. Phase-2
 IDs are listed while their step is being built and removed as their tests land.
 
-| ID     | Reason                                     |
-| ------ | ------------------------------------------ |
-| COL-1  | Phase 2 in progress (step 5b): no code yet |
-| COL-2  | Phase 2 in progress (step 5b): no code yet |
-| COL-3  | Phase 2 in progress (step 6): no code yet  |
-| COL-4  | Phase 2 in progress (step 5b): no code yet |
-| COL-5  | Phase 2 in progress (step 6): no code yet  |
-| COL-6  | Phase 2 in progress (step 5b): no code yet |
-| COL-7  | Phase 2 in progress (step 5b): no code yet |
-| COL-8  | Phase 2 in progress (step 5b): no code yet |
-| COL-9  | Phase 2 in progress (step 5b): no code yet |
-| COL-10 | Phase 2 in progress (step 6): no code yet  |
-| COL-11 | Phase 2 in progress (step 5b): no code yet |
+| ID     | Reason                                                     |
+| ------ | ---------------------------------------------------------- |
+| COL-3  | Phase 2 in progress (step 6): Instagram tests not finished |
+| COL-5  | Phase 2 in progress (step 6): Instagram tests not finished |
+| COL-10 | Phase 2 in progress (step 6): Instagram tests not finished |

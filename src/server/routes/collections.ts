@@ -108,5 +108,9 @@ export function registerCollectionRoutes(app: FastifyInstance, ctx: AppContext):
     s().signIn.forget();
     return s().signIn.status();
   });
+  app.get('/api/instagram', () => ({
+    stop: s().instagram.stop(),
+    browser: s().settings.get('signIn.browser'),
+  }));
   app.post('/api/instagram/resume', () => s().instagram.resume());
 }

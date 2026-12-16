@@ -1,7 +1,19 @@
 // Typed JSON calls to the server. The UI only talks to the server through this file.
 import type {
+  AccountLink,
   AddMode,
   AddResultItem,
+  CollectionAccount,
+  CollectionActResult,
+  CollectionDetail,
+  CollectionItemsPage,
+  CollectionSettings,
+  CollectionSite,
+  CollectionsOverview,
+  InstagramStop,
+  Prefill,
+  SignInBrowser,
+  SignInStatus,
   BackupStatus,
   CategoryGroup,
   ClipPart,
@@ -161,8 +173,47 @@ export const api = {
   updateSettings: (
     p: Partial<Pick<Settings, 'quality' | 'language' | 'downloadSpacingSeconds'>> & {
       inboxPath?: string | null;
+      collections?: Partial<CollectionSettings>;
     },
   ) => patch<Settings>('/api/settings', p),
+
+  // Collections (COL)
+  collections: () => get<CollectionsOverview>('/api/collections'),
+  addCollection: (url: string) =>
+    post<{ id: number; created: boolean }>('/api/collections', { url }),
+  discoverYouTube: () => post<{ jobId: number }>('/api/collections/discover-youtube'),
+  collection: (id: number) => get<CollectionDetail>(`/api/collections/${id}`),
+  visitCollection: (id: number) => post<CollectionDetail>(`/api/collections/${id}/visit`),
+  updateCollection: (id: number, p: { name?: string | null; prefill?: Prefill }) =>
+    patch<CollectionDetail>(`/api/collections/${id}`, p),
+  removeCollection: (id: number) => del<{ ok: true }>(`/api/collections/${id}`),
+  refreshCollection: (id: number) => post<{ jobId: number }>(`/api/collections/${id}/refresh`),
+  collectionItems: (id: number, filter: 'all' | 'not-in-library') =>
+    get<CollectionItemsPage>(`/api/collections/${id}/items?filter=${filter}`),
+  collectionAct: (
+    id: number,
+    b: { mode: AddMode; itemIds?: number[]; all?: boolean; prefill: Prefill },
+  ) => post<CollectionActResult>(`/api/collections/${id}/act`, b),
+  collectionAccounts: (id: number) => get<CollectionAccount[]>(`/api/collections/${id}/accounts`),
+  accountLinks: () => get<AccountLink[]>('/api/accounts'),
+  accountMatching: (accountKey: string, site: CollectionSite, accountName: string) =>
+    get<{ count: number }>(
+      `/api/accounts/matching?${new URLSearchParams({ accountKey, site, accountName }).toString()}`,
+    ),
+  linkAccount: (b: {
+    accountKey: string;
+    site: CollectionSite;
+    accountName: string;
+    valueId?: number;
+    newTeacher?: string;
+    applyExisting: boolean;
+  }) => post<{ valueId: number; applied: number }>('/api/accounts', b),
+  unlinkAccount: (accountKey: string) =>
+    del<{ ok: true }>(`/api/accounts?${new URLSearchParams({ accountKey }).toString()}`),
+  signIn: () => get<SignInStatus>('/api/signin'),
+  forgetSignIn: () => post<SignInStatus>('/api/signin/forget'),
+  instagram: () => get<{ stop: InstagramStop | null; browser: SignInBrowser }>('/api/instagram'),
+  resumeInstagram: () => post<{ resumed: number }>('/api/instagram/resume'),
 
   backup: () => get<BackupStatus>('/api/backup'),
   volumes: () => get<Volume[]>('/api/backup/volumes'),
