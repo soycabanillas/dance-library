@@ -223,7 +223,12 @@ have another account active, so:
 - **Fast checks** (`npm run check:fast`): typecheck, lint, format, unit tests, traceability. **Full check**
   (`npm run verify`): fast checks plus integration and E2E tests, run before asking for "merge". CI runs everything
   that works on Linux; what only works on macOS stays in the local `npm run verify` (listed in `docs/testing.md`).
-- `main` on GitHub is protected: PRs only, CI must pass, no force-push, no deletion.
+- **GitHub itself doesn't protect `main`:** branch protection and rulesets need GitHub Pro for a private
+  repository (checked when the repository was created, 16 Dec 2026). The rules above are enforced on this Mac
+  instead: the pre-push hook refuses pushes to `main`, rewritten history and deleted or moved tags; the Claude Code
+  hooks refuse the commands; the deploy refuses a `main` with commits GitHub doesn't have or without green CI. The
+  repository only allows squash merges and deletes merged branches. With GitHub Pro, protect `main` (PRs only, the
+  CI check "Checks and tests (Linux)" required, no force-push, no deletion).
 
 ## 12. Notes and decisions
 
