@@ -1,4 +1,5 @@
 // Typed JSON calls to the server. The UI only talks to the server through this file.
+import type { VersionInfo } from '../shared/version.ts';
 import type {
   AccountLink,
   AddMode,
@@ -255,6 +256,8 @@ export const api = {
     put<PhoneAccessStatus>('/api/phones', p),
 
   diagnostics: () => get<Diagnostics>('/api/diagnostics'),
+  // Running version (MAC-3)
+  version: () => get<VersionInfo>('/api/version'),
   updateTools: () => post<{ ok: boolean; output: string }>('/api/diagnostics/update-tools'),
 };
 

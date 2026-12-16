@@ -1,5 +1,5 @@
 // Puts the slices of an Instagram saved-collections sync back together and checks them (COL-12). Run by the
-// sync-instagram-collections skill:
+// dl-sync-instagram-collections skill:
 //   node scripts/instagram-sync-assemble.ts --slices <slices.jsonl> --sha "<sha256 from the status>" --out <payload.json>
 // <slices.jsonl> has one slice per line, as printed by window.__danceLibrarySync.slice(i).
 // Exit 0: every check matched, and the payload to post is written to --out.

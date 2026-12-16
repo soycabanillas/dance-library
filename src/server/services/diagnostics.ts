@@ -1,8 +1,10 @@
 // Diagnostics page data: tool versions, queue errors, last backup, recent log lines, disk; weekly tool update.
 import { existsSync, readFileSync, statfsSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { errorMessage } from '../errors.ts';
 import type { Diagnostics } from '../../shared/types.ts';
+import { BUILD_INFO_FILE, parseBuildInfo, type VersionInfo } from '../../shared/version.ts';
 import pkg from '../../../package.json' with { type: 'json' };
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -34,6 +36,21 @@ export function createDiagnosticsService(ctx: AppContext) {
   let timer: NodeJS.Timeout | null = null;
 
   const service = {
+    /**
+     * The running version (MAC-3): the server's own package version, plus the commit and time of the build it serves
+     * (`build-info.json` in the client folder; null without a build).
+     */
+    version(): VersionInfo {
+      let raw: unknown = null;
+      try {
+        raw = JSON.parse(readFileSync(join(ctx.config.clientDir, BUILD_INFO_FILE), 'utf8'));
+      } catch {
+        // no build, or an unreadable file
+      }
+      const build = parseBuildInfo(raw);
+      return { version: pkg.version, commit: build.commit, builtAt: build.builtAt };
+    },
+
     async get(): Promise<Diagnostics> {
       const tools: Diagnostics['tools'] = [];
       try {

@@ -16,14 +16,14 @@ project skills in `.claude/skills/`; `docs/runbook.md` is the same procedures wr
 
 ## 2. Kinds of change
 
-| Kind                   | What it is                                                            | Spec gate | Merge gate | Version | Deploy | Skill                  |
-| ---------------------- | --------------------------------------------------------------------- | --------- | ---------- | ------- | ------ | ---------------------- |
-| **Feature**            | Something new the app does: a new requirement ID                      | yes       | yes        | minor   | yes    | `/new-feature`         |
-| **Requirement change** | An existing requirement should work differently                       | yes       | yes        | minor   | yes    | `/change-requirement`  |
-| **Bug fix**            | The app doesn't do what its spec says                                 | no ¹      | yes        | patch   | yes    | `/fix-bug`             |
-| **Small change**       | Wording, layout, a refactor, a test: nothing a spec describes changes | no ¹      | yes        | patch ² | yes ²  | `/small-change`        |
-| **Dependency update**  | npm packages, Node, Playwright browsers                               | no        | yes        | patch   | yes    | `/update-dependencies` |
-| **Rollback**           | Go back to the previous release                                       | —         | — ³        | —       | yes    | `/rollback`            |
+| Kind                   | What it is                                                            | Spec gate | Merge gate | Version | Deploy | Skill                     |
+| ---------------------- | --------------------------------------------------------------------- | --------- | ---------- | ------- | ------ | ------------------------- |
+| **Feature**            | Something new the app does: a new requirement ID                      | yes       | yes        | minor   | yes    | `/dl-new-feature`         |
+| **Requirement change** | An existing requirement should work differently                       | yes       | yes        | minor   | yes    | `/dl-change-requirement`  |
+| **Bug fix**            | The app doesn't do what its spec says                                 | no ¹      | yes        | patch   | yes    | `/dl-fix-bug`             |
+| **Small change**       | Wording, layout, a refactor, a test: nothing a spec describes changes | no ¹      | yes        | patch ² | yes ²  | `/dl-small-change`        |
+| **Dependency update**  | npm packages, Node, Playwright browsers                               | no        | yes        | patch   | yes    | `/dl-update-dependencies` |
+| **Rollback**           | Go back to the previous release                                       | —         | — ³        | —       | yes    | `/dl-rollback`            |
 
 1. If the fix or change turns out to need a different behaviour than the spec says, Claude stops and it becomes a
    **requirement change**, with the spec gate.
@@ -32,9 +32,13 @@ project skills in `.claude/skills/`; `docs/runbook.md` is the same procedures wr
 3. A rollback needs no "merge", because it only goes back to code you already approved. Claude still asks before
    restoring the database from the pre-deploy copy (see § 8).
 
-Maintenance has its own skills: `/maintenance` (the monthly health check), `/fix-downloads` (yt-dlp or gallery-dl
-broke), `/cleanup` (old worktrees and branches), `/troubleshoot` and `/restore-library`. They change no code by
+Maintenance has its own skills: `/dl-maintenance` (the monthly health check), `/dl-fix-downloads` (yt-dlp or gallery-dl
+broke), `/dl-cleanup` (old worktrees and branches), `/dl-troubleshoot` and `/dl-restore-library`. They change no code by
 themselves; anything they find that needs code goes through one of the kinds above.
+
+**Every project skill's name starts with `dl-`**, so typing `/dl-` in Claude Code lists them all. They live in the
+repository (`.claude/skills/dl-*/SKILL.md`), so every worktree and every clone has them. A test checks that each
+skill has the prefix and is named in `docs/runbook.md`, and that the runbook names no skill that doesn't exist.
 
 ## 3. Where work happens
 
@@ -54,7 +58,7 @@ themselves; anything they find that needs code goes through one of the kinds abo
 
 - Ideas and bugs live as **GitHub Issues** in the private `dance-library` repository. The Feature and Bug templates
   are short enough to fill in on a phone.
-- `/new-feature 12` or `/fix-bug 15` starts from issue #12 or #15: Claude reads it with `gh issue view`.
+- `/dl-new-feature 12` or `/dl-fix-bug 15` starts from issue #12 or #15: Claude reads it with `gh issue view`.
 - The PR description says `Issue: #12` (not "Closes", so merging alone doesn't close it). The deploy closes the
   issue with a comment naming the release.
 - An issue may contain personal details you typed on the phone. Claude never copies those into the repository or
@@ -177,7 +181,19 @@ commits, issues, PRs, test fixtures, logs that get committed, or CI output:
 Tests use synthetic data (`tests/fixtures/`, `src/server/adapters/fakes/world.ts`); docs use placeholders like
 `<mac>.<tailnet>.ts.net`. The commit hook checks staged changes against generic patterns (cookies, tokens, `ts.net`
 names, emails) and against a private list of your own terms kept outside the repository
-(`.git/info/privacy-denylist`, refreshed by `/maintenance`). CI runs the generic patterns on the whole tree.
+(`.git/info/privacy-denylist`, refreshed by `/dl-maintenance`). CI runs the generic patterns on the whole tree.
+
+**Your GitHub account.** The repository is `dance-library` under your personal GitHub account. `gh` on this Mac may
+have another account active, so:
+
+- scripts and skills run `gh` through `sh scripts/gh.sh …`, which uses the token of the account that owns `origin`,
+  whichever account is active;
+- git uses a credential helper set in this clone's own git config, which asks `gh` for that account's token when
+  pushing (no token is stored in a file);
+- commits use your GitHub no-reply email (this clone's `user.email`). Commits made before 1.1.0 carry the Mac's
+  automatic address; they stay as they are, because changing them would need a force-push.
+
+`sh scripts/setup-clone.sh` sets the last two up in a new clone (for example on a new Mac).
 
 ## 11. What enforces this
 

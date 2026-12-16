@@ -1,5 +1,5 @@
 // Puts the slices of an Instagram saved-collections sync back together and checks them (COL-12).
-// The skill's collector (.claude/skills/sync-instagram-collections/collect-saved.js) keeps the list on the page and
+// The skill's collector (.claude/skills/dl-sync-instagram-collections/collect-saved.js) keeps the list on the page and
 // hands it out in slices of at most ~800 characters, because Claude in Chrome's javascript_tool cuts its output at
 // about 1,000. Each slice carries an FNV-1a check value; the status carries the SHA-256 of the whole payload.
 // Pure (no I/O); used by scripts/instagram-sync-assemble.ts and unit-tested in tests/unit/instagram-sync.test.ts.

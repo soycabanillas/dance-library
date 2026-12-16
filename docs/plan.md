@@ -164,8 +164,8 @@ Each release after 1.0.0 is one PR, built by the protocol in `docs/process.md`.
 ### 1.1.0 — Maintenance protocol, runbook and version display
 
 - [x] Spec: `docs/process.md`, runbook outline, MAC-3 with acceptance criteria (spec gate)
-- [ ] MAC-3: build info, `GET /api/version`, Diagnostics (Mac and this device, notice, Reload)
-- [ ] Traceability covers § 12; `--release` refuses "In progress" rows
+- [x] MAC-3: build info, `GET /api/version`, Diagnostics (Mac and this device, notice, Reload)
+- [x] Traceability covers every active ID (phases and § 12); `--release` refuses "In progress" rows
 - [ ] Guards: git hooks (`.githooks/`), Claude Code hooks (`.claude/settings.json`), privacy check, with unit tests
 - [ ] Release tooling: `check:release`, `npm run deploy`, `npm run rollback`, with unit tests
 - [ ] CI on GitHub Actions (Linux); macOS-only parts listed in `docs/testing.md`
@@ -177,6 +177,4 @@ Each release after 1.0.0 is one PR, built by the protocol in `docs/process.md`.
 Requirement IDs listed here are allowed to have no test. Each needs a reason. An `In progress (<branch>)` row is
 allowed only while that branch is being built: CI refuses it (`docs/process.md` § 5).
 
-| ID    | Reason                                  |
-| ----- | --------------------------------------- |
-| MAC-3 | In progress (chore/process-and-runbook) |
+None: every requirement ID has tests.

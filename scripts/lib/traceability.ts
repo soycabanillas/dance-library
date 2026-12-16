@@ -42,6 +42,34 @@ export function allRequirementIds(requirementsMd: string): Set<string> {
   return ids;
 }
 
+/**
+ * IDs whose requirement was removed: the line that defines them says `_(removed in X)_` (docs/process.md § 5).
+ * Removed IDs stay known (old tests may not name them, and they are never reused) but need no tests.
+ */
+export function removedIds(requirementsMd: string): Set<string> {
+  const ids = new Set<string>();
+  for (const line of requirementsMd.split('\n')) {
+    if (!/_\(removed in [^)]*\)_/.test(line)) continue;
+    const m = /\*\*([A-Z]{3}-\d+)\*\*/.exec(line);
+    if (m) ids.add(m[1]!);
+  }
+  return ids;
+}
+
+/**
+ * Every requirement ID that must be traced: all IDs defined in the file (phase sections and "Since 1.0.0"), in
+ * order, except removed ones.
+ */
+export function activeRequirementIds(requirementsMd: string): string[] {
+  const removed = removedIds(requirementsMd);
+  return [...allRequirementIds(requirementsMd)].filter((id) => !removed.has(id));
+}
+
+/** A Deferred row that only marks a requirement being built on a branch (docs/process.md § 5). */
+export function isInProgress(reason: string): boolean {
+  return /^in progress\b/i.test(reason.trim());
+}
+
 /** IDs with an acceptance-criteria heading (`### ID — …`) in a spec file. */
 export function specIds(specMd: string): string[] {
   const ids: string[] = [];
@@ -107,13 +135,18 @@ export function evaluate(input: {
   specs: { file: string; content: string }[];
   tests: { file: string; content: string }[];
   planMd: string;
-  /** Phases whose IDs must be traced. Default: phase 1 only. */
-  phases?: readonly number[];
+  /** Phases whose IDs must be traced, or 'all' for every active ID in the file. Default: phase 1 only. */
+  phases?: readonly number[] | 'all';
+  /** Before merging: an "In progress" Deferred row is an error (CI and the deploy run this). */
+  release?: boolean;
 }): TraceResult {
   const errors: string[] = [];
-  const traced = input.phases
-    ? tracedIds(input.requirementsMd, input.phases)
-    : phase1Ids(input.requirementsMd);
+  const traced =
+    input.phases === 'all'
+      ? activeRequirementIds(input.requirementsMd)
+      : input.phases
+        ? tracedIds(input.requirementsMd, input.phases)
+        : phase1Ids(input.requirementsMd);
   const known = allRequirementIds(input.requirementsMd);
   const deferred = deferredIds(input.planMd);
   const specCovered = new Set(input.specs.flatMap((s) => specIds(s.content)));
@@ -137,6 +170,10 @@ export function evaluate(input: {
   for (const [id, reason] of deferred) {
     if (!reason.trim()) errors.push(`plan.md: deferred ${id} has no reason`);
     if (!known.has(id)) errors.push(`plan.md: deferred ${id} is not a requirement ID`);
+    if (input.release && isInProgress(reason))
+      errors.push(
+        `plan.md: ${id} is still "${reason.trim()}": add its tests and remove the row before merging (docs/process.md § 5)`,
+      );
   }
 
   for (const id of traced) {

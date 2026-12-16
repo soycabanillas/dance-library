@@ -179,8 +179,8 @@ Words used below:
 ### COL-12 — Sync your Instagram saved collections
 
 - **Why a skill:** the app can't read the names of your saved collections (COL-3, ADR 0008), and reading them from
-  Instagram's web app inside the app was rejected (ADR 0009). The project skill **sync-instagram-collections**
-  (`.claude/skills/sync-instagram-collections/SKILL.md`), run in Claude Code, reads them with Claude in Chrome in your
+  Instagram's web app inside the app was rejected (ADR 0009). The project skill **dl-sync-instagram-collections**
+  (`.claude/skills/dl-sync-instagram-collections/SKILL.md`), run in Claude Code, reads them with Claude in Chrome in your
   real Chrome and sends them to the app.
 - **What the skill does:**
   1. Checks that the app answers and that Instagram work isn't stopped (`GET /api/instagram`, COL-10). If it's

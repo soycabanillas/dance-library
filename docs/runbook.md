@@ -7,7 +7,7 @@ the same thing as that skill. The rules behind them are in `docs/process.md`.
 
 - Open Claude Desktop › **Code**, choose the folder `~/Developer/DanceVideos`, and turn on **worktree** for the
   session.
-- Type what you want: `/new-feature show the song on the card`, `/fix-bug 15` (issue #15), `/small-change …`.
+- Type what you want: `/dl-new-feature show the song on the card`, `/dl-fix-bug 15` (issue #15), `/dl-small-change …`.
 - Spec gate: read the requirement and criteria Claude shows; answer "OK" or say what to change.
 - Merge gate: Claude sends the PR link. Read it (on GitHub, also from the phone); say **"merge"** when you're happy.
 - Claude merges, deploys, tags, checks health and closes the issue, then reports the new version.
@@ -15,46 +15,46 @@ the same thing as that skill. The rules behind them are in `docs/process.md`.
 
 ## 1. Build
 
-| Procedure              | You say                   | Skill                 |
-| ---------------------- | ------------------------- | --------------------- |
-| A new feature          | `/new-feature …` or `#12` | `/new-feature`        |
-| A bug fix              | `/fix-bug …` or `#15`     | `/fix-bug`            |
-| A small change         | `/small-change …`         | `/small-change`       |
-| Changing a requirement | `/change-requirement …`   | `/change-requirement` |
+| Procedure              | You say                      | Skill                    |
+| ---------------------- | ---------------------------- | ------------------------ |
+| A new feature          | `/dl-new-feature …` or `#12` | `/dl-new-feature`        |
+| A bug fix              | `/dl-fix-bug …` or `#15`     | `/dl-fix-bug`            |
+| A small change         | `/dl-small-change …`         | `/dl-small-change`       |
+| Changing a requirement | `/dl-change-requirement …`   | `/dl-change-requirement` |
 
 Each: steps, where Claude stops for you, what you check, what "done" means.
 
 ## 2. Ship
 
-| Procedure                         | Skill       |
-| --------------------------------- | ----------- |
-| Deploy (after your "merge")       | `/deploy`   |
-| Roll back to the previous version | `/rollback` |
-| Clean up old worktrees, branches  | `/cleanup`  |
+| Procedure                         | Skill          |
+| --------------------------------- | -------------- |
+| Deploy (after your "merge")       | `/dl-deploy`   |
+| Roll back to the previous version | `/dl-rollback` |
+| Clean up old worktrees, branches  | `/dl-cleanup`  |
 
 Each: what the script does, what you see, what to do if a step fails.
 
 ## 3. Maintain
 
-| Procedure                                      | Skill                  |
-| ---------------------------------------------- | ---------------------- |
-| Monthly health check (scheduled, reports only) | `/maintenance`         |
-| npm and Node updates                           | `/update-dependencies` |
-| Downloads broke (yt-dlp or gallery-dl)         | `/fix-downloads`       |
-| Live YouTube and Instagram tests               | `/maintenance`         |
-| Disk space                                     | `/maintenance`         |
-| Logs: where they are, what's normal            | `/troubleshoot`        |
+| Procedure                                      | Skill                     |
+| ---------------------------------------------- | ------------------------- |
+| Monthly health check (scheduled, reports only) | `/dl-maintenance`         |
+| npm and Node updates                           | `/dl-update-dependencies` |
+| Downloads broke (yt-dlp or gallery-dl)         | `/dl-fix-downloads`       |
+| Live YouTube and Instagram tests               | `/dl-maintenance`         |
+| Disk space                                     | `/dl-maintenance`         |
+| Logs: where they are, what's normal            | `/dl-troubleshoot`        |
 
 ## 4. Operate
 
-| Procedure                                   | Skill                         |
-| ------------------------------------------- | ----------------------------- |
-| Backup and restore                          | `/restore-library`            |
-| A new phone, or a phone can't reach the app | `/troubleshoot`               |
-| Tailscale problems                          | `/troubleshoot`               |
-| Sync your Instagram collections             | `/sync-instagram-collections` |
-| The Chrome Keychain prompt                  | `/troubleshoot`               |
-| Moving to a new Mac                         | `/restore-library`            |
+| Procedure                                   | Skill                            |
+| ------------------------------------------- | -------------------------------- |
+| Backup and restore                          | `/dl-restore-library`            |
+| A new phone, or a phone can't reach the app | `/dl-troubleshoot`               |
+| Tailscale problems                          | `/dl-troubleshoot`               |
+| Sync your Instagram collections             | `/dl-sync-instagram-collections` |
+| The Chrome Keychain prompt                  | `/dl-troubleshoot`               |
+| Moving to a new Mac                         | `/dl-restore-library`            |
 
 ## 5. Reference
 

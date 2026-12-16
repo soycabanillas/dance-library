@@ -1,5 +1,5 @@
 ---
-name: sync-instagram-collections
+name: dl-sync-instagram-collections
 description: Sync the user's Instagram saved collections into their running Dance Library app (COL-12). Reads the collection names and links from the user's Saved page in their real Chrome with Claude in Chrome (read only, slow, stops at the first challenge), then sends them to the app, which adds new collections, renames renamed ones and marks deleted ones as gone without deleting anything. Use when the user asks to sync, import, re-sync or refresh their Instagram saved collections in Dance Library.
 ---
 
@@ -90,7 +90,7 @@ Claude in Chrome's `javascript_tool` doesn't wait for a Promise (it prints `{}`)
 characters. The collector is made for that: every run returns a short status at once, the work goes on in the page in
 the background, and the result stays in the page until you clear it in step 5.
 
-1. Read `.claude/skills/sync-instagram-collections/collect-saved.js` and run its **whole text** once with
+1. Read `.claude/skills/dl-sync-instagram-collections/collect-saved.js` and run its **whole text** once with
    `javascript_tool` in your tab. It answers at once with `{"status":"collecting","round":1}` (or `"blocked"` or
    `"wrong-page"`, see below). In the background it scrolls to the end of the grid, waiting 6 s each time, then reads
    the grid from the top.

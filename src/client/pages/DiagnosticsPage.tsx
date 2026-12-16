@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import { formatBytes } from '../../shared/format.ts';
+import { formatVersion, versionsDiffer } from '../../shared/version.ts';
 import { api } from '../api.ts';
+import { DEVICE_BUILD } from '../build.ts';
 import { useLoad } from '../hooks.ts';
 import { useI18n } from '../i18n.tsx';
 import { href } from '../router.ts';
 
-/** Diagnostics: tool versions, queue errors, last backup, recent log lines. */
+/** Diagnostics: running version (MAC-3), tool versions, queue errors, last backup, recent log lines. */
 export function DiagnosticsPage() {
   const { t, locale } = useI18n();
   const { data, reload } = useLoad(() => api.diagnostics(), []);
+  const { data: mac } = useLoad(() => api.version(), []);
   const [updating, setUpdating] = useState(false);
   const [output, setOutput] = useState<string | null>(null);
   if (!data) return <p className="muted">{t('common.loading')}</p>;
@@ -17,13 +20,35 @@ export function DiagnosticsPage() {
   return (
     <div data-testid="diagnostics-page" style={{ maxWidth: 1000 }}>
       <h1>{t('diag.title')}</h1>
+      {mac && versionsDiffer(mac, DEVICE_BUILD) && (
+        <div className="warning" role="status" data-testid="version-differs">
+          <p style={{ margin: 0 }}>
+            {t('diag.versionDiffers', {
+              device: formatVersion(DEVICE_BUILD),
+              mac: formatVersion(mac),
+            })}
+          </p>
+          <button type="button" onClick={() => window.location.reload()}>
+            {t('diag.reload')}
+          </button>
+        </div>
+      )}
       <div className="panel">
         <h2 style={{ marginTop: 0 }}>{t('diag.tools')}</h2>
         <table>
           <tbody>
-            <tr>
-              <th>Dance Library</th>
-              <td>{data.appVersion}</td>
+            <tr data-testid="version-mac">
+              <th>{t('diag.onMac')}</th>
+              <td>
+                {mac ? formatVersion(mac) : data.appVersion}
+                {mac?.builtAt && (
+                  <span className="muted"> · {t('diag.builtAt', { when: fmt(mac.builtAt) })}</span>
+                )}
+              </td>
+            </tr>
+            <tr data-testid="version-device">
+              <th>{t('diag.onDevice')}</th>
+              <td>{formatVersion(DEVICE_BUILD)}</td>
             </tr>
             <tr>
               <th>Node.js</th>
