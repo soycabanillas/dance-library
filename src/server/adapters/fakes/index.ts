@@ -58,8 +58,14 @@ export class FakeDownloader implements Downloader {
   readonly probes: string[] = [];
   readonly downloads: string[] = [];
   /** Every probe and download with whether it had a sign-in (COL-1). */
-  readonly calls: { op: 'probe' | 'download'; url: string; signedIn: boolean; sleep: number }[] =
-    [];
+  readonly calls: {
+    op: 'probe' | 'download';
+    url: string;
+    signedIn: boolean;
+    sleep: number;
+    /** When the call started (ms), to check Instagram spacing (COL-10). */
+    at: number;
+  }[] = [];
   /** Next Instagram probe/download fails with this message (COL-10 tests). */
   instagramError: string | null = null;
   readonly thumbnails: string[] = [];
@@ -78,7 +84,13 @@ export class FakeDownloader implements Downloader {
   }
 
   private record(op: 'probe' | 'download', url: string, opts?: ToolOptions): void {
-    this.calls.push({ op, url, signedIn: !!opts?.cookies, sleep: opts?.sleepRequests ?? 0 });
+    this.calls.push({
+      op,
+      url,
+      signedIn: !!opts?.cookies,
+      sleep: opts?.sleepRequests ?? 0,
+      at: Date.now(),
+    });
     const site = parseSourceUrl(url)?.site;
     if (site === 'instagram' && this.instagramError) {
       const message = this.instagramError;
@@ -385,7 +397,12 @@ function fakeIgItems(postCodes: string[]): ListedItem[] {
 
 /** Lists the fake world (see world.ts). Records calls; scripted failures per URL. */
 export class FakeCollectionLister implements CollectionLister {
-  readonly calls: { url: string; signedIn: boolean; sleepRequest?: [number, number] }[] = [];
+  readonly calls: {
+    url: string;
+    signedIn: boolean;
+    sleepRequest?: [number, number];
+    maxPosts?: number;
+  }[] = [];
   private readonly failures = new Map<string, string>();
   /** Extra items per URL, e.g. to simulate new uploads between refreshes. */
   readonly extra = new Map<string, ListedItem[]>();
@@ -396,8 +413,18 @@ export class FakeCollectionLister implements CollectionLister {
     this.failures.set(url, message);
   }
 
-  private check(url: string, opts: ListOptions, sleepRequest?: [number, number]): void {
-    this.calls.push({ url, signedIn: !!opts.cookies, ...(sleepRequest ? { sleepRequest } : {}) });
+  private check(
+    url: string,
+    opts: ListOptions,
+    sleepRequest?: [number, number],
+    maxPosts?: number,
+  ): void {
+    this.calls.push({
+      url,
+      signedIn: !!opts.cookies,
+      ...(sleepRequest ? { sleepRequest } : {}),
+      ...(maxPosts ? { maxPosts } : {}),
+    });
     const f = this.failures.get(url);
     if (f) {
       this.failures.delete(url);
@@ -436,7 +463,7 @@ export class FakeCollectionLister implements CollectionLister {
   }
 
   async instagram(url: string, opts: InstagramListOptions): Promise<void> {
-    this.check(url, opts, opts.sleepRequest);
+    this.check(url, opts, opts.sleepRequest, opts.maxPosts);
     await Promise.resolve();
     const u = new URL(url);
     const parts = u.pathname.split('/').filter(Boolean);

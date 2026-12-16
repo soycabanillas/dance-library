@@ -67,13 +67,20 @@ export function listVolumes(dir: string): Volume[] {
 export class BrewToolUpdater implements ToolUpdater {
   async update(): Promise<{ ok: boolean; output: string }> {
     if (process.env.DL_TEST === '1') throw new Error('Tool updates are disabled in tests');
-    try {
-      const { stdout, stderr } = await run(findTool('brew'), ['upgrade', 'yt-dlp'], {
-        timeoutMs: 10 * 60 * 1000,
-      });
-      return { ok: true, output: (stdout + stderr).trim().slice(-2000) };
-    } catch (e) {
-      return { ok: false, output: e instanceof Error ? e.message : String(e) };
+    // One formula at a time, so a problem with gallery-dl (phase 2) never blocks yt-dlp updates.
+    let ok = true;
+    const out: string[] = [];
+    for (const formula of ['yt-dlp', 'gallery-dl']) {
+      try {
+        const { stdout, stderr } = await run(findTool('brew'), ['upgrade', formula], {
+          timeoutMs: 10 * 60 * 1000,
+        });
+        out.push(`${formula}: ${(stdout + stderr).trim() || 'up to date'}`);
+      } catch (e) {
+        ok = false;
+        out.push(`${formula}: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
+    return { ok, output: out.join('\n').slice(-2000) };
   }
 }

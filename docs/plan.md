@@ -88,12 +88,12 @@ Spec: `docs/specs/collections.md`. Decisions: ADR 0006 (sign-in), 0007 (YouTube)
 
 ### Step 6 — Instagram (COL-3, COL-5, COL-10)
 
-- [ ] gallery-dl listing adapter (print template, streaming parser, fixtures) + fake (COL-3)
-- [ ] Saved, pasted collections and accounts; multi-video posts split per video (COL-3)
-- [ ] Preview: YouTube embedded, Instagram opens the post (COL-5)
-- [ ] Slow pacing; stop on challenge / rate limit / login redirect; Resume (COL-10)
-- [ ] E2E: Instagram collection, the stop banner and resume
-- [ ] Weekly update and Diagnostics include gallery-dl
+- [x] gallery-dl listing adapter (print template, streaming parser, fixtures) + fake (COL-3)
+- [x] Saved, pasted collections and accounts; multi-video posts split per video (COL-3)
+- [x] Preview: YouTube embedded, Instagram opens the post (COL-5)
+- [x] Slow pacing; stop on challenge / rate limit / login redirect; Resume (COL-10)
+- [x] E2E: Instagram collection, the stop banner and resume
+- [x] Weekly update and Diagnostics include gallery-dl
 
 ### Finish phase 2
 
@@ -102,11 +102,6 @@ Spec: `docs/specs/collections.md`. Decisions: ADR 0006 (sign-in), 0007 (YouTube)
 
 ## Deferred
 
-Requirement IDs listed here are allowed to have no test. Each needs a reason. Every phase-1 ID has tests. Phase-2
-IDs are listed while their step is being built and removed as their tests land.
+Requirement IDs listed here are allowed to have no test. Each needs a reason.
 
-| ID     | Reason                                                     |
-| ------ | ---------------------------------------------------------- |
-| COL-3  | Phase 2 in progress (step 6): Instagram tests not finished |
-| COL-5  | Phase 2 in progress (step 6): Instagram tests not finished |
-| COL-10 | Phase 2 in progress (step 6): Instagram tests not finished |
+None: every phase-1 and phase-2 ID has tests.

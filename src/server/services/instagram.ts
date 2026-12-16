@@ -66,6 +66,10 @@ export function createInstagramService(ctx: AppContext) {
       ctx.db.run(
         "UPDATE collections SET refresh_status = 'queued' WHERE site = 'instagram' AND refresh_status = 'stopped' AND EXISTS (SELECT 1 FROM jobs j WHERE j.type = 'collection-refresh' AND j.status = 'paused' AND json_extract(j.payload, '$.collectionId') = collections.id)",
       );
+      // Lists refused while stopped and never listed: the next visit lists them (COL-9).
+      ctx.db.run(
+        "UPDATE collections SET refresh_status = 'never' WHERE site = 'instagram' AND refresh_status = 'stopped' AND last_refreshed_at IS NULL",
+      );
       const resumed = ctx.services.queue.resumeStopped('instagram');
       ctx.log.info({ resumed }, 'Instagram work resumed');
       return { resumed };

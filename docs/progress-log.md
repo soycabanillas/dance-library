@@ -213,3 +213,42 @@ Built on branch `claude/phase-2-collections-9aed43` (a git worktree), not on `ma
   private, age-restricted or members-only. That's less account exposure (ADR 0007).
 - Traceability now covers phases 1 and 2 (`PHASES` in `scripts/check-traceability.ts`). Phase-2 IDs are deferred in
   `docs/plan.md` while their step is being built.
+
+### Step 5b (sign-in, YouTube collections, UI)
+
+- Server: sign-in service (memory with a 60-minute idle limit, one shared read, temp cookie files), yt-dlp listings,
+  migration 0003 (collections, items, account ↔ teacher, `videos.source_account`), refresh and "Find my playlists"
+  jobs, item status, visits, download / add as link with pre-fill, teacher links.
+- Client: Collections page, collection page, Settings › Collections, Instagram stop banner (Collections, a
+  collection, Queue). en/es strings.
+- Tests: synthetic fixtures (`tests/fixtures/listings/`), unit tests for the cookie decryption, parsers, URLs and
+  rules, integration tests for every COL ID, six Playwright flows including phone width. One phase-1 unit test gained
+  `channelId: null` in its expected object (a new field of the parse result; nothing was loosened).
+- **Decision:** temp cookie files live in `<system temp>/dance-library-signin/<hash of the library path>/`, never
+  inside the library, so a backup can't pick one up. Leftovers are deleted when the app starts.
+- **Decision:** Liked videos, Watch later and Saved are stored with English names and shown in your language unless
+  you rename them. The "Add the tag" pre-fill uses the stored name, so it's "Liked videos" in both languages.
+- **Decision:** Instagram titles. yt-dlp calls Instagram videos "Video by …". When the listing has a caption, its
+  first line (up to 100 characters) becomes the title instead. The full caption stays in the description.
+- **Decision:** linking an account to a teacher also matches older videos without a stored account by site and
+  channel name. Those videos then learn their account key, so a later channel rename doesn't matter.
+- **Decision:** thumbnails of collection items are fetched once, at most 3 at a time, and cached in
+  `<library>/.cache/collection-thumbs/`. The backup doesn't copy them (it copies `videos/` and the database).
+- **Decision:** "Add as link" on an item whose download failed turns that video into a link (no second video).
+
+### Step 6 (Instagram)
+
+- gallery-dl listing for Saved, pasted saved collections and accounts. Each video of a multi-video post is its own
+  item (`instagram:<slide shortcode>`, link with `?img_index=n`). Downloading one slide passes `--playlist-items n`
+  to yt-dlp.
+- Pacing and the stop work through a policy on the network queue: Instagram jobs start ≥ 45 s × 1–1.5 apart,
+  gallery-dl waits 8–15 s between requests with retries off, and yt-dlp waits 3 s. A challenge, a 429 / "please
+  wait", or a login redirect stops all Instagram work. Waiting jobs are paused (`jobs.error = 'stopped:instagram'`),
+  refreshes are refused (409), and "Resume Instagram" puts the paused jobs back.
+- **Decision:** after Resume, a collection that was refused while stopped and never listed goes back to "Not listed
+  yet", so the next visit lists it.
+- **Decision:** the weekly tool update runs `brew upgrade` for `yt-dlp` and `gallery-dl` one at a time, so a
+  gallery-dl problem never blocks yt-dlp updates. Diagnostics show the gallery-dl version.
+- **Left as is:** the account key (`source_account`) is in the database and its backup copy, but not in the
+  `video.json` sidecars, which would need a new sidecar format version. A restore from sidecars alone loses it.
+  Teacher matching then falls back to the channel name.

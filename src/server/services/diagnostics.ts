@@ -54,6 +54,16 @@ export function createDiagnosticsService(ctx: AppContext) {
       } catch (e) {
         tools.push({ name: 'yt-dlp', version: null, error: errorMessage(e) });
       }
+      // Instagram listings (COL-3, ADR 0008).
+      try {
+        tools.push({
+          name: 'gallery-dl',
+          version: await ctx.adapters.lister.galleryDlVersion(),
+          error: null,
+        });
+      } catch (e) {
+        tools.push({ name: 'gallery-dl', version: null, error: errorMessage(e) });
+      }
       let diskFreeBytes: number | null;
       try {
         const s = statfsSync(ctx.paths.root);
