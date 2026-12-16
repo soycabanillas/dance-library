@@ -1,4 +1,4 @@
-# Plan — phases 1, 2 and 3
+# Plan — phases 1, 2 and 3, then releases
 
 Checklist mapped to requirement IDs. A step is done when its tasks are checked, `npm run verify` is green and it
 is committed.
@@ -157,8 +157,26 @@ Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: A
 - [x] Phase-3 summary in `docs/progress-log.md`; README › Phones (setup, deployment, manual checklist);
       `docs/traceability.md` regenerated
 
+## After 1.0.0
+
+Each release after 1.0.0 is one PR, built by the protocol in `docs/process.md`.
+
+### 1.1.0 — Maintenance protocol, runbook and version display
+
+- [x] Spec: `docs/process.md`, runbook outline, MAC-3 with acceptance criteria (spec gate)
+- [ ] MAC-3: build info, `GET /api/version`, Diagnostics (Mac and this device, notice, Reload)
+- [ ] Traceability covers § 12; `--release` refuses "In progress" rows
+- [ ] Guards: git hooks (`.githooks/`), Claude Code hooks (`.claude/settings.json`), privacy check, with unit tests
+- [ ] Release tooling: `check:release`, `npm run deploy`, `npm run rollback`, with unit tests
+- [ ] CI on GitHub Actions (Linux); macOS-only parts listed in `docs/testing.md`
+- [ ] Runbook and skills, with a test that cross-checks them; issue and PR templates
+- [ ] CLAUDE.md refreshed; phases' diary moved to `docs/history/`; CHANGELOG 1.0.0 and 1.1.0
+
 ## Deferred
 
-Requirement IDs listed here are allowed to have no test. Each needs a reason.
+Requirement IDs listed here are allowed to have no test. Each needs a reason. An `In progress (<branch>)` row is
+allowed only while that branch is being built: CI refuses it (`docs/process.md` § 5).
 
-None: every phase-1, phase-2 and phase-3 ID has tests.
+| ID    | Reason                                  |
+| ----- | --------------------------------------- |
+| MAC-3 | In progress (chore/process-and-runbook) |

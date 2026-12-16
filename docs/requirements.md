@@ -1,6 +1,6 @@
 # Dance Library — Requirements
 
-_v2 · approved 16 Dec 2026 · plus section 3.12 (Linked videos, LNK-_) added 16 Dec 2026 · phase 2: COL-11 added and COL-3, COL-4, COL-6 amended 16 Dec 2026 · COL-12 added and COL-3 amended 16 Dec 2026 · phase 3: PHN-1, PHN-2, PHN-3 and OFF-2 detailed 16 Dec 2026 (see `docs/progress-log.md`)*
+_v2 · approved 16 Dec 2026 · plus section 3.12 (Linked videos, LNK-_) added 16 Dec 2026 · phase 2: COL-11 added and COL-3, COL-4, COL-6 amended 16 Dec 2026 · COL-12 added and COL-3 amended 16 Dec 2026 · phase 3: PHN-1, PHN-2, PHN-3 and OFF-2 detailed 16 Dec 2026 (see `docs/progress-log.md`) · from 1.0.0 on, changes are listed in § 12 (see `docs/process.md`)_
 
 > Source of truth for what the app does. Change this file (and the matching `docs/specs/*.md`) **before** changing code.
 
@@ -262,3 +262,22 @@ Each step will be usable and tested before the next one starts.
 
 7. **Tailscale access, phone upload, touch controls**
 8. **Home-screen install and offline**
+
+---
+
+## 12. Since 1.0.0
+
+Phases 1–3 above are the app as first built (release 1.0.0). From then on, a new requirement is added here, under
+its area, with the next free number in that area and the version that added it. A changed requirement is edited
+where it is, marked with the version, and listed under "Changes" below. The rules are in `docs/process.md` § 5.
+
+### Running on the Mac (MAC)
+
+- **MAC-3** _(added in 1.1.0)_ **Shows which version is running.** Diagnostics shows the version of the app running
+  on the Mac, with the code commit it was built from, and the version of the app on the device you're looking at. If
+  a phone still runs an older copy of the app, Diagnostics says so and offers to reload it. Scripts can read the
+  version at `/api/version`; the deploy uses it to check that the new version is running.
+
+### Changes
+
+None yet.

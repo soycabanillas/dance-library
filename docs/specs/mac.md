@@ -22,3 +22,25 @@
 - The server listens on 127.0.0.1 only.
 - Requests with a `Host` other than localhost/127.0.0.1/[::1] get 403.
 - Data-changing requests with a foreign `Origin` (or `Sec-Fetch-Site: cross-site`) get 403. No password.
+
+### MAC-3 — Shows which version is running _(added in 1.1.0)_
+
+- **The build records what it was built from.** `npm run build` writes `dist/client/build-info.json`:
+  `{ "version": "1.1.0", "commit": "abc1234", "builtAt": "<ISO time>" }`. `version` comes from `package.json`,
+  `commit` is the 7-character commit of the checkout (`null` if git can't tell), `builtAt` is the build time. The
+  same version and commit are compiled into the app's code, so the app in a browser knows which build it is.
+- **`GET /api/version`** answers `{ "version", "commit", "builtAt" }`:
+  - `version` is the server's own `package.json` version;
+  - `commit` and `builtAt` come from `build-info.json` in the served client folder, or are `null` when there is
+    none (development without a build);
+  - the same access rules as any other read (ADR 0005, ADR 0010); nothing personal in it.
+- **Diagnostics** shows, at the top of the tools table:
+  - **On the Mac:** the server's version, commit and build time, e.g. "1.1.0 (abc1234), built 16 Dec 2026, 19:40";
+  - **On this device:** the version and commit compiled into the app the browser is running.
+- **Different versions:** when the device's version or commit differs from the Mac's (a phone that kept an older
+  copy of the app, or a tab left open across a deploy), Diagnostics shows a notice saying both versions, that the
+  app updates the next time it's opened while connected to the Mac, and a **Reload** button that loads the Mac's
+  version. When they match there's no notice.
+- English and Spanish.
+- **The deploy checks it:** after the restart, `npm run deploy` reads `/api/version` and fails unless `version`
+  and `commit` are the ones it just deployed (`docs/process.md` § 8).
