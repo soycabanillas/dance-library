@@ -23,6 +23,12 @@ export interface StoredSettings {
   'instagram.spacingSeconds': number;
   /** Set when Instagram asked to verify / slow down / sign in: all Instagram work is stopped (COL-10). */
   'instagram.stop': InstagramStop | null;
+  /** Phase 3: phone access through `tailscale serve` (PHN-1, ADR 0010). */
+  'phones.enabled': boolean;
+  'phones.host': string | null;
+  'phones.login': string | null;
+  /** Phase 3: the first N of the practice list are kept offline (OFF-2); 0 = off. */
+  'offline.practiceTopN': number;
 }
 
 export const SETTING_DEFAULTS: StoredSettings = {
@@ -42,6 +48,10 @@ export const SETTING_DEFAULTS: StoredSettings = {
   'instagram.sleepMax': 15,
   'instagram.spacingSeconds': 45,
   'instagram.stop': null,
+  'phones.enabled': false,
+  'phones.host': null,
+  'phones.login': null,
+  'offline.practiceTopN': 10,
 };
 
 export function createSettingsService(ctx: AppContext) {

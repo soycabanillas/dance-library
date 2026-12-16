@@ -195,6 +195,35 @@ export interface Settings {
   libraryRoot: string;
   /** Phase 2 (COL-1, COL-10). */
   collections: CollectionSettings;
+  /** Phase 3: the first N of the practice list are kept offline (OFF-2); 0 = off. */
+  offlinePracticeTopN: number;
+}
+
+// ── Phase 3: phones (PHN) and offline (OFF) ────────────────────────────────────────────────────
+
+/** Phone access (PHN-1, ADR 0010). */
+export interface PhoneAccessStatus {
+  enabled: boolean;
+  /** Phone address, e.g. `mac.tail1234.ts.net`. */
+  host: string | null;
+  /** Tailscale login allowed; null = any user of the tailnet. */
+  login: string | null;
+  /** `https://<host>`, the address to open on the phones. */
+  url: string | null;
+  /** This app's port on the Mac (what `tailscale serve` must forward to). */
+  port: number;
+}
+
+/** What the Tailscale CLI says (PHN-1). */
+export interface TailscaleDetection {
+  installed: boolean;
+  running: boolean;
+  host: string | null;
+  login: string | null;
+  /** `tailscale serve` forwards HTTPS on this Mac's name to this app's port. */
+  serving: boolean;
+  /** Funnel (public internet) is on for this app's port. The app refuses that traffic, but it should be off. */
+  funnel: boolean;
 }
 
 export interface BackupStatus {

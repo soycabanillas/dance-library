@@ -23,10 +23,13 @@ Fastify server  ── src/server/app.ts (security hooks, routes, static client)
    │    ├─ signin         browser sign-in read once, kept in memory, temp cookie files per tool run (phase 2)
    │    ├─ collections    your YouTube / Instagram lists: refresh, items, status, download / add as link (phase 2)
    │    ├─ accounts       account ↔ teacher links (phase 2)
-   │    └─ instagram      pacing policy and the stop after a challenge (phase 2)
+   │    ├─ instagram      pacing policy and the stop after a challenge (phase 2)
+   │    ├─ phones         phone access switch, Tailscale detection (phase 3, ADR 0010)
+   │    ├─ uploads        resumable phone uploads into the Inbox import (phase 3, ADR 0011)
+   │    └─ offline        what phones keep offline: marks + top N of the practice list (phase 3, ADR 0012)
    ├─ domain/*            pure logic, no I/O (unit-tested)
    ├─ adapters/*          yt-dlp, gallery-dl, Chrome sign-in reader, image fetch, ffmpeg, Mac Trash,
-   │                      system info, tool updater (+ fakes)
+   │                      system info, tool updater, Tailscale CLI (+ fakes)
    └─ db/*                node:sqlite wrapper, append-only checksummed migrations
 React client ── src/client (pages, components, hash router, i18n)
 Shared ── src/shared (API types, source URL parsing, i18n dictionaries, player logic)
@@ -118,7 +121,22 @@ them to `POST /api/collections/instagram-sync`. A pure planner (`planInstagramSy
 adds, renames, marks `gone_at` or clears it, and never deletes. New rows aren't listed until first opened, so a sync
 makes no Instagram request from the app. See ADR 0009.
 
-## Phase 3 hooks
+## Phones (phase 3)
 
-- Phones: the API is already the only way the UI talks to the server; CSS is mobile-first; media is served with
-  Range requests. Tailscale only needs an extra allowed host (ADR 0005).
+```
+Phone (Safari / Chrome, or the home-screen app)
+   │  HTTPS https://<mac>.<tailnet>.ts.net   (Tailscale, your devices only)
+   ▼
+tailscale serve on the Mac ──► http://127.0.0.1:4747 (same server; adds Tailscale-User-Login)
+```
+
+- **Access (PHN-1, ADR 0010):** `domain/access.ts` decides every request: local hosts as before, plus the saved phone
+  address while Settings › Phones is on, with Tailscale's identity header. Only local requests may change phone
+  access. The Tailscale CLI is read (never changed) through the `TailscaleCli` adapter.
+- **Upload (PHN-2, ADR 0011):** `POST /api/uploads` → `PATCH` chunks with `Upload-Offset` into
+  `.work/uploads/<id>.part` → the last chunk hands the file to `inbox.importFile` (originals, duplicate by full hash,
+  transcode, New view). A quick fingerprint (`shared/fingerprint.ts`, same code in the browser and Node) gives the
+  duplicate warning before uploading.
+- **Offline (OFF, ADR 0012):** the service worker (`src/client/sw.ts`, built to `/sw.js`) keeps the app shell and
+  answers stored media with Range support. The page's sync (`src/client/offline/*`) stores what `GET /api/offline`
+  lists in Cache Storage. Marks live on the Mac (`videos.keep_offline`).

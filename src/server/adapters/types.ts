@@ -112,6 +112,8 @@ export interface SystemInfo {
   languages(): Promise<string[]>;
   /** External volumes (BAK-1). */
   volumes(): Promise<Volume[]>;
+  /** Free bytes on the disk that holds `path` (PHN-2). */
+  freeBytes(path: string): Promise<number>;
 }
 
 export interface ToolUpdater {
@@ -213,6 +215,16 @@ export interface Clock {
   now(): Date;
 }
 
+// ── Phase 3 ───────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The Tailscale CLI (PHN-1, ADR 0010), read only. Returns the raw JSON of `tailscale status --json` and
+ * `tailscale serve status --json` (null when a command fails), or null when the CLI isn't installed.
+ */
+export interface TailscaleCli {
+  status(): Promise<{ status: unknown; serve: unknown } | null>;
+}
+
 export interface Adapters {
   downloader: Downloader;
   media: MediaTool;
@@ -223,6 +235,7 @@ export interface Adapters {
   signIn: SignInReader;
   lister: CollectionLister;
   images: ImageFetcher;
+  tailscale: TailscaleCli;
 }
 
 export const systemClock: Clock = { now: () => new Date() };

@@ -422,6 +422,26 @@ export const en = {
   'settings.igSpacing': 'Seconds between Instagram downloads (at least)',
   'settings.accountLinks': 'Accounts linked to teachers',
   'settings.noAccountLinks': 'No accounts are linked to teachers.',
+  'settings.phones': 'Phones',
+  'phones.help':
+    'Your phones reach the app through Tailscale at a private https://…ts.net address. Only your own devices can use it, and it needs no password.',
+  'phones.on': 'Phone access is on. On your phones, open:',
+  'phones.off': 'Phone access is off.',
+  'phones.macOnly': 'These settings can only be changed on the Mac.',
+  'phones.detect': 'Find my Tailscale address',
+  'phones.notInstalled':
+    "Tailscale isn't installed on this Mac (or its command-line tool wasn't found). You can type the address instead.",
+  'phones.notRunning': 'Tailscale is installed but not connected. Open Tailscale and sign in.',
+  'phones.serving': 'tailscale serve forwards to this app (port {port}).',
+  'phones.notServing': "tailscale serve doesn't forward to this app yet. In Terminal, run:",
+  'phones.funnel':
+    'Funnel (public internet) is on for this app. The app refuses that traffic, but turn it off with: tailscale funnel reset',
+  'phones.address': 'Phone address',
+  'phones.account': 'Tailscale account allowed (empty: any account in your tailnet)',
+  'phones.turnOn': 'Turn on phone access',
+  'phones.turnOff': 'Turn off',
+  'settings.offline': 'Offline',
+  'settings.offlineTopN': 'Keep the first videos of the practice list offline on phones (0 = off)',
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -1,5 +1,6 @@
 // Real Mac adapters: Trash, languages, volumes, weekly tool updates.
 import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SystemInfo, SystemTrash, ToolUpdater } from './types.ts';
 import type { Volume } from '../../shared/types.ts';
@@ -37,6 +38,11 @@ export class MacSystemInfo implements SystemInfo {
 
   volumes(): Promise<Volume[]> {
     return Promise.resolve(listVolumes('/Volumes'));
+  }
+
+  async freeBytes(path: string): Promise<number> {
+    const s = await statfs(path);
+    return Number(s.bavail) * Number(s.bsize);
   }
 }
 

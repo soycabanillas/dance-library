@@ -21,8 +21,10 @@ import type {
   Loop,
   Marker,
   Original,
+  PhoneAccessStatus,
   QueueState,
   Settings,
+  TailscaleDetection,
   Tag,
   TrashItem,
   VideoCard,
@@ -171,7 +173,9 @@ export const api = {
 
   settings: () => get<Settings>('/api/settings'),
   updateSettings: (
-    p: Partial<Pick<Settings, 'quality' | 'language' | 'downloadSpacingSeconds'>> & {
+    p: Partial<
+      Pick<Settings, 'quality' | 'language' | 'downloadSpacingSeconds' | 'offlinePracticeTopN'>
+    > & {
       inboxPath?: string | null;
       collections?: Partial<CollectionSettings>;
     },
@@ -224,6 +228,12 @@ export const api = {
     ),
   restoreBackup: (from: string) =>
     post<{ count: number; method: string }>('/api/backup/restore', { from }),
+
+  // Phones (PHN-1)
+  phones: () => get<PhoneAccessStatus>('/api/phones'),
+  detectTailscale: () => post<TailscaleDetection>('/api/phones/detect'),
+  updatePhones: (p: { enabled: boolean; host?: string | null; login?: string | null }) =>
+    put<PhoneAccessStatus>('/api/phones', p),
 
   diagnostics: () => get<Diagnostics>('/api/diagnostics'),
   updateTools: () => post<{ ok: boolean; output: string }>('/api/diagnostics/update-tools'),

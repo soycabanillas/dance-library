@@ -85,6 +85,7 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext): voi
         instagramSleepMax: s().settings.get('instagram.sleepMax'),
         instagramSpacingSeconds: s().settings.get('instagram.spacingSeconds'),
       },
+      offlinePracticeTopN: s().settings.get('offline.practiceTopN'),
     };
   };
   app.get('/api/settings', settings);
@@ -95,6 +96,7 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext): voi
         language: z.enum(['auto', 'en', 'es']).optional(),
         inboxPath: z.string().max(1000).nullable().optional(),
         downloadSpacingSeconds: z.number().int().min(0).max(3600).optional(),
+        offlinePracticeTopN: z.number().int().min(0).max(100).optional(),
         collections: z
           .object({
             signInBrowser: z
@@ -144,6 +146,8 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (b.language !== undefined) s().settings.set('language', b.language);
     if (b.downloadSpacingSeconds !== undefined)
       s().settings.set('downloadSpacingSeconds', b.downloadSpacingSeconds);
+    if (b.offlinePracticeTopN !== undefined)
+      s().settings.set('offline.practiceTopN', b.offlinePracticeTopN);
     if (b.inboxPath !== undefined) {
       if (b.inboxPath === null || b.inboxPath === '' || b.inboxPath === ctx.paths.defaultInbox) {
         s().settings.set('inboxPath', null);

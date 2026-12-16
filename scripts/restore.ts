@@ -11,6 +11,7 @@ import { systemClock } from '../src/server/adapters/types.ts';
 import { ChromiumSignInReader } from '../src/server/adapters/signin.ts';
 import { ToolCollectionLister } from '../src/server/adapters/listing.ts';
 import { HttpImageFetcher } from '../src/server/adapters/images.ts';
+import { TailscaleCommand } from '../src/server/adapters/tailscale.ts';
 
 const { values } = parseArgs({ options: { from: { type: 'string' }, to: { type: 'string' } } });
 if (!values.from || !values.to) {
@@ -30,6 +31,7 @@ const ctx = createContext({
     signIn: new ChromiumSignInReader(),
     lister: new ToolCollectionLister(),
     images: new HttpImageFetcher(),
+    tailscale: new TailscaleCommand(),
   },
   logToStdout: false,
 });

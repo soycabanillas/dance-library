@@ -125,8 +125,8 @@ Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: A
 
 ### Step 7c — Phone access (PHN-1)
 
-- [ ] Host, origin and Tailscale identity checks (pure, unit-tested) with the phone access settings
-- [ ] Tailscale CLI adapter (status, serve status) + fake; Settings › Phones (Mac only)
+- [x] Host, origin and Tailscale identity checks (pure, unit-tested) with the phone access settings
+- [x] Tailscale CLI adapter (status, serve status) + fake; Settings › Phones (Mac only)
 
 ### Step 7d — Phone upload (PHN-2)
 
@@ -164,7 +164,6 @@ tests. Phase-3 IDs are listed while their step is being built and removed as the
 
 | ID    | Reason                                     |
 | ----- | ------------------------------------------ |
-| PHN-1 | Phase 3 in progress (step 7c): no code yet |
 | PHN-2 | Phase 3 in progress (step 7d): no code yet |
 | PHN-3 | Phase 3 in progress (step 7e): no code yet |
 | OFF-1 | Phase 3 in progress (step 8): no code yet  |

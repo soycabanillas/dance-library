@@ -9,6 +9,7 @@ import { systemClock } from './adapters/types.ts';
 import { ChromiumSignInReader } from './adapters/signin.ts';
 import { ToolCollectionLister } from './adapters/listing.ts';
 import { HttpImageFetcher } from './adapters/images.ts';
+import { TailscaleCommand } from './adapters/tailscale.ts';
 
 const config = loadConfig();
 const ctx = createContext({
@@ -23,6 +24,7 @@ const ctx = createContext({
     signIn: new ChromiumSignInReader(),
     lister: new ToolCollectionLister(),
     images: new HttpImageFetcher(),
+    tailscale: new TailscaleCommand(),
   },
   logToStdout: true,
 });

@@ -24,6 +24,7 @@ import { createSignInService } from './services/signin.ts';
 import { createAccountsService } from './services/accounts.ts';
 import { createInstagramService } from './services/instagram.ts';
 import { createCollectionsService } from './services/collections.ts';
+import { createPhonesService } from './services/phones.ts';
 import { errorMessage } from './errors.ts';
 
 export interface Services {
@@ -44,6 +45,7 @@ export interface Services {
   accounts: ReturnType<typeof createAccountsService>;
   instagram: ReturnType<typeof createInstagramService>;
   collections: ReturnType<typeof createCollectionsService>;
+  phones: ReturnType<typeof createPhonesService>;
 }
 
 export interface AppContext {
@@ -158,6 +160,7 @@ export function createContext(opts: {
     accounts: createAccountsService(ctx),
     instagram: createInstagramService(ctx),
     collections: createCollectionsService(ctx),
+    phones: createPhonesService(ctx),
   } satisfies Services);
 
   ctx.services.processing.registerJobs();

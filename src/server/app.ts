@@ -1,12 +1,7 @@
 // Fastify app: localhost-only guards (MAC-2, ADR 0005), JSON API, media files, built client.
 import { existsSync } from 'node:fs';
 import fastifyStatic from '@fastify/static';
-import Fastify, {
-  LogController,
-  type FastifyBaseLogger,
-  type FastifyInstance,
-  type FastifyRequest,
-} from 'fastify';
+import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import type { AppContext } from './context.ts';
 import { AppError } from './errors.ts';
@@ -14,28 +9,17 @@ import { registerVideoRoutes } from './routes/videos.ts';
 import { registerLibraryRoutes } from './routes/library.ts';
 import { registerSystemRoutes } from './routes/system.ts';
 import { registerCollectionRoutes } from './routes/collections.ts';
+import { registerPhoneRoutes } from './routes/phones.ts';
+import { checkAccess, type AccessRefusal } from './domain/access.ts';
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+// The access rules live in domain/access.ts (pure, unit-tested); these re-exports keep the MAC-2 tests' imports.
+export { hostName, isCrossSite } from './domain/access.ts';
 
-/** Host header without port. */
-export function hostName(host: string | undefined): string {
-  if (!host) return '';
-  if (host.startsWith('[')) return host.slice(0, host.indexOf(']') + 1);
-  return host.split(':')[0]!.toLowerCase();
-}
-
-/** True for requests that may change data and come from another site (MAC-2). */
-export function isCrossSite(req: Pick<FastifyRequest, 'method' | 'headers'>): boolean {
-  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return false;
-  if (req.headers['sec-fetch-site'] === 'cross-site') return true;
-  const origin = req.headers.origin;
-  if (!origin || origin === 'null') return origin === 'null';
-  try {
-    return !LOCAL_HOSTS.has(hostName(new URL(origin).host));
-  } catch {
-    return true;
-  }
-}
+const REFUSALS: Record<AccessRefusal, string> = {
+  host: 'Only your own devices can use Dance Library',
+  identity: 'Only your own devices can use Dance Library',
+  'cross-site': 'Cross-site requests are not allowed',
+};
 
 export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   // Typed as the base logger so route plugins accept the instance (FastifyInstance is generic over it).
@@ -46,16 +30,13 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     bodyLimit: 1024 * 1024,
   });
 
+  // Local requests (MAC-2, ADR 0005) and, while phone access is on, the phone address through
+  // `tailscale serve` with Tailscale's identity header (PHN-1, ADR 0010).
   app.addHook('onRequest', async (req, reply) => {
-    if (!LOCAL_HOSTS.has(hostName(req.headers.host))) {
-      return reply
-        .code(403)
-        .send({ error: 'forbidden', message: 'Only this Mac can use Dance Library' });
-    }
-    if (isCrossSite(req)) {
-      return reply
-        .code(403)
-        .send({ error: 'forbidden', message: 'Cross-site requests are not allowed' });
+    const decision = checkAccess(req, ctx.services.phones.access());
+    if (!decision.ok) {
+      if (decision.reason !== 'host') req.log.warn({ reason: decision.reason }, 'request refused');
+      return reply.code(403).send({ error: 'forbidden', message: REFUSALS[decision.reason] });
     }
   });
 
@@ -92,6 +73,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   registerLibraryRoutes(app, ctx);
   registerSystemRoutes(app, ctx);
   registerCollectionRoutes(app, ctx);
+  registerPhoneRoutes(app, ctx);
 
   if (existsSync(ctx.config.clientDir)) {
     await app.register(fastifyStatic, {

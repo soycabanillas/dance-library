@@ -15,6 +15,7 @@ import {
   FakeImageFetcher,
   FakeSignInReader,
   FakeSystemInfo,
+  FakeTailscale,
   FakeToolUpdater,
   FakeTrash,
 } from '../../src/server/adapters/fakes/index.ts';
@@ -40,6 +41,7 @@ export interface Harness {
   signIn: FakeSignInReader;
   lister: FakeCollectionLister;
   images: FakeImageFetcher;
+  tailscale: FakeTailscale;
   clock: Clock;
   /** Lazily built Fastify app for HTTP-level tests. */
   app(): Promise<FastifyInstance>;
@@ -84,6 +86,7 @@ export function createHarness(
   const signIn = new FakeSignInReader();
   const lister = new FakeCollectionLister();
   const images = new FakeImageFetcher();
+  const tailscale = new FakeTailscale();
   const clock = opts.clock === 'fake' ? new FakeClock() : (opts.clock ?? systemClock);
   mkdirSync(join(base, 'volumes'), { recursive: true });
   const ctx = createContext({
@@ -98,6 +101,7 @@ export function createHarness(
       signIn,
       lister,
       images,
+      tailscale,
       ...opts.live,
     },
   });
@@ -114,6 +118,7 @@ export function createHarness(
     signIn,
     lister,
     images,
+    tailscale,
     clock,
     async app() {
       app ??= await buildApp(ctx);

@@ -18,6 +18,7 @@ import type {
   SignInReader,
   SystemInfo,
   SystemTrash,
+  TailscaleCli,
   ToolOptions,
   ToolUpdater,
 } from '../types.ts';
@@ -249,11 +250,54 @@ export class FakeTrash implements SystemTrash {
 export class FakeSystemInfo implements SystemInfo {
   langs: string[] = ['en-US'];
   vols: Volume[] = [];
+  /** Free space reported for every path (PHN-2). */
+  free = 500 * 1024 ** 3;
   languages(): Promise<string[]> {
     return Promise.resolve(this.langs);
   }
   volumes(): Promise<Volume[]> {
     return Promise.resolve(this.vols);
+  }
+  freeBytes(): Promise<number> {
+    return Promise.resolve(this.free);
+  }
+}
+
+/**
+ * Tailscale CLI stand-in (PHN-1). By default it's installed, running and signed in as `dancer@example.test` on
+ * `dance-mac.tailnet-example.ts.net`, with `tailscale serve` forwarding to `servePort` (null = nothing served).
+ */
+export class FakeTailscale implements TailscaleCli {
+  installed = true;
+  state = 'Running';
+  dnsName = 'dance-mac.tailnet-example.ts.net.';
+  login = 'dancer@example.test';
+  servePort: number | null = null;
+  funnel = false;
+  calls = 0;
+  status(): Promise<{ status: unknown; serve: unknown } | null> {
+    this.calls++;
+    if (!this.installed) return Promise.resolve(null);
+    const host = this.dnsName.replace(/\.$/, '');
+    return Promise.resolve({
+      status: {
+        BackendState: this.state,
+        Self: { DNSName: this.dnsName, UserID: 7, HostName: 'dance-mac' },
+        User: { '7': { ID: 7, LoginName: this.login, DisplayName: 'Dancer' } },
+      },
+      serve:
+        this.servePort === null
+          ? {}
+          : {
+              TCP: { '443': { HTTPS: true } },
+              Web: {
+                [`${host}:443`]: {
+                  Handlers: { '/': { Proxy: `http://127.0.0.1:${this.servePort}` } },
+                },
+              },
+              ...(this.funnel ? { AllowFunnel: { [`${host}:443`]: true } } : {}),
+            },
+    });
   }
 }
 

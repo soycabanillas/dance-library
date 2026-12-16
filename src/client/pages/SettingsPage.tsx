@@ -7,6 +7,7 @@ import type {
   SignInBrowser,
 } from '../../shared/types.ts';
 import { BROWSER_LABEL } from '../components/CollectionBits.tsx';
+import { PhonesPanel } from '../components/PhonesPanel.tsx';
 import { api } from '../api.ts';
 import { useInterval, useLoad, useToast } from '../hooks.ts';
 import { useI18n } from '../i18n.tsx';
@@ -145,6 +146,28 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
           <span>{t('settings.libraryRoot')}</span>
           <code>{s.libraryRoot}</code>
         </div>
+      </div>
+
+      <h2>{t('settings.phones')}</h2>
+      <PhonesPanel toast={showToast} />
+
+      <h2>{t('settings.offline')}</h2>
+      <div className="panel">
+        <label className="field">
+          <span>{t('settings.offlineTopN')}</span>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            defaultValue={s.offlinePracticeTopN}
+            data-testid="offline-top-n"
+            onBlur={(e) => {
+              const n = Number(e.target.value);
+              if (Number.isInteger(n) && n >= 0 && n <= 100 && n !== s.offlinePracticeTopN)
+                void save({ offlinePracticeTopN: n });
+            }}
+          />
+        </label>
       </div>
 
       <h2>{t('settings.collections')}</h2>

@@ -429,4 +429,26 @@ export const es: Record<MessageKey, string> = {
   'settings.igSpacing': 'Segundos entre descargas de Instagram (como mínimo)',
   'settings.accountLinks': 'Cuentas vinculadas a profesores',
   'settings.noAccountLinks': 'No hay cuentas vinculadas a profesores.',
+  'settings.phones': 'Teléfonos',
+  'phones.help':
+    'Tus teléfonos llegan a la app a través de Tailscale, en una dirección privada https://…ts.net. Solo tus dispositivos pueden usarla, y no hace falta contraseña.',
+  'phones.on': 'El acceso desde teléfonos está activado. En tus teléfonos, abre:',
+  'phones.off': 'El acceso desde teléfonos está desactivado.',
+  'phones.macOnly': 'Estos ajustes solo se pueden cambiar en el Mac.',
+  'phones.detect': 'Buscar mi dirección de Tailscale',
+  'phones.notInstalled':
+    'Tailscale no está instalado en este Mac (o no se encontró su herramienta de línea de comandos). Puedes escribir la dirección.',
+  'phones.notRunning':
+    'Tailscale está instalado pero no conectado. Abre Tailscale e inicia sesión.',
+  'phones.serving': 'tailscale serve reenvía a esta app (puerto {port}).',
+  'phones.notServing': 'tailscale serve aún no reenvía a esta app. En Terminal, ejecuta:',
+  'phones.funnel':
+    'Funnel (internet público) está activado para esta app. La app rechaza ese tráfico, pero desactívalo con: tailscale funnel reset',
+  'phones.address': 'Dirección para el teléfono',
+  'phones.account': 'Cuenta de Tailscale permitida (vacío: cualquier cuenta de tu tailnet)',
+  'phones.turnOn': 'Activar el acceso desde teléfonos',
+  'phones.turnOff': 'Desactivar',
+  'settings.offline': 'Sin conexión',
+  'settings.offlineTopN':
+    'Guardar sin conexión en los teléfonos los primeros vídeos de la lista de práctica (0 = no)',
 };

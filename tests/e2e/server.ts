@@ -31,6 +31,9 @@ const config = {
   driveCheckMs: 60 * 60 * 1000,
 };
 const system = new fakes.FakeSystemInfo();
+// Tailscale is "installed" and `tailscale serve` forwards to this server (PHN-1).
+const tailscale = new fakes.FakeTailscale();
+tailscale.servePort = Number(values.port);
 system.vols = [{ name: 'BackupDrive', path: drive }];
 const ctx = createContext({
   config,
@@ -44,6 +47,7 @@ const ctx = createContext({
     signIn: new fakes.FakeSignInReader(),
     lister: new fakes.FakeCollectionLister(),
     images: new fakes.FakeImageFetcher(),
+    tailscale,
   },
 });
 ctx.services.settings.set('downloadSpacingSeconds', 0);
