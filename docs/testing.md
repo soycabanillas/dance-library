@@ -7,7 +7,7 @@
 | Unit        | Vitest     | `tests/unit`        | Pure logic: shrink plan, URL parsing, filters, practice order, clips, trash, backup plan, keymap, i18n parity, migrations lock, traceability parser                                                                    | yes                          |
 | Integration | Vitest     | `tests/integration` | HTTP API via `fastify.inject()` + real SQLite in a temp dir + **real ffmpeg** on tiny videos generated with `testsrc`; fake yt-dlp, fake Trash, fake drives                                                            | yes                          |
 | E2E         | Playwright | `tests/e2e`         | Main flows in Google Chrome against `tests/e2e/server.ts` (temp library, fakes): import, add link, categorize, filter, practice tools, markers, clips, trash/restore, backup/restore, language switch, narrow viewport | yes                          |
-| Live        | Vitest     | `tests/live`        | Real yt-dlp against public YouTube (metadata, one small download)                                                                                                                                                      | **no** (`npm run test:live`) |
+| Live        | Vitest     | `tests/live`        | Real yt-dlp against public YouTube (metadata, one small download); with `DL_LIVE_ACCOUNTS=1`, your Chrome sign-in, Liked videos, Instagram Saved (first page) and one Instagram download                               | **no** (`npm run test:live`) |
 
 ## Rules
 
@@ -30,6 +30,14 @@
 - **Login item:** `tests/unit/launchd.test.ts` renders the plist into a temp folder and runs `plutil -lint`; the
   install scripts are only syntax-checked (`sh -n`), never run.
 - **Live tests** use "Me at the zoo" (YouTube `jNQXAC9IVRw`, 19 s, under 1 MB) and only run when `DL_LIVE_TESTS=1`.
+- **Live account tests** (`tests/live/collections.test.ts`) run only with `DL_LIVE_ACCOUNTS=1` as well. They read the
+  real Chrome sign-in (one Keychain prompt), list Liked videos, list at most 12 Instagram Saved posts with the real
+  pacing, and download one video into a temp library. Assertions never print titles or captions.
+- **Collections (phase 2):** the sign-in reader, the listing tools and the thumbnail fetcher have fakes
+  (`FakeSignInReader`, `FakeCollectionLister`, `FakeImageFetcher`) over a small synthetic YouTube and Instagram world
+  (`src/server/adapters/fakes/world.ts`), so listing and downloading agree. The real sign-in reader refuses to run when
+  `DL_TEST=1`. Listing parsers are tested against synthetic tool output in `tests/fixtures/listings/` (no real
+  usernames, IDs, cookies or captions). Instagram job spacing is 0 in tests, except one test that sets 1 s.
 
 ## Adding a feature
 

@@ -19,9 +19,14 @@ Fastify server  ── src/server/app.ts (security hooks, routes, static client)
    │    ├─ trash          app trash, 30-day purge
    │    ├─ backup         backup, drive watcher, restore
    │    ├─ sidecars       video.json writer/reader
-   │    └─ diagnostics    tool versions, queue errors, logs, disk
+   │    ├─ diagnostics    tool versions, queue errors, logs, disk
+   │    ├─ signin         browser sign-in read once, kept in memory, temp cookie files per tool run (phase 2)
+   │    ├─ collections    your YouTube / Instagram lists: refresh, items, status, download / add as link (phase 2)
+   │    ├─ accounts       account ↔ teacher links (phase 2)
+   │    └─ instagram      pacing policy and the stop after a challenge (phase 2)
    ├─ domain/*            pure logic, no I/O (unit-tested)
-   ├─ adapters/*          yt-dlp, ffmpeg, Mac Trash, system info, tool updater (+ fakes)
+   ├─ adapters/*          yt-dlp, gallery-dl, Chrome sign-in reader, image fetch, ffmpeg, Mac Trash,
+   │                      system info, tool updater (+ fakes)
    └─ db/*                node:sqlite wrapper, append-only checksummed migrations
 React client ── src/client (pages, components, hash router, i18n)
 Shared ── src/shared (API types, source URL parsing, i18n dictionaries, player logic)
@@ -47,6 +52,9 @@ logger and services. Tests and the E2E server build the same context with fakes 
 | `settings`           | Key → JSON value (quality, language, inbox folder, backup drive, download spacing, …).                                                                                                                                               |
 | `backup_runs`        | History of backups (BAK-5, diagnostics).                                                                                                                                                                                             |
 | `schema_migrations`  | Applied migrations with checksums.                                                                                                                                                                                                   |
+| `collections`        | Phase 2: one row per list you browse (Liked videos, Watch later, Saved, a playlist, channel, account or saved collection): site, kind, URL, name, refresh status, visits, remembered pre-fill, hidden.                               |
+| `collection_items`   | Phase 2: what the last listing showed, keyed by source key (`youtube:<id>`, `instagram:<shortcode>`), with title, author, account, thumbnail URL, first seen and removed.                                                            |
+| `account_teachers`   | Phase 2: account key (`youtube:channel:UC…`, `instagram:<user>`) → Teacher value. `videos.source_account` stores the account of each new video.                                                                                      |
 
 ## Library folder layout
 
@@ -64,6 +72,7 @@ logger and services. Tests and the E2E server build the same context with fakes 
   .trash/<trash item id>/       files moved out by "keep as link only" (LNK-5)
   .work/<id>/                   downloads and temp files while processing
   logs/app.log                  structured JSON log (pino); app.1.log is the previous one
+  .cache/collection-thumbs/     thumbnails of collection items (phase 2; not backed up, refetched when missing)
 ```
 
 Config that must live outside the library (where the library is, the port) is read from environment
@@ -92,9 +101,17 @@ copy metadata and shifted markers → original goes to app trash; practice list 
 sidecars, snapshots the DB with `VACUUM INTO`, removes folders only for videos purged from the app trash.
 Restore copies back and reopens the database (or rebuilds it from sidecars).
 
-## Phase 2/3 hooks
+**Collections (COL, phase 2):** opening a collection records a visit and lists it if it was never listed. A
+`collection-refresh` job (network queue) asks the sign-in service for cookies (one Keychain prompt per session, then
+memory), writes them to a 0600 temp file, runs yt-dlp (`--flat-playlist`) or gallery-dl (Instagram, streamed, slow),
+deletes the file, and merges the listing into `collection_items` (new rows get `first_seen_at`; missing ones are
+marked removed only when the listing succeeded). Item status is derived on read from `videos` and `jobs`
+(Downloaded / Linked / In queue / Not in library). "Download" and "Add as link" go through the same `resolve` job as
+pasted links, with the pre-fill and the item's site; an existing linked or failed video is upgraded instead.
+Instagram jobs follow a queue policy: spaced out, and stopped (waiting jobs paused) at the first challenge, rate limit
+or login redirect until you press Resume. See ADRs 0006–0008.
 
-- New download sources (gallery-dl, browser cookies) are new adapters; collection browsing is a new service and
-  page that reuses `adding` and the queues.
+## Phase 3 hooks
+
 - Phones: the API is already the only way the UI talks to the server; CSS is mobile-first; media is served with
   Range requests. Tailscale only needs an extra allowed host (ADR 0005).

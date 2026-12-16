@@ -151,7 +151,8 @@ export class ChromiumSignInReader implements SignInReader {
     domains: readonly string[],
     signal?: AbortSignal,
   ): Promise<BrowserCookie[]> {
-    if (process.env.DL_TEST === '1') {
+    // Tests never read the real browser, except the opt-in live account tests (`DL_LIVE_ACCOUNTS=1`).
+    if (process.env.DL_TEST === '1' && process.env.DL_LIVE_ACCOUNTS !== '1') {
       throw new SignInError('unsupported', 'Reading the browser sign-in is disabled in tests');
     }
     const info = CHROMIUM_BROWSERS[browser];

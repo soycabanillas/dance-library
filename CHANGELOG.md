@@ -24,3 +24,9 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
   with an automatic mode; localhost-only server; login item scripts (not installed); weekly yt-dlp update.
 - Live yt-dlp test (`npm run test:live`), traceability matrix (`docs/traceability.md`), README sections for start at
   login and restore.
+- Collections (phase 2): browse your YouTube Liked videos, Watch later, playlists and channels, and Instagram Saved,
+  saved collections (pasted once) and accounts, inside the app. Status per item (Downloaded / Linked / In queue / Not
+  in library), "Not in library" filter, "New since last visit", download or add as link one, a selection or all,
+  remembered tags and categories, account ↔ teacher links, YouTube preview in the app. Uses your Chrome sign-in (one
+  Keychain prompt per session, kept in memory, no passwords). Instagram is slow on purpose and stops all Instagram
+  work at the first verification check until you resume. gallery-dl is in Diagnostics and the weekly update.

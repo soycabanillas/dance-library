@@ -20,6 +20,7 @@ import {
 } from '../../src/server/adapters/fakes/index.ts';
 import {
   systemClock,
+  type Adapters,
   type Clock,
   type Downloader,
   type MediaTool,
@@ -61,6 +62,8 @@ export function createHarness(
     media?: MediaTool;
     /** Real downloader for live tests; the fake otherwise (exposed as `h.downloader` only when fake). */
     downloader?: Downloader;
+    /** Real sign-in reader, lister and image fetcher for the live account tests (phase 2). */
+    live?: Partial<Pick<Adapters, 'signIn' | 'lister' | 'images'>>;
     config?: Partial<AppConfig>;
     libraryRoot?: string;
     startQueue?: boolean;
@@ -95,6 +98,7 @@ export function createHarness(
       signIn,
       lister,
       images,
+      ...opts.live,
     },
   });
   ctx.services.settings.set('downloadSpacingSeconds', 0);

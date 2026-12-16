@@ -97,8 +97,8 @@ Spec: `docs/specs/collections.md`. Decisions: ADR 0006 (sign-in), 0007 (YouTube)
 
 ### Finish phase 2
 
-- [ ] `npm run test:live` with your accounts (minimal), once
-- [ ] Phase-2 summary in `docs/progress-log.md`; `docs/traceability.md` regenerated; README
+- [x] `npm run test:live` with your accounts (minimal), once
+- [x] Phase-2 summary in `docs/progress-log.md`; `docs/traceability.md` regenerated; README
 
 ## Deferred
 

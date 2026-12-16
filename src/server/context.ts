@@ -134,6 +134,8 @@ export function createContext(opts: {
     },
     async close() {
       await ctx.stopBackground();
+      // No tool runs any more: remove this library's temp cookie folder (COL-1).
+      ctx.services.signIn.cleanupLeftovers();
       ctx.db.close();
     },
   };

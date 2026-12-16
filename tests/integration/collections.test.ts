@@ -131,6 +131,13 @@ describe('sign-in from the browser (COL-1)', () => {
     writeFileSync(leftover, 'x');
     h.ctx.services.signIn.cleanupLeftovers();
     expect(existsSync(leftover)).toBe(false);
+    // Closing the app removes this library's temp folder too.
+    await refresh(id);
+    const temp = h.ctx.services.signIn.tempRoot();
+    expect(existsSync(temp)).toBe(true);
+    await h.close();
+    expect(existsSync(temp)).toBe(false);
+    h = await createHarness({ startQueue: true }); // for afterEach
   });
 
   it('COL-1: cookies never reach the database, job payloads, errors or logs', async () => {

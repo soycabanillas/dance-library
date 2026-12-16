@@ -2,7 +2,8 @@
 
 A personal web app for swing dance videos: download or link videos from YouTube, Instagram and other sites, import
 phone videos from an Inbox folder, organize them with categories and tags, and practice with a mirror, slow motion,
-A/B loops and markers. Phase 1 runs on this Mac and is used from a browser at <http://localhost:4747>.
+A/B loops and markers. Phase 2 adds **Collections**: browse your YouTube and Instagram lists inside the app and
+download or link the videos you pick. It runs on this Mac and is used from a browser at <http://localhost:4747>.
 
 Requirements: [docs/requirements.md](docs/requirements.md). How it is built: [docs/architecture.md](docs/architecture.md).
 
@@ -10,7 +11,8 @@ Requirements: [docs/requirements.md](docs/requirements.md). How it is built: [do
 
 - macOS with Node.js 24 or newer (runs the TypeScript sources directly)
 - `ffmpeg` and `ffprobe` (`brew install ffmpeg`)
-- `yt-dlp` (`brew install yt-dlp`), kept up to date by the app once a week
+- `yt-dlp` (`brew install yt-dlp`) and, for Instagram collections, `gallery-dl` (`brew install gallery-dl`), both
+  kept up to date by the app once a week
 - Google Chrome, for the end-to-end tests
 
 ## Run it
@@ -45,22 +47,37 @@ The agent runs `node src/server/main.ts` from this folder with Homebrew on its `
 `<library>/logs/service.out.log` and `service.err.log`. In Safari, File › Add to Dock turns
 <http://localhost:4747> into a Dock app.
 
+### Collections (your YouTube and Instagram lists)
+
+Open **Collections**. Liked videos, Watch later and Instagram Saved are there from the start. "Find my playlists" adds
+your YouTube playlists. Paste a link to add a playlist, a channel, an Instagram account or an Instagram saved
+collection (open it in the browser and copy the link).
+
+- **Sign-in:** the app uses your browser's sign-in (Chrome, profile `Default`; change it in Settings › Collections).
+  macOS asks once per session for "Chrome Safe Storage": choose **Allow**, not Always Allow. The sign-in stays in
+  memory only, is forgotten after 60 minutes unused, and no password is ever asked for or stored. See
+  [ADR 0006](docs/decisions/0006-signin-from-browser.md).
+- **Instagram is slow on purpose,** and it stops all Instagram work at the first verification check, "please wait"
+  or login page. A banner then says what to do, with **Resume Instagram**
+  ([ADR 0008](docs/decisions/0008-instagram-with-gallery-dl.md)).
+
 ## Commands
 
-| Command                   | What it does                                                                        |
-| ------------------------- | ----------------------------------------------------------------------------------- |
-| `npm start`               | Build the web client and start the app on port 4747                                 |
-| `npm run dev`             | Server with auto-restart (port 4748) + Vite dev server (port 5173), dev library     |
-| `npm run verify`          | Everything that must pass before a commit: types, lint, format, tests, traceability |
-| `npm test`                | Unit + integration tests (Vitest)                                                   |
-| `npm run test:e2e`        | Browser tests (Playwright, installed Chrome)                                        |
-| `npm run test:live`       | Real yt-dlp against YouTube (network; not part of verify)                           |
-| `npm run trace`           | Check every phase-1 requirement ID has a test (`trace:report` writes a matrix)      |
-| `npm run migrations:lock` | Record the checksum of a new database migration                                     |
+| Command                                | What it does                                                                                   |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `npm start`                            | Build the web client and start the app on port 4747                                            |
+| `npm run dev`                          | Server with auto-restart (port 4748) + Vite dev server (port 5173), dev library                |
+| `npm run verify`                       | Everything that must pass before a commit: types, lint, format, tests, traceability            |
+| `npm test`                             | Unit + integration tests (Vitest)                                                              |
+| `npm run test:e2e`                     | Browser tests (Playwright, installed Chrome)                                                   |
+| `npm run test:live`                    | Real yt-dlp against YouTube (network; not part of verify)                                      |
+| `DL_LIVE_ACCOUNTS=1 npm run test:live` | Also your accounts: Liked videos, Instagram Saved (first page), one download (Keychain prompt) |
+| `npm run trace`                        | Check every phase-1 and phase-2 requirement ID has a test (`trace:report` writes a matrix)     |
+| `npm run migrations:lock`              | Record the checksum of a new database migration                                                |
 
 ## Where things are
 
-- `src/server` — Fastify API, services, SQLite, adapters for ffmpeg / yt-dlp / Trash
+- `src/server` — Fastify API, services, SQLite, adapters for ffmpeg / yt-dlp / gallery-dl / browser sign-in / Trash
 - `src/client` — React app (mobile-first, English and Spanish)
 - `src/shared` — types, link parsing, player logic, translations
 - `docs/` — requirements, specs per area (Given/When/Then per ID), decisions (ADRs), plan, progress log, testing

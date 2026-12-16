@@ -137,7 +137,7 @@ export function createSignInService(ctx: AppContext) {
   }
 
   const service = {
-    /** Removes cookie files left over by a crash (called at start). */
+    /** Removes this library's temp cookie folder: at start (leftovers of a crash) and at close. */
     cleanupLeftovers(): void {
       rmSync(tempRoot, { recursive: true, force: true });
     },

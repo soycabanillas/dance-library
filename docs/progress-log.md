@@ -252,3 +252,91 @@ Built on branch `claude/phase-2-collections-9aed43` (a git worktree), not on `ma
 - **Left as is:** the account key (`source_account`) is in the database and its backup copy, but not in the
   `video.json` sidecars, which would need a new sidecar format version. A restore from sidecars alone loses it.
   Teacher matching then falls back to the channel name.
+
+### Finish
+
+- `tests/live/collections.test.ts`: your Chrome sign-in, Liked videos, the first page (≤ 12 posts) of Instagram
+  Saved with the real pacing, and one Instagram download into a temp library. It runs only with
+  `DL_LIVE_ACCOUNTS=1 npm run test:live` and never in verify. To allow it, the real sign-in reader also runs under
+  `DL_TEST=1` when `DL_LIVE_ACCOUNTS=1` is set.
+- **Live run at the end:** `DL_LIVE_ACCOUNTS=1 npm run test:live` passed all 4 tests in 94 s: the phase-1 YouTube
+  probe and download; Liked videos listed with the Chrome sign-in; the first page of Instagram Saved listed with the
+  real pacing; one Instagram video downloaded and shrunk. No challenge, and no cookie file left behind.
+- Fixed after that run: each test library left an empty 0700 folder in the system temp dir (its cookie run folders
+  were deleted, but not the folder itself). The app now removes its temp cookie folder on close as well as at start.
+  A test covers it, and the 142 empty folders from earlier test runs were deleted.
+- `docs/traceability.md` regenerated (66 IDs). README, architecture, testing and CHANGELOG updated.
+
+## Phase-2 summary
+
+**Phase 2 (Collections) is done on branch `claude/phase-2-collections-9aed43`.** It is not merged and nothing was
+pushed. All 11 COL IDs are implemented and traced to passing tests. `npm run verify` is green: types, lint, format,
+228 unit and integration tests in 30 files, 20 Playwright tests in Chrome, and traceability for 66/66 IDs of phases
+1 and 2. The running login item, `~/Movies/Dance Library` and the `main` checkout were not touched.
+
+### What works
+
+- **Collections page:** Liked videos, Watch later and Instagram Saved are there from the start. "Find my playlists"
+  adds your YouTube playlists. Paste a link to add a playlist, a channel, an Instagram account (newest 300 posts) or
+  an Instagram saved collection (named from its link; rename it). Lists are stored and refreshed in the background,
+  on first open and with Refresh.
+- **A collection:** thumbnails, title, author and length; status per item (Downloaded / Linked / In queue / Not in
+  library); a "Not in library" filter; "New since your last visit"; Download or Add as link for one item, a
+  selection, or all. Linked or failed videos are upgraded rather than duplicated, and trashed ones are restored.
+  Pre-fill (the collection name as a tag, plus categories) can be remembered per collection. YouTube previews play
+  inside the app; Instagram items open the post.
+- **Teachers:** link an account or channel to a Teacher value once; every new video from it gets that value, and
+  "Also add to N videos" applies it to older ones.
+- **Sign-in:** read from Chrome (Default profile; Settings › Collections) once per session, kept in memory only,
+  forgotten after 60 minutes unused or with "Forget now". No password is ever asked for or stored. Tools get cookies
+  through a 0600 temp file deleted after each run.
+- **Instagram, carefully:** jobs ≥ 45 s apart, 8–15 s between listing requests, 3 s between yt-dlp requests, no
+  retries. At the first challenge, rate limit or login page, all Instagram work stops: waiting jobs are paused,
+  refreshes are refused, and a banner on Collections, the collection and the Queue explains what to do, with
+  **Resume Instagram**. YouTube keeps going.
+- **Tools:** gallery-dl shows in Diagnostics and gets the weekly `brew upgrade` with yt-dlp.
+
+### Tested live vs with fakes
+
+- **Live, at the start (a probe script, your accounts, redacted output):** YouTube playlists, Liked and Watch later
+  list with yt-dlp. Instagram Saved lists with gallery-dl. One video of a multi-video post downloaded with yt-dlp.
+  Instagram's collection-names endpoint answered 404, which led to the paste-a-link change in COL-3.
+- **Live, at the end (`DL_LIVE_ACCOUNTS=1 npm run test:live`, 4/4 passed):** your Chrome sign-in read by the app,
+  Liked videos listed, the first page of Instagram Saved listed with the real pacing, and one Instagram video
+  downloaded and shrunk. No challenge.
+- **With fakes only:** the stop and Resume after a real challenge, rate limit or login redirect (no challenge happened
+  live, and none should be provoked); signed-out and "not allowed" handling; private, age-restricted and members-only
+  YouTube retries with the sign-in; channels with Shorts; Instagram accounts and pasted collections; thumbnail fetching
+  for collection items; the 60-minute memory limit. Listing parsers are tested on synthetic tool output that follows
+  the shapes seen live.
+- **Never run:** the weekly `brew upgrade` (disabled in tests). Browsers other than Chrome: Brave, Edge, Vivaldi and
+  Chromium use the same decryption, and Firefox and Safari are read by the tools; none were tried.
+
+### What's left
+
+- **After merging, update the running app** (see the report for the commands). The new migration (0003) is applied
+  on start.
+- The account key is not written to `video.json` sidecars (it would need a new sidecar format version). A restore
+  from sidecars alone loses it; teacher matching then falls back to the channel name.
+- Instagram saved-collection names can't be listed (the endpoint answers 404), so each collection is added once by
+  pasting its link.
+- Firefox and Safari are handed to the tools to read themselves (`--cookies-from-browser`), without the app's
+  in-memory sign-in, and were never tried. Safari would also need Full Disk Access for the service. Chrome is the
+  tested path.
+
+### Decisions to review
+
+1. **COL-3 amended:** Instagram saved collections are added by pasting their link, since their names can't be listed.
+2. **COL-11 added**, and COL-4/COL-6 changed to the four statuses and the "Not in library" filter (asked for).
+3. **The app reads Chrome's sign-in itself** (ADR 0006): one Keychain prompt per session (you chose Allow each time),
+   kept in memory, 60-minute idle limit. Cookies reach tools only through 0600 temp files outside the library.
+4. **YouTube downloads stay without cookies**; the sign-in is used for one retry only for private, age-restricted or
+   members-only videos, never for "confirm you're not a bot" (ADR 0007).
+5. **Instagram links always use the sign-in** when the setting is on (the default), including links pasted on the
+   Add page, with 3 s between requests. Turn it off in Settings › Collections.
+6. **gallery-dl lists, yt-dlp downloads** (ADR 0008). Accounts list `/posts/`, capped at the newest 300.
+7. **Instagram titles** come from the caption's first line when yt-dlp only says "Video by …".
+8. The Chrome profile setting accepts folder names like `Default` or `Profile 2` (letters, digits, spaces, `.`, `-`,
+   `_`; no `..`).
+9. Liked videos, Watch later and Saved keep English names in the database and are shown translated; the "Add the tag"
+   pre-fill uses the English name.
