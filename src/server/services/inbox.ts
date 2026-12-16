@@ -1,13 +1,14 @@
 // Inbox folder import (ADD-5), originals kept until confirmed (ADD-6), duplicate warning by content hash (ADD-7).
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
-import { copyFile, rename, unlink } from 'node:fs/promises';
+import { copyFile, open, rename, unlink } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { errorMessage } from '../errors.ts';
 import { fileStem } from '../domain/text.ts';
 import type { Original, VideoStatus } from '../../shared/types.ts';
 import type { TranscodePayload } from './processing.ts';
+import { quickFingerprint } from '../../shared/fingerprint.ts';
 
 export const VIDEO_EXTENSIONS = new Set([
   '.mp4',
@@ -36,6 +37,30 @@ export function sha256File(path: string): Promise<string> {
       .on('end', () => resolve(h.digest('hex')));
   });
 }
+
+/** Quick fingerprint of a file on disk (PHN-2): the same value the phone computes before uploading. */
+export async function quickHashFile(path: string): Promise<string> {
+  const fh = await open(path, 'r');
+  try {
+    const { size } = await fh.stat();
+    return await quickFingerprint(size, async (start, end) => {
+      const buf = Buffer.alloc(end - start);
+      let at = 0;
+      while (at < buf.length) {
+        const { bytesRead } = await fh.read(buf, at, buf.length - at, start + at);
+        if (bytesRead === 0) break;
+        at += bytesRead;
+      }
+      return new Uint8Array(buf.buffer, buf.byteOffset, at);
+    });
+  } finally {
+    await fh.close();
+  }
+}
+
+/** Result of one import: a new video, or a duplicate of an earlier import (ADD-7). */
+export type ImportResult =
+  { kind: 'imported'; videoId: string } | { kind: 'duplicate'; duplicateOf: string | null };
 
 async function moveFile(from: string, to: string): Promise<void> {
   try {
@@ -75,11 +100,18 @@ export function createInboxService(ctx: AppContext) {
     return p;
   }
 
-  /** Imports one file; returns the new video ID, or null when it is a duplicate (ADD-7). */
-  async function importFile(path: string): Promise<string | null> {
-    const name = basename(path);
+  /**
+   * Imports one file into the library (ADD-5…7), or records it as a duplicate. `name` is the file name to keep
+   * (an upload's part file has its own name); `quickHash` skips recomputing the fingerprint (PHN-2).
+   */
+  async function importFileAs(
+    path: string,
+    opts: { name?: string; quickHash?: string } = {},
+  ): Promise<ImportResult> {
+    const name = opts.name ?? basename(path);
     const size = statSync(path).size;
     const hash = await sha256File(path);
+    const quick = opts.quickHash ?? (await quickHashFile(path));
     const ts = ctx.adapters.clock.now().toISOString();
     mkdirSync(ctx.paths.originals, { recursive: true });
     const dup = ctx.db.get<{ video_id: string | null; duplicate_of: string | null }>(
@@ -89,17 +121,19 @@ export function createInboxService(ctx: AppContext) {
     const dest = uniquePath(ctx.paths.originals, name);
     await moveFile(path, dest);
     if (dup) {
+      const duplicateOf = dup.video_id ?? dup.duplicate_of;
       ctx.db.run(
-        'INSERT INTO originals (path, file_name, size, hash, video_id, duplicate_of, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        'INSERT INTO originals (path, file_name, size, hash, quick_hash, video_id, duplicate_of, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)',
         dest,
         name,
         size,
         hash,
-        dup.video_id ?? dup.duplicate_of,
+        quick,
+        duplicateOf,
         ts,
       );
       ctx.log.info({ file: name }, 'inbox: duplicate file');
-      return null;
+      return { kind: 'duplicate', duplicateOf };
     }
     const id = ctx.services.videos.create({
       kind: 'local',
@@ -108,11 +142,12 @@ export function createInboxService(ctx: AppContext) {
       source_site: 'file',
     });
     ctx.db.run(
-      'INSERT INTO originals (path, file_name, size, hash, video_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO originals (path, file_name, size, hash, quick_hash, video_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       dest,
       name,
       size,
       hash,
+      quick,
       id,
       ts,
     );
@@ -121,11 +156,43 @@ export function createInboxService(ctx: AppContext) {
       deleteInput: false,
     } satisfies TranscodePayload);
     ctx.log.info({ file: name, videoId: id }, 'inbox: imported');
-    return id;
+    return { kind: 'imported', videoId: id };
+  }
+
+  /** Imports one file; returns the new video ID, or null when it is a duplicate (ADD-7). */
+  async function importFile(path: string): Promise<string | null> {
+    const r = await importFileAs(path);
+    return r.kind === 'imported' ? r.videoId : null;
   }
 
   const service = {
     importFile,
+    importFileAs,
+
+    /**
+     * Fills in the quick fingerprint of originals imported before phase 3 whose file is still in Originals
+     * (PHN-2), so the phone's duplicate check finds them. Returns how many were filled in.
+     */
+    async backfillQuickHashes(): Promise<number> {
+      const rows = ctx.db.all<{ id: number; path: string }>(
+        'SELECT id, path FROM originals WHERE quick_hash IS NULL AND removed_at IS NULL ORDER BY id',
+      );
+      let n = 0;
+      for (const r of rows) {
+        if (!existsSync(r.path)) continue;
+        try {
+          ctx.db.run(
+            'UPDATE originals SET quick_hash = ? WHERE id = ?',
+            await quickHashFile(r.path),
+            r.id,
+          );
+          n++;
+        } catch (e) {
+          ctx.log.warn({ err: errorMessage(e) }, 'inbox: fingerprint failed');
+        }
+      }
+      return n;
+    },
 
     /** One scan of the Inbox folder. Call twice (stable size) to import a file. */
     async scanOnce(): Promise<number> {

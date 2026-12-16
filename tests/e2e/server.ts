@@ -29,6 +29,8 @@ const config = {
   }),
   inboxScanMs: 300,
   driveCheckMs: 60 * 60 * 1000,
+  // Small upload chunks, so a test video spans several and a dropped connection can hit the middle (PHN-2).
+  uploadChunkBytes: 64 * 1024,
 };
 const system = new fakes.FakeSystemInfo();
 // Tailscale is "installed" and `tailscale serve` forwards to this server (PHN-1).

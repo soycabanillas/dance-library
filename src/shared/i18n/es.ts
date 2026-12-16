@@ -95,7 +95,7 @@ export const es: Record<MessageKey, string> = {
   'add.result.duplicate': 'Ya está en la biblioteca: {title}',
   'add.result.invalid': 'No es un enlace válido',
   'add.phoneHelp':
-    'Vídeos del móvil: pásalos por AirDrop (iPhone) o cópialos (Android) a la carpeta Bandeja y se importan solos.',
+    'Vídeos del móvil: súbelos desde el teléfono (menú › Subir), o pásalos por AirDrop (iPhone) o cópialos (Android) a la carpeta Bandeja y se importan solos.',
 
   'queue.title': 'Cola',
   'queue.network': 'Descargas',
@@ -451,4 +451,23 @@ export const es: Record<MessageKey, string> = {
   'settings.offline': 'Sin conexión',
   'settings.offlineTopN':
     'Guardar sin conexión en los teléfonos los primeros vídeos de la lista de práctica (0 = no)',
+  'nav.upload': 'Subir',
+  'upload.title': 'Subir vídeos',
+  'upload.help':
+    'Los vídeos subidos se añaden como los de la Bandeja: se reducen, aparecen en Nuevos y el original se guarda en el Mac hasta que lo confirmes en la Bandeja.',
+  'upload.choose': 'Elegir vídeos',
+  'upload.keepOpen': 'Deja esta página abierta hasta que termine la subida.',
+  'upload.overall': '{done} de {total} archivos · {sent} de {size}',
+  'upload.progress': '{percent}% · {sent} de {size}',
+  'upload.state.checking': 'Comprobando',
+  'upload.state.waiting': 'En espera',
+  'upload.state.uploading': 'Subiendo',
+  'upload.state.reconnecting': 'Reconectando…',
+  'upload.state.finishing': 'Procesando en el Mac',
+  'upload.state.added': 'Añadido',
+  'upload.state.duplicate': 'Ya está en la biblioteca',
+  'upload.state.failed': 'Error',
+  'upload.state.cancelled': 'Cancelado',
+  'upload.duplicateHelp': 'Puedes borrarlo del teléfono sin problema.',
+  'upload.empty': 'Todavía no has subido nada desde esta página.',
 };

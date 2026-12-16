@@ -447,3 +447,23 @@ export interface CollectionSettings {
   instagramSleepMax: number;
   instagramSpacingSeconds: number;
 }
+
+export type UploadStatus = 'uploading' | 'imported' | 'duplicate' | 'failed';
+
+/** A phone upload (PHN-2, ADR 0011). */
+export interface UploadInfo {
+  id: string;
+  name: string;
+  size: number;
+  /** Bytes the Mac has stored; the next chunk starts here. */
+  offset: number;
+  status: UploadStatus;
+  /** The new video (imported). */
+  videoId: string | null;
+  videoTitle: string | null;
+  /** The video it duplicates (ADD-7): already in the library, safe to delete from the phone. */
+  duplicateOf: { videoId: string | null; title: string | null } | null;
+  error: string | null;
+  /** How many bytes to send per chunk; the Mac decides (8 MiB). */
+  chunkSize: number;
+}

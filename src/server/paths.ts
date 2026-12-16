@@ -19,6 +19,9 @@ export interface LibraryPaths {
   frame(id: string, n: number): string;
   trashItemDir(itemId: number): string;
   workDir(id: string): string;
+  /** Unfinished phone uploads (PHN-2). */
+  uploads: string;
+  uploadPart(id: string): string;
 }
 
 /** Folder layout of a library (see docs/architecture.md). */
@@ -46,6 +49,8 @@ export function libraryPaths(root: string): LibraryPaths {
     frame: (id, n) => join(videos, id, 'frames', `frame-${String(n).padStart(2, '0')}.jpg`),
     trashItemDir: (itemId) => join(trash, String(itemId)),
     workDir: (id) => join(work, id),
+    uploads: join(work, 'uploads'),
+    uploadPart: (id) => join(work, 'uploads', `${id}.part`),
   };
 }
 

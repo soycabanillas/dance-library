@@ -48,7 +48,8 @@ Words used below:
   - **Already in library** (link to the video): "It's safe to delete it from your phone."
   - Failed (the reason) with **Retry**; Cancel while it's waiting or uploading.
 - There's also an overall line: files done of total and bytes sent of total.
-- Files upload **one at a time** in **8 MiB chunks**. While uploading, the page asks the browser to keep the screen
+- Files upload **one at a time** in **8 MiB chunks** (the size the Mac asks for). Uploads keep going while you look
+  at other pages of the app; the list stays until the page is reloaded. While uploading, the page asks the browser to keep the screen
   on (Screen Wake Lock, where supported) and says "Keep this page open until the upload finishes."
 - **Resume:**
   - After a failed chunk (dropped Wi-Fi, the Mac unreachable, the phone locked), the page asks the Mac how much it
@@ -77,8 +78,8 @@ Words used below:
 - **Unfinished uploads** are deleted after 7 days without progress. Cancel deletes the partial file right away.
 - **Protocol** (ADR 0011), JSON unless said otherwise:
   - `POST /api/uploads` `{name, size, quickHash, type?}` → `{status: 'duplicate', duplicateOf: {videoId, title}}`, or
-    the upload `{id, name, size, offset, status: 'uploading'}`. An unfinished upload with the same size and
-    fingerprint is returned again instead of a new one.
+    the upload `{id, name, size, offset, status: 'uploading', chunkSize}`. An unfinished upload with the same size
+    and fingerprint is returned again instead of a new one. `chunkSize` (8 MiB) is the size the page sends per chunk.
   - `PATCH /api/uploads/:id`, body `application/offset+octet-stream` (at most 16 MiB), header `Upload-Offset`. The
     chunk is stored only when it arrived whole, so the stored size is always a chunk boundary.
     - Offset different from the stored size → 409 `{error: 'offset_mismatch', offset}`.

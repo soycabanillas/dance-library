@@ -19,9 +19,13 @@ export interface AppConfig {
   purgeCheckMs: number;
   /** Run the weekly tool updater (production only by default). */
   autoUpdateTools: boolean;
+  /** Chunk size the Mac asks phones to upload in (PHN-2). Tests make it small. */
+  uploadChunkBytes: number;
 }
 
 export const DEFAULT_PORT = 4747;
+/** 8 MiB: small enough to resend cheaply after a drop, big enough to keep the request count low. */
+export const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 export const APP_SUPPORT_DIR = join(homedir(), 'Library', 'Application Support', 'Dance Library');
 export const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -83,6 +87,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     driveCheckMs: Number(env.DL_DRIVE_CHECK_MS ?? 30_000),
     purgeCheckMs: 60 * 60 * 1000,
     autoUpdateTools: appEnv === 'production' && env.DL_AUTO_UPDATE_TOOLS !== '0',
+    uploadChunkBytes: UPLOAD_CHUNK_BYTES,
   };
 }
 

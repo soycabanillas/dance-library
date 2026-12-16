@@ -130,11 +130,11 @@ Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: A
 
 ### Step 7d — Phone upload (PHN-2)
 
-- [ ] Migration 0005: `uploads`, `originals.quick_hash`, `videos.keep_offline`
-- [ ] Quick fingerprint (shared, same result in Node and the browser); backfill for originals still on disk
-- [ ] Upload service + API: create/resume, chunks, offsets, busy, duplicates, import, expiry, free space
-- [ ] Upload page: picker, progress, reconnect with backoff, resume after reload, wake lock
-- [ ] E2E: upload with a dropped connection, duplicate warning, New view
+- [x] Migration 0005: `uploads`, `originals.quick_hash`, `videos.keep_offline`
+- [x] Quick fingerprint (shared, same result in Node and the browser); backfill for originals still on disk
+- [x] Upload service + API: create/resume, chunks, offsets, busy, duplicates, import, expiry, free space
+- [x] Upload page: picker, progress, reconnect with backoff, resume after reload, wake lock
+- [x] E2E: upload with a dropped connection, duplicate warning, New view
 
 ### Step 7e — Touch controls (PHN-3)
 
@@ -164,7 +164,6 @@ tests. Phase-3 IDs are listed while their step is being built and removed as the
 
 | ID    | Reason                                     |
 | ----- | ------------------------------------------ |
-| PHN-2 | Phase 3 in progress (step 7d): no code yet |
 | PHN-3 | Phase 3 in progress (step 7e): no code yet |
 | OFF-1 | Phase 3 in progress (step 8): no code yet  |
 | OFF-2 | Phase 3 in progress (step 8): no code yet  |

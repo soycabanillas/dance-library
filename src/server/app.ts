@@ -10,6 +10,7 @@ import { registerLibraryRoutes } from './routes/library.ts';
 import { registerSystemRoutes } from './routes/system.ts';
 import { registerCollectionRoutes } from './routes/collections.ts';
 import { registerPhoneRoutes } from './routes/phones.ts';
+import { registerUploadRoutes } from './routes/uploads.ts';
 import { checkAccess, type AccessRefusal } from './domain/access.ts';
 
 // The access rules live in domain/access.ts (pure, unit-tested); these re-exports keep the MAC-2 tests' imports.
@@ -74,6 +75,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   registerSystemRoutes(app, ctx);
   registerCollectionRoutes(app, ctx);
   registerPhoneRoutes(app, ctx);
+  registerUploadRoutes(app, ctx);
 
   if (existsSync(ctx.config.clientDir)) {
     await app.register(fastifyStatic, {

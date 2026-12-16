@@ -16,6 +16,7 @@ import { PracticePage } from './pages/PracticePage.tsx';
 import { QueuePage } from './pages/QueuePage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { TrashPage } from './pages/TrashPage.tsx';
+import { UploadPage } from './pages/UploadPage.tsx';
 import { VideoPage } from './pages/VideoPage.tsx';
 import { href, useRoute, type Route } from './router.ts';
 
@@ -24,6 +25,7 @@ const NAV: { path: string; key: MessageKey }[] = [
   { path: '/new', key: 'nav.new' },
   { path: '/practice', key: 'nav.practice' },
   { path: '/add', key: 'nav.add' },
+  { path: '/upload', key: 'nav.upload' },
   { path: '/collections', key: 'nav.collections' },
   { path: '/queue', key: 'nav.queue' },
   { path: '/inbox', key: 'nav.inbox' },
@@ -131,6 +133,8 @@ function Page({ route, onSettings }: { route: Route; onSettings: (s: Settings) =
       return <PracticePage />;
     case 'add':
       return <AddPage />;
+    case 'upload':
+      return <UploadPage />;
     case 'collections': {
       const n = Number(second);
       if (second && Number.isInteger(n) && n > 0) return <CollectionPage key={n} id={n} />;

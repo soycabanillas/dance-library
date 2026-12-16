@@ -27,12 +27,14 @@ import type {
   TailscaleDetection,
   Tag,
   TrashItem,
+  UploadInfo,
   VideoCard,
   VideoDetail,
   VideoPage,
   VideoQuery,
   Volume,
 } from '../shared/types.ts';
+import { TransferError, type UploadTransport } from './upload/queue.ts';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -237,4 +239,99 @@ export const api = {
 
   diagnostics: () => get<Diagnostics>('/api/diagnostics'),
   updateTools: () => post<{ ok: boolean; output: string }>('/api/diagnostics/update-tools'),
+};
+
+// Phone uploads (PHN-2, ADR 0011). Chunks go through XMLHttpRequest for upload progress; every failure becomes a
+// TransferError so the queue can tell "try again" (status 0, 5xx) from "can't work" (4xx).
+const STALL_MS = 45_000;
+type UploadReply = UploadInfo & { message?: string; error?: string; offset?: number };
+
+async function uploadCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body !== undefined ? { 'content-type': 'application/json' } : {},
+      body: body !== undefined ? JSON.stringify(body) : null,
+    });
+  } catch {
+    throw new TransferError(0, 'No connection to the Mac');
+  }
+  const data = (await res.json().catch(() => null)) as
+    (T & { message?: string; error?: string; offset?: number }) | null;
+  if (!res.ok)
+    throw new TransferError(
+      res.status,
+      data?.message ?? res.statusText,
+      data?.error ?? null,
+      typeof data?.offset === 'number' ? data.offset : null,
+    );
+  return data as T;
+}
+
+export const uploadTransport: UploadTransport = {
+  create: (p) => uploadCall<UploadInfo>('POST', '/api/uploads', p),
+  get: (id) => uploadCall<UploadInfo>('GET', `/api/uploads/${encodeURIComponent(id)}`),
+  cancel: async (id) => {
+    await uploadCall<unknown>('DELETE', `/api/uploads/${encodeURIComponent(id)}`);
+  },
+  send: (id, offset, chunk, onProgress, signal) =>
+    new Promise<UploadInfo>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      let stall: ReturnType<typeof setTimeout> | null = null;
+      let stalled = false;
+      const watch = () => {
+        if (stall) clearTimeout(stall);
+        stall = setTimeout(() => {
+          stalled = true;
+          xhr.abort();
+        }, STALL_MS);
+      };
+      const done = () => {
+        if (stall) clearTimeout(stall);
+        signal.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => xhr.abort();
+      signal.addEventListener('abort', onAbort);
+      xhr.open('PATCH', `/api/uploads/${encodeURIComponent(id)}`);
+      xhr.setRequestHeader('content-type', 'application/offset+octet-stream');
+      xhr.setRequestHeader('upload-offset', String(offset));
+      xhr.upload.onprogress = (ev) => {
+        watch();
+        onProgress(ev.loaded);
+      };
+      // Once the chunk is sent, the Mac may still be importing it (the last one): stop watching for stalls.
+      xhr.upload.onload = () => {
+        if (stall) clearTimeout(stall);
+      };
+      xhr.onload = () => {
+        done();
+        let data: UploadReply | null;
+        try {
+          data = JSON.parse(xhr.responseText) as UploadReply;
+        } catch {
+          data = null;
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && data) resolve(data);
+        else
+          reject(
+            new TransferError(
+              xhr.status,
+              data?.message ?? (xhr.statusText || 'Upload failed'),
+              data?.error ?? null,
+              typeof data?.offset === 'number' ? data.offset : null,
+            ),
+          );
+      };
+      xhr.onerror = () => {
+        done();
+        reject(new TransferError(0, 'No connection to the Mac'));
+      };
+      xhr.onabort = () => {
+        done();
+        reject(new TransferError(0, stalled ? 'The connection stalled' : 'Stopped'));
+      };
+      watch();
+      xhr.send(chunk);
+    }),
 };

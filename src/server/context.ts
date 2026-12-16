@@ -25,6 +25,7 @@ import { createAccountsService } from './services/accounts.ts';
 import { createInstagramService } from './services/instagram.ts';
 import { createCollectionsService } from './services/collections.ts';
 import { createPhonesService } from './services/phones.ts';
+import { createUploadsService } from './services/uploads.ts';
 import { errorMessage } from './errors.ts';
 
 export interface Services {
@@ -46,6 +47,7 @@ export interface Services {
   instagram: ReturnType<typeof createInstagramService>;
   collections: ReturnType<typeof createCollectionsService>;
   phones: ReturnType<typeof createPhonesService>;
+  uploads: ReturnType<typeof createUploadsService>;
 }
 
 export interface AppContext {
@@ -120,7 +122,14 @@ export function createContext(opts: {
         } catch (e) {
           log.error({ err: errorMessage(e) }, 'trash purge failed');
         }
+        ctx.services.uploads
+          .purgeStale()
+          .catch((e: unknown) => log.error({ err: errorMessage(e) }, 'upload purge failed'));
       };
+      // Quick fingerprints of originals imported before phase 3 (PHN-2), once per start, in the background.
+      ctx.services.inbox
+        .backfillQuickHashes()
+        .catch((e: unknown) => log.error({ err: errorMessage(e) }, 'fingerprint backfill failed'));
       purge();
       timers.push(setInterval(purge, config.purgeCheckMs));
       ctx.services.backup.startWatcher(config.driveCheckMs);
@@ -161,6 +170,7 @@ export function createContext(opts: {
     instagram: createInstagramService(ctx),
     collections: createCollectionsService(ctx),
     phones: createPhonesService(ctx),
+    uploads: createUploadsService(ctx),
   } satisfies Services);
 
   ctx.services.processing.registerJobs();

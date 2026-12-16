@@ -94,7 +94,7 @@ export const en = {
   'add.result.duplicate': 'Already in library: {title}',
   'add.result.invalid': 'Not a valid link',
   'add.phoneHelp':
-    'Phone videos: AirDrop (iPhone) or copy (Android) them into the Inbox folder, and they are imported automatically.',
+    'Phone videos: upload them from the phone (menu › Upload), or AirDrop (iPhone) or copy (Android) them into the Inbox folder, and they are imported automatically.',
 
   'queue.title': 'Queue',
   'queue.network': 'Downloads',
@@ -442,6 +442,25 @@ export const en = {
   'phones.turnOff': 'Turn off',
   'settings.offline': 'Offline',
   'settings.offlineTopN': 'Keep the first videos of the practice list offline on phones (0 = off)',
+  'nav.upload': 'Upload',
+  'upload.title': 'Upload videos',
+  'upload.help':
+    'Uploaded videos are added like Inbox files: shrunk, shown in New, and the original is kept on the Mac until you confirm it in Inbox.',
+  'upload.choose': 'Choose videos',
+  'upload.keepOpen': 'Keep this page open until the upload finishes.',
+  'upload.overall': '{done} of {total} files · {sent} of {size}',
+  'upload.progress': '{percent}% · {sent} of {size}',
+  'upload.state.checking': 'Checking',
+  'upload.state.waiting': 'Waiting',
+  'upload.state.uploading': 'Uploading',
+  'upload.state.reconnecting': 'Reconnecting…',
+  'upload.state.finishing': 'Processing on the Mac',
+  'upload.state.added': 'Added',
+  'upload.state.duplicate': 'Already in library',
+  'upload.state.failed': 'Failed',
+  'upload.state.cancelled': 'Cancelled',
+  'upload.duplicateHelp': "It's safe to delete it from your phone.",
+  'upload.empty': 'Nothing uploaded from this page yet.',
 } as const;
 
 export type MessageKey = keyof typeof en;

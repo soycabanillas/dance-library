@@ -25,11 +25,14 @@ Option 3, with no new dependency.
 - `POST /api/uploads` creates an upload (or returns the unfinished one with the same size and quick fingerprint) and
   checks duplicates first. `PATCH /api/uploads/:id` appends one chunk at `Upload-Offset`. `GET` returns the offset.
   The full contract is in `docs/specs/phones.md` (PHN-2).
-- **Chunks of 8 MiB, stored whole or not at all.** The server reads a chunk into memory (at most 16 MiB), then
+- **Chunks of 8 MiB, stored whole or not at all.** The Mac says the chunk size in each answer (`chunkSize`), so it
+  can change without updating phones that still have the old page open (the e2e server uses 64 KiB). The server reads a chunk into memory (at most 16 MiB), then
   appends it to `.work/uploads/<id>.part`. A request cut off mid-chunk stores nothing, so the stored size is always
   the offset and nothing has to be repaired.
 - **The client uses `XMLHttpRequest` per chunk** for upload progress events (`fetch` has none in Safari). After any
-  failure it reads the offset with `GET` and continues, with backoff (1, 2, 4, 8, 16, then 30 s).
+  failure it reads the offset with `GET` and continues, with backoff (1, 2, 4, 8, 16, then 30 s). A 409 already
+  carries the offset. Refusals (400, 404 after one re-create, 413, 507) end the file as Failed with the reason; no
+  answer, 408, 429, 500 and 502–504 are retried. A chunk with no upload progress for 45 s is cancelled and retried.
 - **Offsets are checked strictly** (409 with the stored offset), and one chunk per upload is written at a time (409
   busy), so a retry racing an old request can't corrupt the file.
 - **Quick fingerprint before uploading:** SHA-256 of the size, the first MiB and the last MiB. Web Crypto can't hash a
