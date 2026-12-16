@@ -1,0 +1,127 @@
+// Pure parsing helpers for the traceability check (scripts/check-traceability.ts).
+// Kept separate so they can be unit-tested.
+
+export const ID_PATTERN = /\b([A-Z]{3}-\d+)\b/g;
+
+/** Requirement IDs in the phase-1 section ("## 3. Phase 1" up to the next "## " heading). */
+export function phase1Ids(requirementsMd: string): string[] {
+  const start = requirementsMd.search(/^## 3\. Phase 1/m);
+  if (start < 0) throw new Error('requirements: "## 3. Phase 1" section not found');
+  const rest = requirementsMd.slice(start + 3);
+  const endRel = rest.search(/^## /m);
+  const section = endRel < 0 ? rest : rest.slice(0, endRel);
+  const ids = new Set<string>();
+  for (const m of section.matchAll(/\*\*([A-Z]{3}-\d+)\*\*/g)) ids.add(m[1]!);
+  return [...ids];
+}
+
+/** All requirement IDs defined anywhere in the requirements file. */
+export function allRequirementIds(requirementsMd: string): Set<string> {
+  const ids = new Set<string>();
+  for (const m of requirementsMd.matchAll(/\*\*([A-Z]{3}-\d+)\*\*/g)) ids.add(m[1]!);
+  return ids;
+}
+
+/** IDs with an acceptance-criteria heading (`### ID — …`) in a spec file. */
+export function specIds(specMd: string): string[] {
+  const ids: string[] = [];
+  for (const m of specMd.matchAll(/^#{2,4}\s+([A-Z]{3}-\d+)\b/gm)) ids.push(m[1]!);
+  return ids;
+}
+
+export interface TestTitleRef {
+  ids: string[];
+  title: string;
+  skipped: boolean;
+  only: boolean;
+}
+
+/**
+ * Finds test titles that start with requirement IDs, e.g. it('ORG-3: …'), test("ADD-1, LNK-6: …"),
+ * describe(`BRW-2: …`). Titles must start with one or more IDs separated by commas, then a colon.
+ */
+export function testTitleRefs(source: string): TestTitleRef[] {
+  const refs: TestTitleRef[] = [];
+  const re =
+    /\b(it|test|describe)(\.(?:skip|only|todo|fails|concurrent|serial))?\s*\(\s*(['"`])((?:[A-Z]{3}-\d+)(?:\s*,\s*[A-Z]{3}-\d+)*)\s*:((?:(?!\3)[^\n])*)\3/g;
+  for (const m of source.matchAll(re)) {
+    const modifier = m[2] ?? '';
+    refs.push({
+      ids: m[4]!.split(',').map((s) => s.trim()),
+      title: `${m[4]}:${m[5]}`,
+      skipped: modifier === '.skip' || modifier === '.todo',
+      only: modifier === '.only',
+    });
+  }
+  return refs;
+}
+
+/** Any `.only(` usage at all (forbidden). */
+export function hasOnly(source: string): boolean {
+  return /\b(it|test|describe)\.only\s*\(/.test(source);
+}
+
+/** Deferred IDs from the "## Deferred" table in plan.md: `| ID | reason |`. */
+export function deferredIds(planMd: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const start = planMd.search(/^## Deferred/m);
+  if (start < 0) return out;
+  const rest = planMd.slice(start + 3);
+  const endRel = rest.search(/^## /m);
+  const section = endRel < 0 ? rest : rest.slice(0, endRel);
+  for (const line of section.split('\n')) {
+    const m = /^\|\s*([A-Z]{3}-\d+)\s*\|\s*(.*?)\s*\|\s*$/.exec(line);
+    if (m) out.set(m[1]!, m[2]!);
+  }
+  return out;
+}
+
+export interface TraceResult {
+  ok: boolean;
+  errors: string[];
+  matrix: Map<string, string[]>; // ID -> test file paths
+}
+
+export function evaluate(input: {
+  requirementsMd: string;
+  specs: { file: string; content: string }[];
+  tests: { file: string; content: string }[];
+  planMd: string;
+}): TraceResult {
+  const errors: string[] = [];
+  const phase1 = phase1Ids(input.requirementsMd);
+  const known = allRequirementIds(input.requirementsMd);
+  const deferred = deferredIds(input.planMd);
+  const specCovered = new Set(input.specs.flatMap((s) => specIds(s.content)));
+  const matrix = new Map<string, string[]>(phase1.map((id) => [id, []]));
+
+  for (const t of input.tests) {
+    if (hasOnly(t.content)) errors.push(`${t.file}: uses .only (forbidden)`);
+    for (const ref of testTitleRefs(t.content)) {
+      for (const id of ref.ids) {
+        if (!known.has(id)) {
+          errors.push(`${t.file}: test "${ref.title.trim()}" names unknown requirement ${id}`);
+          continue;
+        }
+        if (ref.skipped) continue;
+        const files = matrix.get(id);
+        if (files && !files.includes(t.file)) files.push(t.file);
+      }
+    }
+  }
+
+  for (const [id, reason] of deferred) {
+    if (!reason.trim()) errors.push(`plan.md: deferred ${id} has no reason`);
+    if (!known.has(id)) errors.push(`plan.md: deferred ${id} is not a requirement ID`);
+  }
+
+  for (const id of phase1) {
+    if (!specCovered.has(id)) errors.push(`${id}: no acceptance criteria in docs/specs/*.md`);
+    if ((matrix.get(id) ?? []).length === 0 && !deferred.has(id)) {
+      errors.push(
+        `${id}: no test (title must start with "${id}:") and not deferred in docs/plan.md`,
+      );
+    }
+  }
+  return { ok: errors.length === 0, errors, matrix };
+}

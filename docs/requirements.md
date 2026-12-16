@@ -1,0 +1,260 @@
+# Dance Library — Requirements
+
+_v2 · approved 16 Dec 2026 · plus section 3.12 (Linked videos, LNK-_) added 16 Dec 2026*
+
+> Source of truth for what the app does. Change this file (and the matching `docs/specs/*.md`) **before** changing code.
+
+A personal app for collecting, organizing and practicing with swing dance videos from YouTube, Instagram and your phones. It runs on your Mac and you use it in the Mac's browser. Videos are shrunk to save space, and everything (videos and their details) is backed up to an external drive. Phones come later.
+
+---
+
+## 1. Priorities
+
+| Phase                    | What                                                                                          | Where you use it   |
+| ------------------------ | --------------------------------------------------------------------------------------------- | ------------------ |
+| **1 — Mac app**          | Add videos by link or file, shrink, organize, browse, practice, cut clips, back up            | Browser on the Mac |
+| **2 — Your collections** | Browse your YouTube and Instagram collections inside the app and download the videos you pick | Browser on the Mac |
+| **3 — Phones**           | Upload from the phone, watch on the phone, offline viewing                                    | iPhone and Android |
+
+The screens are designed from the start to also fit a phone screen, so phase 3 adds phone features without redoing phases 1 and 2.
+
+---
+
+## 2. What you told me
+
+| Topic             | Your answer                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------ |
+| Order             | Mac first, then YouTube/Instagram collections, then phones                                             |
+| Phones (phase 3)  | iPhone and Android, on home Wi-Fi with Tailscale; offline inside the app                               |
+| Language          | English and Spanish, switchable                                                                        |
+| Users             | Just you                                                                                               |
+| Existing videos   | On YouTube and only on phones. More than 2,000, added a few at a time                                  |
+| Library location  | On the Mac, in `Movies/Dance Library` (about 90 GB free)                                               |
+| Quality           | Shrink to 720p                                                                                         |
+| Adding a file     | Shrink it, then remove the original once you confirm                                                   |
+| Categories        | Category groups. A video can have several values per group, and each group has its own "Uncategorized" |
+| Starting groups   | Solo or Couple · Dance style · Video type · Teacher / artist                                           |
+| Starting styles   | Swing › Lindy Hop, Balboa, Collegiate Shag, Jazz Steps                                                 |
+| Extra details     | Notes · Song · Practice priority                                                                       |
+| Practice priority | One ordered list that you drag into order                                                              |
+| Hover preview     | A short looping clip. It's picked automatically, and you can choose which part plays                   |
+| Cutting clips     | Several clips from one video. The original goes to the trash for 30 days                               |
+| Practice tools    | Mirror · Slow motion · Loop a section · Markers                                                        |
+| Backup            | External drive                                                                                         |
+
+---
+
+## 3. Phase 1 — Mac app
+
+### 3.1 Adding videos
+
+- **ADD-1** Paste one or many links at once: YouTube videos, Shorts and **whole playlists**. Videos already in the library are skipped (matched by YouTube ID).
+- **ADD-2** Public Instagram, TikTok and Facebook links are also accepted, on a best-effort basis. Some Instagram links only work once you've signed in (phase 2).
+- **ADD-3** From the source, the app keeps the original title (you can edit it), the channel or account, the link, the upload date and the description or caption. **YouTube chapters become markers.**
+- **ADD-4** Downloads run in a background queue that shows progress and lets you pause and retry. Downloads are spaced out so the sites don't block them.
+- **ADD-5** **Inbox folder**: videos put in `Dance Library/Inbox` are imported automatically. This is how phone videos get to the Mac in phase 1:
+  - **iPhone:** AirDrop to the Mac, then move the files into the Inbox.
+  - **Android:** USB cable, Quick Share or a cloud drive, then into the Inbox.
+
+  You can also choose a different Inbox folder, such as Downloads, where AirDrop puts files.
+
+- **ADD-6** Originals from the Inbox are kept until you press "Confirm & remove originals", either per video or for all of them. They then go to the Mac's Trash. Videos still on your phone you delete yourself.
+- **ADD-7** **Duplicate warning**: if a file or link was already added, the app says so. This tells you which phone videos are already in the library and safe to delete from the phone.
+- **ADD-8** New videos start as Uncategorized and appear in a **"New" view** until you categorize them.
+
+### 3.2 Shrinking
+
+- **SHR-1** Every new video is shrunk to **720p**. The short side becomes 720 px, so vertical phone videos stay vertical. The format is H.264 video with AAC audio, which plays in every browser, including on phones later. That's about **10 MB per minute**.
+- **SHR-2** The original frame rate is kept up to 60 fps, which makes slow motion smoother. Anything higher is reduced to 60 fps.
+- **SHR-3** Videos that are already small are never enlarged.
+- **SHR-4** Shrinking runs in the background, one video at a time. Each video can be played as soon as it's done, and its status is shown.
+- **SHR-5** Quality is a setting (480p / 720p / 1080p). Changing it affects future videos only.
+
+### 3.3 Organizing
+
+- **ORG-1** Category groups the library starts with (all editable):
+  - **Solo or Couple:** Solo, Couple
+  - **Dance style:** Swing › Lindy Hop, Balboa, Collegiate Shag, Jazz Steps
+  - **Video type:** Class, Social, Performance, Practice, Tutorial, Competition
+  - **Teacher / artist:** empty. You add names as you go.
+- **ORG-2** A video can have one or more values in each group. Values can be nested, like Swing › Lindy Hop.
+- **ORG-3** Each group has its own **Uncategorized**: the videos with no value in that group.
+- **ORG-4** You can add, rename, merge, reorder and delete groups and values. A rename updates every video.
+- **ORG-5** Free-form **tags**, with suggestions as you type. Tags can be renamed and merged.
+- **ORG-6** Details for each video: title, **notes**, **song** (title and artist), source information, date recorded or uploaded, and length.
+- **ORG-7** **Bulk edit**: select many videos to add or remove categories and tags, add them to the practice list, or delete them.
+
+### 3.4 Browsing and search
+
+- **BRW-1** A grid of thumbnails showing title and length, with a small badge for "in practice list".
+- **BRW-2** Filter by any category value (including each group's Uncategorized) and by tags. Filters on different groups must all match. Within one group, any selected value matches.
+- **BRW-3** Text search across title, notes, song, tags, teacher and source title.
+- **BRW-4** Sort by date added, date recorded or uploaded, title, or length.
+- **BRW-5** Stays fast with 5,000+ videos.
+
+### 3.5 Thumbnails and previews
+
+- **THM-1** A thumbnail is made automatically. To change it, press "Use this frame" while playing, or pick from 12 frames taken across the video.
+- **THM-2** **Hover preview**: a silent 4-second loop picked automatically. In the player you can set where it starts and how long it lasts (2–8 s).
+- **THM-3** Previews are small files of about 100–200 KB each.
+
+### 3.6 Player and practice tools
+
+- **PLY-1** **Mirror** on/off.
+- **PLY-2** **Speed** from 0.25× to 1.5×, without changing the pitch of the music.
+- **PLY-3** **Loop a section**: set the start (A) and end (B) and repeat. Loops can be saved with a name.
+- **PLY-4** **Markers**: add one at the current moment with a label, see them on the timeline and in a list, click to jump, edit or delete.
+- **PLY-5** Step one frame at a time, and full screen.
+- **PLY-6** Keyboard shortcuts (play, ±5 s, frame step, mirror, speed, A/B).
+
+### 3.7 Practice list
+
+- **PRC-1** **One ordered practice list.** Add videos from the player or in bulk, drag to reorder, "Move to top", remove.
+- **PRC-2** Play through the list in order, with next and previous.
+
+### 3.8 Cutting clips and trash
+
+- **CLP-1** A clip editor where you mark **one or more parts** on the timeline, preview each one, and adjust it to the exact frame.
+- **CLP-2** Each part becomes a new video. It keeps the original's categories, tags, song, notes and source, and gets the title "Original title – part N" (editable). Markers inside a part move with it.
+- **CLP-3** The original goes to the **app's trash**. If it was in the practice list, its clips take its place there.
+- **CLP-4** The trash shows how many days are left for each item. You can restore items, and they're deleted for good after **30 days** (or when you press "Empty now"). Normal deletes also go to the trash.
+
+### 3.9 Backup and restore
+
+- **BAK-1** You pick an external drive once. **Backups start by themselves when it's plugged in**, and there's also a "Back up now" button.
+- **BAK-2** Only new or changed videos are copied.
+- **BAK-3** The backup can be read **without the app**: each video sits next to a readable `.json` file holding its title, categories, tags, notes, song, markers, loops, practice position and source. There's also a copy of the app's database.
+- **BAK-4** **Restore** rebuilds the whole library from a backup, for example on a new Mac.
+- **BAK-5** Shows when the last backup ran, and warns if there's been none for 7 days.
+- **BAK-6** A deleted video is removed from the backup only after it leaves the app's trash (30 days).
+
+### 3.10 Language
+
+- **LNG-1** English and Spanish, switchable in Settings. The default follows the Mac's language. Your own text (titles, notes) isn't translated.
+
+### 3.11 Running on the Mac
+
+- **MAC-1** Runs in the background and starts at login. You open it at `http://localhost:…` in your browser. You can also add it to the Dock as its own app (Safari › File › Add to Dock).
+- **MAC-2** In phase 1 only this Mac can reach it: no other device on the Wi-Fi. No password is needed.
+
+### 3.12 Linked videos
+
+- **LNK-1** Add a video as a **link only**, without downloading. Accepts YouTube, Instagram and any URL yt-dlp can read. The app stores the URL plus the source metadata, fetched with metadata-only yt-dlp: title, channel or account, duration, upload date, description or caption, chapters. It also saves a small local copy of the source thumbnail.
+- **LNK-2** Linked videos are full library members. They have categories, tags, notes, song and markers; they appear in search, filters, bulk edit and the practice list; YouTube chapters become markers. A "link" badge sets them apart from downloaded videos.
+- **LNK-3** "**Open in browser**" opens the source. Clicking a marker on a linked YouTube video opens YouTube at that time (`t=` parameter). Instagram opens the post.
+- **LNK-4** Downloaded videos keep their source link and also have "Open original".
+- **LNK-5** Switch both ways, keeping all metadata and markers:
+  - **Download:** linked → downloaded (shrunk as usual).
+  - **Keep as link only:** downloaded → linked. The local file goes to the app trash, to save space.
+- **LNK-6** Duplicates are detected by source ID across linked and downloaded videos.
+
+---
+
+## 4. Phase 2 — Your YouTube and Instagram collections
+
+Browse the playlists and collections you already have on YouTube and Instagram from inside the app, see what's already in the library, and download the rest with a few clicks.
+
+- **COL-1** **Sign-in:** the app uses your existing YouTube and Instagram sign-in from your Mac browser (Chrome by default). It **never asks for or stores your passwords**. If you get signed out, the app tells you to sign in again in the browser.
+- **COL-2** **YouTube:** see a list of your playlists plus **Liked videos** and **Watch later**. You can also paste any channel or playlist page to browse it. Private playlists and your own private videos work too.
+- **COL-3** **Instagram:** see your **Saved** posts and each **saved collection** by name. You can also paste any account's page to browse its reels. Only videos are shown; photos are hidden. A post with several videos shows each video separately.
+- **COL-4** Opening a collection shows a grid with thumbnail, title or caption, length and author. Each item has a status: **In library**, **In queue** or **Not downloaded**. You can filter to "Not downloaded" and see a **"New since last visit"** badge.
+- **COL-5** **Preview before downloading.** YouTube plays inside the app. Instagram opens the post in your browser.
+- **COL-6** **Download** one item, a selection, or "all not downloaded". They go through the same queue and shrinking as in phase 1.
+- **COL-7** **Pre-fill on download:**
+  - **Tag:** optionally add the playlist or collection name as a tag.
+  - **Categories:** optionally set categories for everything you download (for example, Dance style › Lindy Hop and Video type › Class).
+  - **Remember:** the app can remember these choices per collection.
+- **COL-8** **Link an account to a teacher:** for example, link a YouTube channel or Instagram account to a Teacher / artist value. Videos from it then get that teacher automatically.
+- **COL-9** Collection lists are saved so browsing is quick. A **Refresh** button fetches the latest from the site.
+- **COL-10** **Careful with Instagram:** listing and downloading go slowly on purpose. If Instagram asks you to verify your account, the app stops and tells you rather than retrying.
+
+---
+
+## 5. Phase 3 — Phones
+
+- **PHN-1** **Access** through Tailscale, which gives the phones a private `https://…ts.net` address. Only your own devices can reach the app, and it needs no password. The app also works away from home whenever the Mac is on and awake.
+- **PHN-2** **Phone upload** from the phone's browser (iPhone and Android): pick one or many videos and see the progress. Uploads continue where they stopped if the Wi-Fi drops. The duplicate warning (ADD-7) also works here.
+- **PHN-3** **Touch controls**: large player buttons, and press-and-hold a thumbnail to see its preview.
+- **OFF-1** Can be **installed on the home screen**. On iPhone: Share › Add to Home Screen. On Android: Install app.
+- **OFF-2** A **"Keep offline"** switch on each video and in bulk. There's also an automatic option that keeps the **top 10 of the practice list** offline; the number can be changed.
+- **OFF-3** Offline you can browse your offline videos with their details, play them with all the practice tools, and use markers and loops.
+- **OFF-4** Offline copies update when the phone opens the app while connected: new ones download, and ones you unmarked are removed.
+- **OFF-5** Shows how much phone storage the offline copies use, and lets you remove them.
+
+---
+
+## 6. Defaults I chose (please check)
+
+1. **H.264 instead of HEVC.** It plays everywhere, including iPhone and Android later. Files are about 25% bigger (about 10 MB/min instead of 8).
+2. **Frame rate up to 60 fps** is kept, for smoother slow motion.
+3. **Hover preview** is 4 seconds by default.
+4. **Video type values:** Class, Social, Performance, Practice, Tutorial, Competition.
+5. **The Inbox folder** is how phone videos reach the library until phase 3.
+6. **The download tools are updated automatically every week**, because YouTube and Instagram change often and older versions stop working.
+7. **Chrome** is the browser whose YouTube and Instagram sign-in is used in phase 2. Safari, Firefox, Edge or Brave can be chosen instead.
+8. **Phase 3:** offline is for watching and practicing. Edits (notes, markers, list order) need a connection to the Mac. The top 10 of the practice list are kept offline automatically.
+
+## 7. Not included
+
+- More than one user, or sharing with others
+- Native iPhone/Android apps (phase 3 uses an installable web app)
+- Editing while offline on the phone
+- Downloading new uploads from channels automatically (phase 2 shows what's new, and you choose)
+- Automatic song recognition, or AI that tags moves
+- Cloud backup
+- Deleting originals on the phone (phones don't allow it)
+- TikTok and Facebook collections (single links still work, ADD-2)
+- Windows or Linux
+
+## 8. One-time setup on your side
+
+- **Phase 1:**
+  - Plug in the backup drive and choose it in Settings.
+  - I install **yt-dlp** with Homebrew. **ffmpeg** is already installed.
+- **Phase 2:**
+  - Be signed in to YouTube and Instagram in Chrome (or the browser you choose).
+  - The first time, macOS may ask permission for the app to read the browser's sign-in. You approve that yourself.
+- **Phase 3:**
+  - Install **Tailscale** on the Mac and on each phone, and sign in with the same account. Creating the account is your step.
+  - Recommended: Mac setting "Prevent automatic sleeping when the display is off" while on power.
+
+## 9. Limits and risks
+
+- **Storage:** if your videos average 3 minutes, 2,000 videos is about **60 GB** at 720p. That fits in the 90 GB free, but not with much room left. The quality setting and clip cutting help.
+- **Shrinking time:** depends on the Mac. Expect roughly 5–10 minutes of video processed per minute. Since you add videos gradually, this runs unnoticed in the background.
+- **YouTube** sometimes changes things and breaks downloads for a few days until the download tool is updated. Downloading too many videos too fast can get you blocked temporarily, which is why downloads are spaced out.
+- **Instagram** is stricter. Automated access can trigger account verification or a temporary block, even when you only browse your own saved collections. The app goes slowly and stops at the first warning, but the risk isn't zero. Instagram also changes often, so phase 2's Instagram part may need occasional fixes.
+- **Terms of use:** YouTube and Instagram generally don't allow downloading other people's videos or accessing their sites automatically. That's your call.
+- **Phase 3:** phones may delete offline copies when they're short on storage. On iPhone, removing the home-screen icon deletes its offline copies.
+
+## 10. Technical approach (brief)
+
+- **Server:** Node.js + TypeScript on the Mac, with a SQLite database.
+- **App screens:** a web app that also fits phone screens. In phase 3 it becomes installable and works offline.
+- **Video tools:**
+  - ffmpeg for shrinking, cutting, thumbnails and previews.
+  - yt-dlp for YouTube and single links.
+  - gallery-dl for Instagram saved collections.
+  - A short test at the start of phase 2 confirms that both download tools can list your collections.
+- **Running:** a launchd service starts it at login. Tailscale (`tailscale serve`) provides HTTPS for the phones in phase 3.
+
+## 11. Build order
+
+Each step will be usable and tested before the next one starts.
+
+**Phase 1 — Mac app**
+
+1. **Core library:** add videos by link and through the Inbox, shrinking, grid, categories, tags, details, search, bulk edit
+2. **Player and practice:** practice tools, markers, loops, practice list, thumbnails, hover previews
+3. **Clips and trash**
+4. **Backup and restore, language switch, start at login**
+
+**Phase 2 — Your collections**
+
+5. **YouTube:** sign-in, playlists, Liked and Watch later, status per item, download, pre-fill
+6. **Instagram:** saved posts and collections, slow-and-safe downloading
+
+**Phase 3 — Phones**
+
+7. **Tailscale access, phone upload, touch controls**
+8. **Home-screen install and offline**

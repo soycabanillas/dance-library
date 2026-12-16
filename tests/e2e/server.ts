@@ -1,0 +1,60 @@
+// Server for Playwright: real app, temp library, fake yt-dlp / Trash / drives, real ffmpeg.
+// Never touches ~/Movies, ~/Downloads, the Mac Trash or real drives.
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+
+process.env.DL_TEST = '1';
+
+const { createContext } = await import('../../src/server/context.ts');
+const { buildApp } = await import('../../src/server/app.ts');
+const { loadConfig } = await import('../../src/server/config.ts');
+const { FfmpegMediaTool } = await import('../../src/server/adapters/ffmpeg.ts');
+const fakes = await import('../../src/server/adapters/fakes/index.ts');
+const { systemClock } = await import('../../src/server/adapters/types.ts');
+
+const { values } = parseArgs({ options: { port: { type: 'string', default: '4799' } } });
+const base = mkdtempSync(join(tmpdir(), 'dl-e2e-'));
+const libraryRoot = join(base, 'library');
+const drive = join(base, 'volumes', 'BackupDrive');
+mkdirSync(drive, { recursive: true });
+
+const config = {
+  ...loadConfig({
+    ...process.env,
+    DL_TEST: '1',
+    DL_LIBRARY_ROOT: libraryRoot,
+    DL_PORT: values.port,
+  }),
+  inboxScanMs: 300,
+  driveCheckMs: 60 * 60 * 1000,
+};
+const system = new fakes.FakeSystemInfo();
+system.vols = [{ name: 'BackupDrive', path: drive }];
+const ctx = createContext({
+  config,
+  adapters: {
+    downloader: new fakes.FakeDownloader(),
+    media: new FfmpegMediaTool(),
+    trash: new fakes.FakeTrash(join(base, 'mac-trash')),
+    system,
+    updater: new fakes.FakeToolUpdater(),
+    clock: systemClock,
+  },
+});
+ctx.services.settings.set('downloadSpacingSeconds', 0);
+const app = await buildApp(ctx);
+ctx.startBackground();
+await app.listen({ host: '127.0.0.1', port: Number(values.port) });
+writeFileSync(join(base, 'ready'), libraryRoot);
+console.log(`e2e server ready on ${values.port}, library ${libraryRoot}`);
+
+const stop = () => {
+  void app
+    .close()
+    .then(() => ctx.close())
+    .finally(() => process.exit(0));
+};
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);

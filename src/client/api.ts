@@ -1,0 +1,179 @@
+// Typed JSON calls to the server. The UI only talks to the server through this file.
+import type {
+  AddMode,
+  AddResultItem,
+  BackupStatus,
+  CategoryGroup,
+  ClipPart,
+  Diagnostics,
+  Loop,
+  Marker,
+  Original,
+  QueueState,
+  Settings,
+  Tag,
+  TrashItem,
+  VideoCard,
+  VideoDetail,
+  VideoPage,
+  VideoQuery,
+  Volume,
+} from '../shared/types.ts';
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body !== undefined ? { 'content-type': 'application/json' } : {},
+    body: body !== undefined ? JSON.stringify(body) : null,
+  });
+  const text = await res.text();
+  const data: unknown = text ? JSON.parse(text) : null;
+  if (!res.ok) {
+    const msg = (data as { message?: string } | null)?.message ?? res.statusText;
+    throw new ApiError(res.status, msg);
+  }
+  return data as T;
+}
+
+const get = <T>(p: string) => call<T>('GET', p);
+const post = <T>(p: string, b: unknown = {}) => call<T>('POST', p, b);
+const put = <T>(p: string, b: unknown) => call<T>('PUT', p, b);
+const patch = <T>(p: string, b: unknown) => call<T>('PATCH', p, b);
+const del = <T>(p: string) => call<T>('DELETE', p);
+
+export function videoQueryString(q: VideoQuery): string {
+  const params = new URLSearchParams();
+  if (q.view) params.set('view', q.view);
+  if (q.q) params.set('q', q.q);
+  if (q.values?.length) params.set('values', q.values.join(','));
+  if (q.uncategorized?.length) params.set('uncategorized', q.uncategorized.join(','));
+  if (q.tags?.length) params.set('tags', q.tags.join(','));
+  if (q.kind) params.set('kind', q.kind);
+  if (q.sort) params.set('sort', q.sort);
+  if (q.dir) params.set('dir', q.dir);
+  if (q.offset) params.set('offset', String(q.offset));
+  if (q.limit) params.set('limit', String(q.limit));
+  return params.toString();
+}
+
+export const api = {
+  videos: (q: VideoQuery) => get<VideoPage>(`/api/videos?${videoQueryString(q)}`),
+  video: (id: string) => get<VideoDetail>(`/api/videos/${id}`),
+  updateVideo: (
+    id: string,
+    p: Partial<Pick<VideoDetail, 'title' | 'notes' | 'songTitle' | 'songArtist'>> & {
+      recordedAt?: string | null;
+    },
+  ) => patch<VideoDetail>(`/api/videos/${id}`, p),
+  setCategories: (id: string, valueIds: number[]) =>
+    put<VideoDetail>(`/api/videos/${id}/categories`, { valueIds }),
+  setTags: (id: string, tags: string[]) => put<VideoDetail>(`/api/videos/${id}/tags`, { tags }),
+  bulk: (b: {
+    ids: string[];
+    addValues?: number[];
+    removeValues?: number[];
+    addTags?: string[];
+    removeTags?: string[];
+    addToPractice?: boolean;
+    trash?: boolean;
+  }) => post<{ updated: number }>('/api/videos/bulk', b),
+  deleteVideo: (id: string) => del<{ ok: true }>(`/api/videos/${id}`),
+
+  addMarker: (id: string, timeMs: number, label: string) =>
+    post<Marker>(`/api/videos/${id}/markers`, { timeMs, label }),
+  updateMarker: (id: number, p: { timeMs?: number; label?: string }) =>
+    patch<Marker>(`/api/markers/${id}`, p),
+  deleteMarker: (id: number) => del<{ ok: true }>(`/api/markers/${id}`),
+  addLoop: (id: string, name: string, startMs: number, endMs: number) =>
+    post<Loop>(`/api/videos/${id}/loops`, { name, startMs, endMs }),
+  updateLoop: (id: number, p: { name?: string; startMs?: number; endMs?: number }) =>
+    patch<Loop>(`/api/loops/${id}`, p),
+  deleteLoop: (id: number) => del<{ ok: true }>(`/api/loops/${id}`),
+
+  thumbnailAt: (id: string, timeMs: number) =>
+    post<VideoDetail>(`/api/videos/${id}/thumbnail`, { timeMs }),
+  frames: (id: string) =>
+    post<{ frames: { timeMs: number; url: string }[] }>(`/api/videos/${id}/frames`),
+  setPreview: (id: string, startMs: number, durationMs: number) =>
+    post<{ jobId: number }>(`/api/videos/${id}/preview`, { startMs, durationMs }),
+  cutClips: (id: string, parts: ClipPart[]) =>
+    post<{ jobId: number }>(`/api/videos/${id}/clips`, { parts }),
+  download: (id: string) => post<{ jobId: number }>(`/api/videos/${id}/download`),
+  keepLinkOnly: (id: string) => post<VideoDetail>(`/api/videos/${id}/keep-link-only`),
+
+  categories: () => get<CategoryGroup[]>('/api/categories'),
+  createGroup: (name: string) => post<{ id: number }>('/api/groups', { name }),
+  renameGroup: (id: number, name: string) => patch<{ ok: true }>(`/api/groups/${id}`, { name }),
+  reorderGroups: (ids: number[]) => put<{ ok: true }>('/api/groups/order', { ids }),
+  deleteGroup: (id: number) => del<{ ok: true }>(`/api/groups/${id}`),
+  createValue: (groupId: number, name: string, parentId: number | null) =>
+    post<{ id: number }>('/api/values', { groupId, name, parentId }),
+  updateValue: (id: number, p: { name?: string; parentId?: number | null }) =>
+    patch<{ ok: true }>(`/api/values/${id}`, p),
+  reorderValues: (ids: number[]) => put<{ ok: true }>('/api/values/order', { ids }),
+  mergeValue: (id: number, intoId: number) =>
+    post<{ ok: true }>(`/api/values/${id}/merge`, { intoId }),
+  deleteValue: (id: number) => del<{ ok: true }>(`/api/values/${id}`),
+
+  tags: () => get<Tag[]>('/api/tags'),
+  suggestTags: (q: string) => get<Tag[]>(`/api/tags?q=${encodeURIComponent(q)}`),
+  renameTag: (id: number, name: string) => patch<{ ok: true }>(`/api/tags/${id}`, { name }),
+  mergeTags: (ids: number[], into: string) => post<{ ok: true }>('/api/tags/merge', { ids, into }),
+  deleteTag: (id: number) => del<{ ok: true }>(`/api/tags/${id}`),
+
+  practice: () => get<VideoCard[]>('/api/practice'),
+  practiceAdd: (ids: string[]) => post<VideoCard[]>('/api/practice', { ids }),
+  practiceReorder: (ids: string[]) => put<VideoCard[]>('/api/practice', { ids }),
+  practiceTop: (id: string) => post<VideoCard[]>(`/api/practice/${id}/top`),
+  practiceRemove: (id: string) => del<VideoCard[]>(`/api/practice/${id}`),
+  practiceNeighbours: (id: string) =>
+    get<{ prev: string | null; next: string | null; index: number; total: number }>(
+      `/api/practice/${id}/neighbours`,
+    ),
+
+  trash: () => get<TrashItem[]>('/api/trash'),
+  restore: (id: number) => post<{ ok: true }>(`/api/trash/${id}/restore`),
+  emptyTrash: () => post<{ purged: number }>('/api/trash/empty'),
+
+  add: (text: string, mode: AddMode) =>
+    post<{ results: AddResultItem[] }>('/api/add', { text, mode }),
+  jobs: (done = false) => get<QueueState>(`/api/jobs${done ? '?done=1' : ''}`),
+  retryJob: (id: number) => post<{ ok: true }>(`/api/jobs/${id}/retry`),
+  pauseJob: (id: number) => post<{ ok: true }>(`/api/jobs/${id}/pause`),
+  resumeJob: (id: number) => post<{ ok: true }>(`/api/jobs/${id}/resume`),
+  clearDone: () => post<{ cleared: number }>('/api/jobs/clear-done'),
+  pauseQueue: (name: 'network' | 'process', pause: boolean) =>
+    post<QueueState>(`/api/queues/${name}/${pause ? 'pause' : 'resume'}`),
+
+  originals: () => get<{ inboxPath: string; originals: Original[] }>('/api/originals'),
+  removeOriginals: (ids: number[] | 'all') =>
+    post<{ removed: number }>('/api/originals/remove', ids === 'all' ? { all: true } : { ids }),
+
+  settings: () => get<Settings>('/api/settings'),
+  updateSettings: (
+    p: Partial<Pick<Settings, 'quality' | 'language' | 'downloadSpacingSeconds'>> & {
+      inboxPath?: string | null;
+    },
+  ) => patch<Settings>('/api/settings', p),
+
+  backup: () => get<BackupStatus>('/api/backup'),
+  volumes: () => get<Volume[]>('/api/backup/volumes'),
+  setBackupTarget: (path: string | null) => put<BackupStatus>('/api/backup/target', { path }),
+  runBackup: () =>
+    post<{ result: { copied: number; skipped: number; removed: number }; status: BackupStatus }>(
+      '/api/backup/run',
+    ),
+  restoreBackup: (from: string) =>
+    post<{ count: number; method: string }>('/api/backup/restore', { from }),
+
+  diagnostics: () => get<Diagnostics>('/api/diagnostics'),
+  updateTools: () => post<{ ok: boolean; output: string }>('/api/diagnostics/update-tools'),
+};

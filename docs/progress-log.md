@@ -1,0 +1,33 @@
+# Progress log
+
+Newest entries at the bottom. Decisions taken without the user are marked **Decision**; review them.
+
+## 2026-12-16 — night 1
+
+### Step 0 (setup)
+
+- Project folder `~/Developer/DanceVideos`, `git init` (branch `main`, local commits only, no remote).
+- Installed `yt-dlp` 2026.12.12 with Homebrew. Node 24.16, ffmpeg 8.1.2 (libx264, aac), Python 3.14 present.
+- User answers before sleeping: local commits **yes**; npm dependencies **yes**; live yt-dlp test **metadata + 1 tiny
+  download**; port **4747**.
+- **Decision:** stack in ADR 0001 — Fastify 5, `node:sqlite`, React 19 + Vite 8, Vitest 5, Playwright 1.66,
+  TypeScript 6.0 (7.0 is out, but typescript-eslint supports only < 6.1).
+- **Decision:** E2E uses the installed Google Chrome (`channel: 'chrome'`) with a throwaway profile: the cached
+  Playwright Chromium is an older build than Playwright 1.66 needs, and real Chrome plays H.264.
+
+### Step 1 (core library: ADD, SHR, ORG, BRW, LNK)
+
+- Wrote the whole server (all phase-1 services, adapters, routes) and the React client in one pass first, then tests
+  step by step. The later steps' code is therefore already in this commit; their tests, plan boxes and commits follow
+  per step.
+- Tests: unit (pure rules, parsers, i18n, migrations, safety guards), integration (API + SQLite + real ffmpeg on
+  generated videos, fakes for yt-dlp/Trash/drives) and Playwright E2E (add link, Inbox import + confirm, categorize +
+  filter + search, bulk edit, 375 px screen).
+- Fixes found by tests: pasted text now gives one result per line (words around links are ignored, so a non-link line
+  is one "invalid" row, not one per word); long paths wrap on narrow screens; the traceability scanner now reads test
+  titles that contain other quote characters; Fastify's deprecated `disableRequestLogging` replaced by `LogController`.
+- **Decision:** search also covers the source channel/account (BRW-3 spec updated). Useful for "all videos from this
+  teacher's channel".
+- **Decision:** the Inbox treats files with identical content (SHA-256) as duplicates even when names differ (ADD-7),
+  so test videos are generated with a distinct metadata tag.
+- BRW-5: a filtered + searched + sorted page over 5,000 videos is well under the 300 ms budget on this Mac.

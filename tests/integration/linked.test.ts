@@ -1,0 +1,157 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { sourceUrlAt } from '../../src/shared/source-url.ts';
+import type {
+  AddResultItem,
+  TrashItem,
+  VideoCard,
+  VideoDetail,
+  VideoPage,
+} from '../../src/shared/types.ts';
+import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
+import { V } from '../helpers/fixtures.ts';
+
+let h: Harness;
+beforeEach(async () => {
+  h = await createHarness({ startQueue: true });
+});
+afterEach(async () => {
+  await h.close();
+});
+
+const detail = (id: string) => h.api<VideoDetail>('GET', `/api/videos/${id}`);
+async function addOne(url: string, mode: 'download' | 'link'): Promise<string> {
+  await h.api<{ results: AddResultItem[] }>('POST', '/api/add', { text: url, mode });
+  await h.drain();
+  const page = await h.api<VideoPage>('GET', '/api/videos?sort=added');
+  return page.items[0]!.id;
+}
+
+describe('linked videos as library members', () => {
+  it('LNK-2: linked videos take categories, tags, notes, song, markers and loops, and show up everywhere', async () => {
+    const id = await addOne('https://www.youtube.com/watch?v=chapter0003', 'link');
+    await h.api('PUT', `/api/videos/${id}/categories`, { valueIds: [V.lindy] });
+    await h.api('PUT', `/api/videos/${id}/tags`, { tags: ['swingout'] });
+    await h.api('PATCH', `/api/videos/${id}`, {
+      notes: 'great lead',
+      songTitle: 'Jumpin at the Woodside',
+    });
+    await h.api('POST', `/api/videos/${id}/markers`, { timeMs: 1200, label: 'mine' });
+    await h.api('POST', `/api/videos/${id}/loops`, { name: 'Loop 1', startMs: 200, endMs: 900 });
+    const d = await detail(id);
+    expect(d).toMatchObject({
+      kind: 'linked',
+      notes: 'great lead',
+      songTitle: 'Jumpin at the Woodside',
+      tags: ['swingout'],
+    });
+    expect(d.markers.map((m) => [m.label, m.kind])).toEqual([
+      ['Intro', 'chapter'],
+      ['Swingout', 'chapter'],
+      ['mine', 'user'],
+      ['Outro', 'chapter'],
+    ]);
+    expect(d.loops).toHaveLength(1);
+    const q = async (qs: string) =>
+      (await h.api<VideoPage>('GET', `/api/videos?${qs}`)).items.map((v) => v.id);
+    expect(await q('q=woodside')).toEqual([id]);
+    expect(await q(`values=${V.swing}`)).toEqual([id]);
+    expect(await q('tags=swingout')).toEqual([id]);
+    expect(await q('kind=linked')).toEqual([id]);
+    await h.api('POST', '/api/videos/bulk', { ids: [id], addTags: ['bulk'], addToPractice: true });
+    const practice = await h.api<VideoCard[]>('GET', '/api/practice');
+    expect(practice.map((v) => [v.id, v.kind])).toEqual([[id, 'linked']]);
+    expect((await detail(id)).tags).toEqual(['bulk', 'swingout']);
+  });
+
+  it('LNK-3: the source opens in the browser, and markers on YouTube open at their time', async () => {
+    const id = await addOne('https://youtu.be/chapter0004', 'link');
+    const d = await detail(id);
+    expect(d.sourceUrl).toBe('https://www.youtube.com/watch?v=chapter0004');
+    const swingout = d.markers.find((m) => m.label === 'Swingout')!;
+    expect(sourceUrlAt({ url: d.sourceUrl!, key: d.sourceKey }, swingout.timeMs / 1000)).toBe(
+      'https://www.youtube.com/watch?v=chapter0004&t=0s',
+    );
+    const ig = await addOne('https://www.instagram.com/reel/Reel42/', 'link');
+    const di = await detail(ig);
+    expect(sourceUrlAt({ url: di.sourceUrl!, key: di.sourceKey }, 12)).toBe(
+      'https://www.instagram.com/reel/Reel42/',
+    );
+  });
+
+  it('LNK-4: a downloaded video keeps its source link', async () => {
+    const id = await addOne('https://www.youtube.com/watch?v=aaaaaaaaaa9', 'download');
+    const d = await detail(id);
+    expect(d).toMatchObject({
+      kind: 'local',
+      status: 'ready',
+      sourceUrl: 'https://www.youtube.com/watch?v=aaaaaaaaaa9',
+    });
+    expect(d.videoUrl).toMatch(/video\.mp4/);
+  });
+});
+
+describe('switching between link and download', () => {
+  it('LNK-5: Download turns a linked video into a local one with the same ID and all metadata', async () => {
+    const id = await addOne('https://www.youtube.com/watch?v=chapter0005', 'link');
+    await h.api('PUT', `/api/videos/${id}/categories`, { valueIds: [V.balboa] });
+    await h.api('PUT', `/api/videos/${id}/tags`, { tags: ['bal-swing'] });
+    await h.api('PATCH', `/api/videos/${id}`, {
+      title: 'My Balboa',
+      notes: 'n',
+      songArtist: 'Ella',
+    });
+    await h.api('POST', `/api/videos/${id}/loops`, { name: 'L', startMs: 100, endMs: 1000 });
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.api('POST', `/api/videos/${id}/download`, undefined, 409);
+    await h.drain();
+    const d = await detail(id);
+    expect(d).toMatchObject({
+      id,
+      kind: 'local',
+      status: 'ready',
+      title: 'My Balboa',
+      notes: 'n',
+      songArtist: 'Ella',
+      tags: ['bal-swing'],
+    });
+    expect(d.categories.map((c) => c.path)).toEqual(['Swing › Balboa']);
+    expect(d.markers).toHaveLength(3);
+    expect(d.loops).toHaveLength(1);
+    expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
+    await h.api('POST', `/api/videos/${id}/download`, undefined, 400);
+  });
+
+  it('LNK-5: Keep as link only moves the file to the trash, keeps metadata, and restoring makes it local again', async () => {
+    const id = await addOne('https://www.youtube.com/watch?v=chapter0006', 'download');
+    await h.api('PUT', `/api/videos/${id}/tags`, { tags: ['keep'] });
+    const d = await h.api<VideoDetail>('POST', `/api/videos/${id}/keep-link-only`);
+    expect(d).toMatchObject({
+      kind: 'linked',
+      status: 'linked',
+      videoUrl: null,
+      hasTrashedFile: true,
+      tags: ['keep'],
+    });
+    expect(d.markers).toHaveLength(3);
+    expect(existsSync(h.ctx.paths.videoFile(id))).toBe(false);
+    expect(existsSync(h.ctx.paths.thumb(id))).toBe(true);
+    const trash = await h.api<TrashItem[]>('GET', '/api/trash');
+    expect(trash).toEqual([
+      expect.objectContaining({ kind: 'file', videoId: id, reason: 'link-only' }),
+    ]);
+    expect(existsSync(join(h.ctx.paths.trashItemDir(trash[0]!.id), 'video.mp4'))).toBe(true);
+    expect((await h.api<VideoPage>('GET', '/api/videos')).total).toBe(1);
+    await h.api('POST', `/api/trash/${trash[0]!.id}/restore`);
+    const back = await detail(id);
+    expect(back).toMatchObject({ kind: 'local', status: 'ready', hasTrashedFile: false });
+    expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
+  });
+
+  it('LNK-5: videos without a source link (Inbox imports) cannot be kept as links', async () => {
+    const id = await importTestVideo(h, 'phone');
+    await h.api('POST', `/api/videos/${id}/keep-link-only`, undefined, 400);
+    await h.api('POST', `/api/videos/${id}/download`, undefined, 400);
+  });
+});

@@ -1,0 +1,103 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Db } from '../../src/server/db/database.ts';
+import {
+  loadMigrations,
+  migrate,
+  MigrationChecksumError,
+  MIGRATIONS_DIR,
+  MIGRATIONS_LOCK,
+  schemaVersion,
+} from '../../src/server/db/migrate.ts';
+
+const dirs: string[] = [];
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'dl-mig-'));
+  dirs.push(d);
+  return d;
+};
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+describe('database migrations', () => {
+  it('every migration is locked and no locked migration was edited (append-only)', () => {
+    const lock = JSON.parse(readFileSync(MIGRATIONS_LOCK, 'utf8')) as Record<string, string>;
+    const migrations = loadMigrations();
+    expect(migrations.length).toBeGreaterThan(0);
+    for (const m of migrations)
+      expect(lock[m.file], `${m.file} not locked: run npm run migrations:lock`).toBe(m.checksum);
+    expect(Object.keys(lock).sort()).toEqual(migrations.map((m) => m.file));
+    migrations.forEach((m, i) => expect(m.version).toBe(i + 1));
+  });
+
+  it('applies all migrations to an empty database, once', () => {
+    const db = new Db(join(tmp(), 'a.sqlite'));
+    const applied = migrate(db);
+    expect(applied.map((m) => m.file)).toEqual(loadMigrations().map((m) => m.file));
+    expect(schemaVersion(db)).toBe(applied.length);
+    expect(migrate(db)).toEqual([]);
+    db.close();
+  });
+
+  it('upgrades a database created by an older version, keeping its data', () => {
+    const db = new Db(join(tmp(), 'b.sqlite'));
+    migrate(db, { upTo: 1 });
+    expect(schemaVersion(db)).toBe(1);
+    db.run(
+      "INSERT INTO videos (id, kind, status, title, created_at, updated_at) VALUES ('aaaaaaaaaaaa', 'local', 'ready', 'Old', '2025-01-01', '2025-01-01')",
+    );
+    migrate(db);
+    expect(schemaVersion(db)).toBe(loadMigrations().length);
+    expect(db.get<{ title: string }>('SELECT title FROM videos')?.title).toBe('Old');
+    db.close();
+  });
+
+  it('refuses to run when an applied migration was changed', () => {
+    const dir = tmp();
+    cpSync(MIGRATIONS_DIR, join(dir, 'migrations'), { recursive: true });
+    const db = new Db(join(dir, 'c.sqlite'));
+    migrate(db, { dir: join(dir, 'migrations') });
+    const first = join(dir, 'migrations', loadMigrations()[0]!.file);
+    writeFileSync(first, readFileSync(first, 'utf8') + '\n-- edited\n');
+    expect(() => migrate(db, { dir: join(dir, 'migrations') })).toThrow(MigrationChecksumError);
+    db.close();
+  });
+
+  it('ORG-1: a new library starts with the four groups and their values, in order', () => {
+    const db = new Db(join(tmp(), 'd.sqlite'));
+    migrate(db);
+    const groups = db.all<{ name: string; key: string }>(
+      'SELECT name, key FROM category_groups ORDER BY position',
+    );
+    expect(groups.map((g) => g.key)).toEqual(['solo_couple', 'style', 'video_type', 'teacher']);
+    const values = (key: string) =>
+      db
+        .all<{ name: string; parent: string | null }>(
+          `SELECT v.name, p.name AS parent FROM category_values v JOIN category_groups g ON g.id = v.group_id
+           LEFT JOIN category_values p ON p.id = v.parent_id WHERE g.key = ? ORDER BY v.position, v.id`,
+          key,
+        )
+        .map((v) => (v.parent ? `${v.parent} › ${v.name}` : v.name));
+    expect(values('solo_couple')).toEqual(['Solo', 'Couple']);
+    expect(values('style')).toEqual([
+      'Swing',
+      'Swing › Lindy Hop',
+      'Swing › Balboa',
+      'Swing › Collegiate Shag',
+      'Swing › Jazz Steps',
+    ]);
+    expect(values('video_type')).toEqual([
+      'Class',
+      'Social',
+      'Performance',
+      'Practice',
+      'Tutorial',
+      'Competition',
+    ]);
+    expect(values('teacher')).toEqual([]);
+    db.close();
+  });
+});

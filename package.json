@@ -1,0 +1,53 @@
+{
+  "name": "dance-library",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal library for swing dance videos: add, shrink, organize, practice, cut clips, back up.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "build": "vite build",
+    "start": "npm run build && NODE_ENV=production node src/server/main.ts",
+    "start:built": "NODE_ENV=production node src/server/main.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/client/tsconfig.json && tsc -p tests/e2e/tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run --project unit --project integration",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:e2e": "vite build && playwright test",
+    "test:live": "DL_LIVE_TESTS=1 vitest run --project live",
+    "trace": "node scripts/check-traceability.ts",
+    "trace:report": "node scripts/check-traceability.ts --write-report",
+    "migrations:lock": "node scripts/lock-migrations.ts",
+    "verify": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run test:e2e && npm run trace"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.10",
+    "pino": "^10.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

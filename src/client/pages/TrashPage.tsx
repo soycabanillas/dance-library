@@ -1,0 +1,62 @@
+import { formatBytes } from '../../shared/format.ts';
+import { api } from '../api.ts';
+import { useLoad } from '../hooks.ts';
+import { useT } from '../i18n.tsx';
+
+/** App trash with days left, restore and "Empty now" (CLP-4). */
+export function TrashPage() {
+  const t = useT();
+  const { data, reload } = useLoad(() => api.trash(), []);
+  if (!data) return <p className="muted">{t('common.loading')}</p>;
+  const reasonKey = (r: string) =>
+    r === 'clipped'
+      ? 'trash.reason.clipped'
+      : r === 'link-only'
+        ? 'trash.reason.link-only'
+        : 'trash.reason.deleted';
+  return (
+    <div data-testid="trash-page">
+      <div className="row">
+        <h1>{t('trash.title')}</h1>
+        <span className="spacer" />
+        <button
+          type="button"
+          className="danger"
+          disabled={!data.length}
+          data-testid="empty-trash"
+          onClick={() =>
+            window.confirm(t('trash.emptyConfirm')) && void api.emptyTrash().then(reload)
+          }
+        >
+          {t('trash.emptyNow')}
+        </button>
+      </div>
+      <p className="muted">{t('trash.help')}</p>
+      {data.length === 0 ? (
+        <p className="muted">{t('trash.empty')}</p>
+      ) : (
+        <ul className="list panel practice-list" data-testid="trash-list">
+          {data.map((item) => (
+            <li key={item.id} data-testid="trash-item">
+              {item.thumbUrl ? <img src={item.thumbUrl} alt="" /> : <span style={{ width: 96 }} />}
+              <span className="grow">
+                <strong>{item.title}</strong>
+                <div className="muted" style={{ fontSize: '0.85rem' }}>
+                  {t(reasonKey(item.reason))} · {formatBytes(item.size)}
+                </div>
+              </span>
+              <span data-testid="days-left">{t('trash.daysLeft', { days: item.daysLeft })}</span>
+              <button
+                type="button"
+                onClick={() => void api.restore(item.id).then(reload)}
+                data-testid="restore"
+              >
+                {t('trash.restore')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

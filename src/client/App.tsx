@@ -1,0 +1,155 @@
+import { useEffect, useState } from 'react';
+import type { MessageKey } from '../shared/i18n/index.ts';
+import type { Locale, Settings } from '../shared/types.ts';
+import { api } from './api.ts';
+import { useInterval, useLoad } from './hooks.ts';
+import { I18nProvider, useI18n } from './i18n.tsx';
+import { AddPage } from './pages/AddPage.tsx';
+import { CategoriesPage } from './pages/CategoriesPage.tsx';
+import { ClipEditorPage } from './pages/ClipEditorPage.tsx';
+import { DiagnosticsPage } from './pages/DiagnosticsPage.tsx';
+import { InboxPage } from './pages/InboxPage.tsx';
+import { LibraryPage } from './pages/LibraryPage.tsx';
+import { PracticePage } from './pages/PracticePage.tsx';
+import { QueuePage } from './pages/QueuePage.tsx';
+import { SettingsPage } from './pages/SettingsPage.tsx';
+import { TrashPage } from './pages/TrashPage.tsx';
+import { VideoPage } from './pages/VideoPage.tsx';
+import { href, useRoute, type Route } from './router.ts';
+
+const NAV: { path: string; key: MessageKey }[] = [
+  { path: '/', key: 'nav.library' },
+  { path: '/new', key: 'nav.new' },
+  { path: '/practice', key: 'nav.practice' },
+  { path: '/add', key: 'nav.add' },
+  { path: '/queue', key: 'nav.queue' },
+  { path: '/inbox', key: 'nav.inbox' },
+  { path: '/trash', key: 'nav.trash' },
+  { path: '/categories', key: 'nav.categories' },
+  { path: '/settings', key: 'nav.settings' },
+  { path: '/diagnostics', key: 'nav.diagnostics' },
+];
+
+export function App() {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  useEffect(() => {
+    void api.settings().then(setSettings);
+  }, []);
+  const locale: Locale = settings?.locale ?? 'en';
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+  return (
+    <I18nProvider locale={locale}>
+      <Shell settings={settings} onSettings={setSettings} />
+    </I18nProvider>
+  );
+}
+
+function Shell({
+  settings,
+  onSettings,
+}: {
+  settings: Settings | null;
+  onSettings: (s: Settings) => void;
+}) {
+  const { t, locale } = useI18n();
+  const route = useRoute();
+  const backup = useLoad(() => api.backup(), []);
+  useInterval(() => void backup.reload(), 60_000);
+  const switchLanguage = (lang: Locale) =>
+    void api.updateSettings({ language: lang }).then(onSettings);
+
+  return (
+    <>
+      <header className="app-header">
+        <a className="brand" href={href('/')}>
+          {t('app.name')}
+        </a>
+        <nav className="app-nav" aria-label={t('nav.menu')}>
+          {NAV.map((n) => (
+            <a
+              key={n.path}
+              href={href(n.path)}
+              className={isCurrent(route, n.path) ? 'current' : ''}
+              data-nav={n.path}
+            >
+              {t(n.key)}
+            </a>
+          ))}
+        </nav>
+        {backup.data?.warning && (
+          <a className="backup-pill" href={href('/settings')} data-testid="backup-pill">
+            ⚠ {t('header.backupWarning')}
+          </a>
+        )}
+        <div className="lang-switch row" role="group" aria-label={t('settings.language')}>
+          {(['en', 'es'] as const).map((l) => (
+            <button
+              key={l}
+              type="button"
+              aria-pressed={locale === l}
+              onClick={() => switchLanguage(l)}
+              data-testid={`lang-${l}`}
+            >
+              {l.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      </header>
+      <main>
+        {settings ? (
+          <Page route={route} onSettings={onSettings} />
+        ) : (
+          <p className="muted">{t('common.loading')}</p>
+        )}
+      </main>
+    </>
+  );
+}
+
+function isCurrent(route: Route, path: string): boolean {
+  if (path === '/') return route.path === '/';
+  return route.path === path || route.path.startsWith(`${path}/`);
+}
+
+function Page({ route, onSettings }: { route: Route; onSettings: (s: Settings) => void }) {
+  const [first, second, third] = route.segments;
+  switch (first) {
+    case undefined:
+      return <LibraryPage key="all" view="all" />;
+    case 'new':
+      return <LibraryPage key="new" view="new" />;
+    case 'video':
+      if (!second) return <LibraryPage key="all" view="all" />;
+      if (third === 'clips') return <ClipEditorPage key={second} id={second} />;
+      return <VideoPage key={second} id={second} practice={route.query.get('practice') === '1'} />;
+    case 'practice':
+      return <PracticePage />;
+    case 'add':
+      return <AddPage />;
+    case 'queue':
+      return <QueuePage />;
+    case 'inbox':
+      return <InboxPage />;
+    case 'trash':
+      return <TrashPage />;
+    case 'categories':
+      return <CategoriesPage />;
+    case 'settings':
+      return <SettingsPage onSettings={onSettings} />;
+    case 'diagnostics':
+      return <DiagnosticsPage />;
+    default:
+      return <NotFound />;
+  }
+}
+
+function NotFound() {
+  const { t } = useI18n();
+  return (
+    <p>
+      {t('video.notFound')} <a href={href('/')}>{t('nav.library')}</a>
+    </p>
+  );
+}

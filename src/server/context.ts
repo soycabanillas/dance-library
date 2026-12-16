@@ -1,0 +1,152 @@
+// Builds the whole app from config + adapters. Production, dev, tests and the E2E server all use this.
+import { mkdirSync } from 'node:fs';
+import type { AppConfig } from './config.ts';
+import { assertSafeLibraryRoot } from './config.ts';
+import { Db } from './db/database.ts';
+import { migrate } from './db/migrate.ts';
+import type { Adapters } from './adapters/types.ts';
+import { createLogger, type Logger } from './logger.ts';
+import { libraryPaths, type LibraryPaths } from './paths.ts';
+import { createSettingsService } from './services/settings.ts';
+import { createVideosService } from './services/videos.ts';
+import { createCategoriesService } from './services/categories.ts';
+import { createAnnotationsService } from './services/annotations.ts';
+import { createPracticeService } from './services/practice.ts';
+import { createSidecarService } from './services/sidecars.ts';
+import { createQueueService } from './services/queue.ts';
+import { createTrashService } from './services/trash.ts';
+import { createProcessingService } from './services/processing.ts';
+import { createAddingService } from './services/adding.ts';
+import { createInboxService } from './services/inbox.ts';
+import { createBackupService } from './services/backup.ts';
+import { createDiagnosticsService } from './services/diagnostics.ts';
+import { errorMessage } from './errors.ts';
+
+export interface Services {
+  settings: ReturnType<typeof createSettingsService>;
+  videos: ReturnType<typeof createVideosService>;
+  categories: ReturnType<typeof createCategoriesService>;
+  annotations: ReturnType<typeof createAnnotationsService>;
+  practice: ReturnType<typeof createPracticeService>;
+  sidecars: ReturnType<typeof createSidecarService>;
+  queue: ReturnType<typeof createQueueService>;
+  trash: ReturnType<typeof createTrashService>;
+  processing: ReturnType<typeof createProcessingService>;
+  adding: ReturnType<typeof createAddingService>;
+  inbox: ReturnType<typeof createInboxService>;
+  backup: ReturnType<typeof createBackupService>;
+  diagnostics: ReturnType<typeof createDiagnosticsService>;
+}
+
+export interface AppContext {
+  config: AppConfig;
+  paths: LibraryPaths;
+  /** Swapped on restore; always read it through ctx.db. */
+  db: Db;
+  adapters: Adapters;
+  log: Logger;
+  services: Services;
+  /** Stops timers and queues. */
+  stopBackground(): Promise<void>;
+  backgroundRunning(): boolean;
+  startBackground(): void;
+  close(): Promise<void>;
+}
+
+export function ensureLibraryFolders(paths: LibraryPaths): void {
+  for (const d of [
+    paths.root,
+    paths.videos,
+    paths.originals,
+    paths.trash,
+    paths.work,
+    paths.logs,
+  ]) {
+    mkdirSync(d, { recursive: true });
+  }
+}
+
+export function openDatabase(paths: LibraryPaths): Db {
+  const db = new Db(paths.db);
+  migrate(db);
+  return db;
+}
+
+export function createContext(opts: {
+  config: AppConfig;
+  adapters: Adapters;
+  logger?: Logger;
+  logToStdout?: boolean;
+}): AppContext {
+  const { config, adapters } = opts;
+  assertSafeLibraryRoot(config.libraryRoot);
+  const paths = libraryPaths(config.libraryRoot);
+  ensureLibraryFolders(paths);
+  const log =
+    opts.logger ??
+    createLogger(paths.logFile, {
+      stdout: opts.logToStdout ?? config.env === 'development',
+      level: config.env === 'test' ? 'warn' : 'info',
+    });
+  const timers: NodeJS.Timeout[] = [];
+  let background = false;
+
+  const ctx: AppContext = {
+    config,
+    paths,
+    db: openDatabase(paths),
+    adapters,
+    log,
+    services: {} as Services,
+    backgroundRunning: () => background,
+    startBackground() {
+      if (background) return;
+      background = true;
+      ctx.services.queue.start();
+      ctx.services.inbox.start(config.inboxScanMs);
+      const purge = () => {
+        try {
+          ctx.services.trash.purgeExpired();
+        } catch (e) {
+          log.error({ err: errorMessage(e) }, 'trash purge failed');
+        }
+      };
+      purge();
+      timers.push(setInterval(purge, config.purgeCheckMs));
+      ctx.services.backup.startWatcher(config.driveCheckMs);
+      if (config.autoUpdateTools) ctx.services.diagnostics.startWeeklyToolUpdate();
+    },
+    async stopBackground() {
+      background = false;
+      for (const t of timers.splice(0)) clearInterval(t);
+      ctx.services.inbox.stop();
+      ctx.services.backup.stopWatcher();
+      ctx.services.diagnostics.stopWeeklyToolUpdate();
+      await ctx.services.queue.stop();
+    },
+    async close() {
+      await ctx.stopBackground();
+      ctx.db.close();
+    },
+  };
+
+  Object.assign(ctx.services, {
+    settings: createSettingsService(ctx),
+    videos: createVideosService(ctx),
+    categories: createCategoriesService(ctx),
+    annotations: createAnnotationsService(ctx),
+    practice: createPracticeService(ctx),
+    sidecars: createSidecarService(ctx),
+    queue: createQueueService(ctx),
+    trash: createTrashService(ctx),
+    processing: createProcessingService(ctx),
+    adding: createAddingService(ctx),
+    inbox: createInboxService(ctx),
+    backup: createBackupService(ctx),
+    diagnostics: createDiagnosticsService(ctx),
+  } satisfies Services);
+
+  ctx.services.processing.registerJobs();
+  ctx.services.adding.registerJobs();
+  return ctx;
+}

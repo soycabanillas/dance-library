@@ -1,0 +1,186 @@
+// App trash (CLP-4, LNK-5): whole videos or just a video file. Purged after 30 days or on "Empty now".
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { AppContext } from '../context.ts';
+import { daysLeft, isExpired } from '../domain/trash.ts';
+import { badRequest, notFound } from '../errors.ts';
+import type { TrashItem } from '../../shared/types.ts';
+import { mediaUrls, type VideoRow } from './video-rows.ts';
+
+interface TrashRow {
+  id: number;
+  kind: 'video' | 'file';
+  video_id: string;
+  title: string;
+  reason: string;
+  size: number;
+  trashed_at: string;
+}
+
+export function createTrashService(ctx: AppContext) {
+  const now = () => ctx.adapters.clock.now();
+
+  function requireItem(id: number): TrashRow {
+    const r = ctx.db.get<TrashRow>('SELECT * FROM trash_items WHERE id = ?', id);
+    if (!r) throw notFound('Trash item');
+    return r;
+  }
+
+  function moveAll(fromDir: string, toDir: string): void {
+    if (!existsSync(fromDir)) return;
+    mkdirSync(toDir, { recursive: true });
+    for (const f of readdirSync(fromDir)) renameSync(join(fromDir, f), join(toDir, f));
+  }
+
+  function purgeItem(item: TrashRow): void {
+    if (item.kind === 'video') {
+      const files = ctx.db.all<TrashRow>(
+        "SELECT * FROM trash_items WHERE video_id = ? AND kind = 'file'",
+        item.video_id,
+      );
+      for (const f of files) {
+        rmSync(ctx.paths.trashItemDir(f.id), { recursive: true, force: true });
+        ctx.db.run('DELETE FROM trash_items WHERE id = ?', f.id);
+      }
+      ctx.services.queue.cancelForVideo(item.video_id);
+      ctx.db.run('DELETE FROM videos WHERE id = ?', item.video_id);
+      rmSync(ctx.paths.videoDir(item.video_id), { recursive: true, force: true });
+      rmSync(ctx.paths.workDir(item.video_id), { recursive: true, force: true });
+    } else {
+      rmSync(ctx.paths.trashItemDir(item.id), { recursive: true, force: true });
+    }
+    ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
+    ctx.log.info(
+      { trashItem: item.id, videoId: item.video_id, kind: item.kind },
+      'purged from trash',
+    );
+  }
+
+  const service = {
+    /** Moves a video to the trash (normal delete, or "clipped"). Leaves the practice list. */
+    trashVideo(id: string, reason: 'deleted' | 'clipped'): number {
+      const v = ctx.services.videos.require(id);
+      if (v.deleted_at) {
+        return (
+          ctx.db.get<{ id: number }>(
+            "SELECT id FROM trash_items WHERE video_id = ? AND kind = 'video'",
+            id,
+          )?.id ?? 0
+        );
+      }
+      const ts = now().toISOString();
+      const itemId = ctx.db.tx(() => {
+        ctx.db.run('UPDATE videos SET deleted_at = ? WHERE id = ?', ts, id);
+        return ctx.db.run(
+          "INSERT INTO trash_items (kind, video_id, title, reason, size, trashed_at) VALUES ('video', ?, ?, ?, ?, ?)",
+          id,
+          v.title,
+          reason,
+          v.file_size ?? 0,
+          ts,
+        ).lastInsertRowid;
+      });
+      if (v.practice_position !== null) ctx.services.practice.remove([id]);
+      ctx.services.videos.touch([id]);
+      return itemId;
+    },
+
+    /** "Keep as link only" (LNK-5): moves the local file and preview to the trash; the video becomes linked. */
+    trashFile(id: string): number {
+      const v = ctx.services.videos.require(id);
+      if (!v.has_file) throw badRequest('This video has no local file');
+      if (!v.source_url) throw badRequest('Only videos with a source link can be kept as links');
+      const ts = now().toISOString();
+      const itemId = ctx.db.run(
+        "INSERT INTO trash_items (kind, video_id, title, reason, size, trashed_at) VALUES ('file', ?, ?, 'link-only', ?, ?)",
+        id,
+        v.title,
+        v.file_size ?? 0,
+        ts,
+      ).lastInsertRowid;
+      const dest = ctx.paths.trashItemDir(itemId);
+      mkdirSync(dest, { recursive: true });
+      for (const name of ['video.mp4', 'preview.mp4']) {
+        const src = join(ctx.paths.videoDir(id), name);
+        if (existsSync(src)) renameSync(src, join(dest, name));
+      }
+      rmSync(ctx.paths.framesDir(id), { recursive: true, force: true });
+      ctx.services.videos.patch(id, { kind: 'linked', status: 'linked', has_file: 0, error: null });
+      return itemId;
+    },
+
+    list(): TrashItem[] {
+      const n = now();
+      return ctx.db
+        .all<TrashRow>('SELECT * FROM trash_items ORDER BY trashed_at DESC, id DESC')
+        .map((r) => {
+          const v = ctx.db.get<VideoRow>('SELECT * FROM videos WHERE id = ?', r.video_id);
+          return {
+            id: r.id,
+            kind: r.kind,
+            videoId: r.video_id,
+            title: r.title,
+            reason: r.reason,
+            size: r.size,
+            trashedAt: r.trashed_at,
+            daysLeft: daysLeft(r.trashed_at, n),
+            thumbUrl: v ? mediaUrls(v).thumbUrl : null,
+          };
+        });
+    },
+
+    restore(itemId: number): void {
+      const item = requireItem(itemId);
+      if (item.kind === 'video') {
+        ctx.db.run('UPDATE videos SET deleted_at = NULL WHERE id = ?', item.video_id);
+        ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
+        ctx.services.videos.touch([item.video_id]);
+        return;
+      }
+      const v = ctx.services.videos.get(item.video_id);
+      const dir = ctx.paths.trashItemDir(item.id);
+      if (v && !v.has_file && existsSync(join(dir, 'video.mp4'))) {
+        moveAll(dir, ctx.paths.videoDir(item.video_id));
+        const size = statSync(ctx.paths.videoFile(item.video_id)).size;
+        ctx.services.videos.patch(item.video_id, {
+          kind: 'local',
+          status: 'ready',
+          has_file: 1,
+          file_size: size,
+          preview_version: v.preview_version + 1,
+        });
+      }
+      rmSync(dir, { recursive: true, force: true });
+      ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
+    },
+
+    /** Deletes items older than 30 days for good. Returns how many. */
+    purgeExpired(): number {
+      const n = now();
+      const expired = ctx.db
+        .all<TrashRow>('SELECT * FROM trash_items ORDER BY id')
+        .filter((r) => isExpired(r.trashed_at, n));
+      for (const item of expired) {
+        if (ctx.db.get('SELECT 1 FROM trash_items WHERE id = ?', item.id)) purgeItem(item);
+      }
+      return expired.length;
+    },
+
+    emptyNow(): number {
+      const all = ctx.db.all<TrashRow>(
+        "SELECT * FROM trash_items ORDER BY kind = 'video' DESC, id",
+      );
+      let count = 0;
+      for (const item of all) {
+        if (ctx.db.get('SELECT 1 FROM trash_items WHERE id = ?', item.id)) {
+          purgeItem(item);
+          count++;
+        }
+      }
+      return count;
+    },
+  };
+  return service;
+}
+
+export type TrashService = ReturnType<typeof createTrashService>;

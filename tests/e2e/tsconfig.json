@@ -1,0 +1,9 @@
+{
+  "//": "Playwright specs: Node plus the DOM types used inside page.evaluate().",
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"]
+  },
+  "include": ["."],
+  "exclude": []
+}
