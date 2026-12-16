@@ -1,5 +1,16 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  assembleSlices,
+  fnv1a,
+  parseSliceLines,
+  sha256Groups,
+  type SyncCollection,
+  type SyncSlice,
+} from '../../scripts/lib/instagram-sync.ts';
 import {
   planInstagramSync,
   SyncPlanError,
@@ -157,6 +168,130 @@ describe('the sync skill (COL-12)', () => {
     expect(body.collections.length).toBeGreaterThan(0);
     for (const c of body.collections) {
       expect(parseCollectionUrl(c.url)).toMatchObject({ site: 'instagram', kind: 'collection' });
+    }
+  });
+});
+
+describe('putting the sync slices back together (COL-12)', () => {
+  // Synthetic collections, with characters that JSON escapes or that take two UTF-16 units.
+  const list: SyncCollection[] = Array.from({ length: 11 }, (_, i) => ({
+    url: `https://www.instagram.com/fake_me/saved/list-${i}/1790000000002${String(1000 + i)}/`,
+    name: [`Lindy "${i}"`, `Técnica ${i} 💃`, `Back\\slash ${i}`][i % 3]!,
+  }));
+  const makeSlices = (complete = true, per = 4): SyncSlice[] => {
+    const out: SyncSlice[] = [];
+    for (let i = 0; i * per < list.length; i++) {
+      const collections = list.slice(i * per, i * per + per);
+      out.push({
+        slice: i,
+        of: 0,
+        complete,
+        check: fnv1a(JSON.stringify(collections)),
+        collections,
+      });
+    }
+    return out.map((s) => ({ ...s, of: out.length }));
+  };
+  const pageSha = (complete = true) =>
+    sha256Groups(JSON.stringify({ complete, collections: list }));
+  const lines = (slices: SyncSlice[]) => slices.map((s) => JSON.stringify(s)).join('\n');
+
+  it('COL-12: FNV-1a and the grouped SHA-256 give their reference values', () => {
+    expect([fnv1a(''), fnv1a('a'), fnv1a('foobar')]).toEqual(['811c9dc5', 'e40c292c', 'bf9cf968']);
+    expect(sha256Groups('abc')).toBe(
+      'ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad',
+    );
+  });
+
+  it('COL-12: slices are put back together in order, however they were copied, and match the page SHA-256', () => {
+    const slices = makeSlices();
+    expect(slices).toHaveLength(3);
+    const text = `\n  ${lines([slices[2]!, slices[0]!])}\nresult: ${JSON.stringify(slices[1])}  \n`;
+    const parsed = parseSliceLines(text);
+    expect(parsed.problems).toEqual([]);
+    const r = assembleSlices(parsed.slices, pageSha().replace(/ /g, ''));
+    expect(r).toMatchObject({
+      ok: true,
+      reread: [],
+      payload: { complete: true, collections: list },
+    });
+    expect(r.json).toBe(JSON.stringify({ complete: true, collections: list }));
+    expect(assembleSlices(makeSlices(false), pageSha(false)).payload?.complete).toBe(false);
+  });
+
+  it('COL-12: a slice changed in copying, cut off or missing is named for re-reading; a whole-list mismatch asks for all', () => {
+    const slices = makeSlices();
+    // One character changed while copying slice 1: its check value no longer matches.
+    const changed = JSON.stringify(slices[1]).replace('Técnica', 'Tecnica');
+    // Slice 2 cut off by the output limit.
+    const cut = `${JSON.stringify(slices[2]).slice(0, 120)}…[TRUNCATED]`;
+    const parsed = parseSliceLines([JSON.stringify(slices[0]), changed, cut].join('\n'));
+    expect(parsed.problems).toEqual([
+      'Line 3 is not a complete slice (cut off, or copied with a change).',
+    ]);
+    const r = assembleSlices(parsed.slices, pageSha());
+    expect(r.ok).toBe(false);
+    expect(r.reread).toEqual([1, 2]);
+    expect(r.problems).toEqual(["Slice 1 doesn't match its check value.", 'Slice 2 is missing.']);
+
+    // Re-read slices appended to the same file fix it.
+    const fixed = parseSliceLines(
+      [JSON.stringify(slices[0]), changed, cut, lines(slices.slice(1))].join('\n'),
+    );
+    expect(assembleSlices(fixed.slices, pageSha()).ok).toBe(true);
+
+    // Every slice matches its check, but the whole doesn't match the page: read all again.
+    const wrong = assembleSlices(slices, pageSha(false));
+    expect(wrong).toMatchObject({ ok: false, reread: [0, 1, 2] });
+    expect(wrong.problems[0]).toMatch(/SHA-256/);
+    expect(assembleSlices([{ ...slices[0]!, of: 2 }, slices[1]!], pageSha()).reread).toEqual([
+      0, 1,
+    ]);
+    expect(assembleSlices([], pageSha()).ok).toBe(false);
+  });
+
+  it('COL-12: the assemble script writes the checked payload, or exits 1 naming the slices to read again', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dl-ig-sync-'));
+    try {
+      const slices = makeSlices();
+      const file = join(dir, 'slices.jsonl');
+      const out = join(dir, 'payload.json');
+      const run = () =>
+        spawnSync(
+          process.execPath,
+          [
+            'scripts/instagram-sync-assemble.ts',
+            '--slices',
+            file,
+            '--sha',
+            pageSha(),
+            '--out',
+            out,
+          ],
+          { encoding: 'utf8' },
+        );
+      writeFileSync(file, lines([slices[0]!, slices[2]!]));
+      const bad = run();
+      expect(bad.status).toBe(1);
+      expect(bad.stdout).toContain('Read again from the page: window.__danceLibrarySync.slice(1)');
+      expect(existsSync(out)).toBe(false);
+
+      writeFileSync(file, lines(slices));
+      const good = run();
+      expect(good.stdout).toContain('OK: 11 collections from 3 slices, complete: true.');
+      expect(good.status).toBe(0);
+      const posted = readFileSync(out, 'utf8');
+      expect(posted).toBe(JSON.stringify({ complete: true, collections: list }));
+      expect(instagramSyncBody.parse(JSON.parse(posted)).collections).toHaveLength(11);
+      // Counts only: no collection name is printed.
+      expect(good.stdout).not.toContain('Lindy');
+
+      const usage = spawnSync(process.execPath, ['scripts/instagram-sync-assemble.ts'], {
+        encoding: 'utf8',
+      });
+      expect(usage.status).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

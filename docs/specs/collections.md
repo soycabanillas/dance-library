@@ -187,12 +187,29 @@ Words used below:
      stopped, it doesn't open Instagram.
   2. Asks you to confirm the Chrome profile and that you're signed in to Instagram.
   3. Opens its own tab, finds your username, and opens `instagram.com/<you>/saved/`. It waits at least 5 s between
-     page loads and scrolls slowly to the end, reading each collection's name and link (`collect-saved.js`).
-  4. **Read only:** it only loads pages and scrolls. It never likes, saves, unsaves, follows, comments or changes
+     page loads.
+  4. **Collects in one pass** with `collect-saved.js`. The collector runs on the page in the background: it scrolls
+     slowly to the end (6 s per step), then reads each collection's name and link from the top. Each run of the
+     script returns its status at once, and the skill asks for the status every 5 s with a one-line snippet. Running
+     the script again never starts a second pass on the same page.
+  5. **Reads the result in slices and checks it.** The result stays on the page until it has been read and checked,
+     so a retry never scrolls again. Why: Claude in Chrome's `javascript_tool` doesn't wait for a Promise (it prints
+     `{}`) and cuts its output at about 1,000 characters.
+     - The status, and each slice of the list, are returned synchronously as JSON of at most 800 bytes of UTF-8 (so
+       at most 800 characters).
+     - The status gives the number of slices and the SHA-256 of the whole list (written in groups of 8 hex digits).
+     - Each slice carries its own check value (FNV-1a).
+     - `scripts/instagram-sync-assemble.ts` puts the slices back together. It names any slice whose check value
+       doesn't match, and compares the SHA-256 of the result with the page's.
+     - On a mismatch, the skill reads those slices (or all of them) again from the page. After a second mismatch it
+       stops and tells you.
+     - If the output limit turns out to be lower, `reslice(<characters>)` cuts the same list into smaller slices.
+  6. **Read only:** it only loads pages and scrolls. It never likes, saves, unsaves, follows, comments or changes
      anything.
-  5. **Stops at once** on a verification check, a "try again later" or rate-limit message, or a login page. It sends
-     nothing to the app and tells you.
-  6. Closes its tab, sends the list to the app, and reports the names added, renamed, gone and back.
+  7. **Stops at once** on a verification check, a "try again later" or rate-limit message, or a login page, also
+     when one shows up while the collector is running. It sends nothing to the app and tells you.
+  8. Once the list is checked, it clears the result from the page, closes its tab, sends the list to the app, and
+     reports the names added, renamed, gone and back.
 - **The endpoint:** `POST /api/collections/instagram-sync` with
   `{ "complete": true, "collections": [{ "url": "https://www.instagram.com/<you>/saved/<slug>/<id>/", "name": "…" }] }`.
   - Each `url` must be a saved-collection link (COL-3), with 0 to 500 collections, names of 1 to 200 characters,

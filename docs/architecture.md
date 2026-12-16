@@ -113,9 +113,10 @@ or login redirect until you press Resume. See ADRs 0006–0008.
 
 **Instagram saved-collections sync (COL-12):** the app can't read the names of your saved collections, so the
 project skill `.claude/skills/sync-instagram-collections/` reads them in your Chrome with Claude in Chrome
-(`collect-saved.js`) and posts them to `POST /api/collections/instagram-sync`. A pure planner
-(`planInstagramSync`) matches them by Instagram ID: it adds, renames, marks `gone_at` or clears it, and never
-deletes. New rows aren't listed until first opened, so a sync makes no Instagram request from the app. See ADR 0009.
+(`collect-saved.js`, read in checked slices and put back together by `scripts/instagram-sync-assemble.ts`) and posts
+them to `POST /api/collections/instagram-sync`. A pure planner (`planInstagramSync`) matches them by Instagram ID: it
+adds, renames, marks `gone_at` or clears it, and never deletes. New rows aren't listed until first opened, so a sync
+makes no Instagram request from the app. See ADR 0009.
 
 ## Phase 3 hooks
 

@@ -21,7 +21,8 @@ times.
 - **Slow.**
   - Wait at least 5 s between page loads.
   - Load the Saved page once per sync. Never reload in a loop or retry a failed load.
-  - The collector does its own 6 s waits.
+  - One collection pass per sync. The collector does its own 6 s waits, and running it again on the same page never
+    starts a second pass.
 - **Stop at once at the first sign of trouble.** Send nothing to the app, close your tab, and tell the user what you
   saw. Trouble is any of these:
   - a verification check ("Confirm it's you", "Help us confirm…", a code to enter);
@@ -34,7 +35,8 @@ times.
   before the next sync.
 - **Privacy.** Collection names, IDs and the username are personal.
   - Never put them in the repository, commits, test fixtures, docs or logs.
-  - Keep the payload in your session scratchpad, not in the project, and delete it after posting.
+  - Keep the slices file and the payload in your session scratchpad, not in the project, and delete them after
+    posting.
 - **The app only through its API.** Never touch `library.sqlite` or the library folders. Never restart or reinstall
   the service.
 
@@ -82,40 +84,104 @@ page slowly and read only, and that they may be asked to allow instagram.com.
 5. Wait 6 s (`computer` › `wait`). Then navigate to `https://www.instagram.com/<username>/saved/`, wait 4 s, and take
    a screenshot. You should see the profile and a grid that starts with "All posts". Anything else: stop.
 
-### 4. Collect
+### 4. Collect (one pass)
 
-1. Read `.claude/skills/sync-instagram-collections/collect-saved.js` and run its **whole text** with
-   `javascript_tool` in your tab.
-2. Run it again, unchanged, while it returns `"status":"loading"`, up to 30 times. Each run scrolls once and waits
-   6 s.
-3. Handle the final status:
+Claude in Chrome's `javascript_tool` doesn't wait for a Promise (it prints `{}`) and cuts its output at about 1,000
+characters. The collector is made for that: every run returns a short status at once, the work goes on in the page in
+the background, and the result stays in the page until you clear it in step 5.
+
+1. Read `.claude/skills/sync-instagram-collections/collect-saved.js` and run its **whole text** once with
+   `javascript_tool` in your tab. It answers at once with `{"status":"collecting","round":1}` (or `"blocked"` or
+   `"wrong-page"`, see below). In the background it scrolls to the end of the grid, waiting 6 s each time, then reads
+   the grid from the top.
+2. Wait 5 s (`computer` › `wait`), then ask for the status with this line. Repeat while it says
+   `"status":"collecting"`, up to 60 times:
+
+   ```js
+   window.__danceLibrarySync?.status() ?? 'no result on this page'
+   ```
+
+   Don't run the whole file to poll: it's long. Running it again is safe, though (for example if you lost track): on
+   the same page it reports the pass that is running or done and never starts a second one.
+
+3. Handle the status:
    - `"blocked"`: stop (see the rules) and tell the user its `reason`.
-   - `"wrong-page"`: navigate to the Saved page once more after waiting 6 s. If it happens again, stop and ask.
-   - `"done"`: keep `count`, `unnamed` and `payload`.
-4. Close your tab (`tabs_close_mcp`).
+   - `"wrong-page"`: wait 6 s, navigate to the Saved page once more, and run the whole file again. If it happens
+     again, stop and ask.
+   - `"error"`: stop and tell the user its `error`. Don't run it again.
+   - `no result on this page`: the page was reloaded or left. Take a screenshot. On a login page or a check, stop (see
+     the rules). Otherwise stop and ask the user: don't start another pass on your own.
+   - `"done"`: go on. It looks like this:
 
-### 5. Check before sending
+     ```text
+     {"status":"done","round":4,"username":"fake_me","count":36,"complete":true,"unnamed":0,"slices":5,
+      "sliceChars":800,"sha256":"6b2c… (8 groups of 8 hex digits)","next":"window.__danceLibrarySync.slice(0)"}
+     ```
+
+     Keep `count`, `complete`, `unnamed`, `slices` and `sha256`.
+
+### 5. Read the list in slices and check it
+
+The list comes in `slices` slices of at most 800 characters, each with its own check value (`check`). The status's
+`sha256` covers the whole list. A slice that was cut off or copied with a change is caught, and you read it again
+from the page: nothing scrolls again.
+
+1. For each slice, from 0 to `slices` − 1, run one line with its number, one `javascript_tool` call per slice:
+
+   ```js
+   window.__danceLibrarySync.slice(0)
+   ```
+
+2. Write the outputs, exactly as printed and in order, one per line, to `<your scratchpad>/instagram-slices.jsonl`
+   with the Write tool. Don't reformat, shorten or fix anything: the checks are there to catch changes.
+3. From the repository root, put the slices together and check them. Pass the status's `sha256` in quotes, as
+   printed:
+
+   ```bash
+   node scripts/instagram-sync-assemble.ts --slices "<your scratchpad>/instagram-slices.jsonl" --sha "<sha256>" --out "<your scratchpad>/instagram-sync.json"
+   ```
+
+   - `OK: <n> collections from <m> slices, complete: <true|false>. The SHA-256 matches the page's.` The checked list
+     is in `instagram-sync.json`. Go on.
+   - Exit 1: it says what didn't match and ends with `Read again from the page: window.__danceLibrarySync.slice(…)`.
+     Run those lines, write the slices file again with their outputs added at the end, and run the command again.
+     If it fails a second time, stop and tell the user. Send nothing.
+
+4. If any output ends with `[TRUNCATED]`, the tool's limit is lower than expected. Run this line. It returns a new
+   status with more, smaller slices and the same `sha256`. Then do this step again from 1, with a new slices file
+   (slices from before and after don't mix):
+
+   ```js
+   window.__danceLibrarySync.reslice(500)
+   ```
+
+5. If `unnamed` isn't 0, run `window.__danceLibrarySync.unnamed()`. It lists the collections that got their name
+   from their link because their tile had no text. Name them in your report.
+6. Once the command says `OK`, clear the result from the page and close your tab:
+   - run `window.__danceLibrarySync.forget()` (it prints `forgotten`);
+   - close the tab with `tabs_close_mcp`.
+
+### 6. Check before sending
 
 - `count` is 0 but the page showed collections: Instagram changed its page. Don't send, and see "If the page
   changed" below.
-- `payload.complete` is `false`: the end of the page wasn't reached. Tell the user that missing collections won't be
-  marked gone this time.
-- `unnamed` isn't empty: those collections got their name from their link. Name them in your report.
+- `complete` is `false`: the end of the page wasn't reached. Tell the user that missing collections won't be marked
+  gone this time.
 - **Compare with the app** (`curl -s "$APP/api/collections"`, entries with `"kind":"collection"`). If the new list
   would mark more than half of them gone, ask the user before sending. A partial read looks just like that.
 
-### 6. Send
+### 7. Send
 
-Write `payload`, exactly as returned, to `<your scratchpad>/instagram-sync.json` with the Write tool. Then:
+Send the checked file as it is, then delete both files:
 
 ```bash
 curl -s -m 30 -X POST -H 'content-type: application/json' --data-binary @"<your scratchpad>/instagram-sync.json" "$APP/api/collections/instagram-sync"
-rm "<your scratchpad>/instagram-sync.json"
+rm "<your scratchpad>/instagram-slices.jsonl" "<your scratchpad>/instagram-sync.json"
 ```
 
 A `400` answer means the list was refused and nothing changed. Report its message.
 
-### 7. Report
+### 8. Report
 
 From the answer, give the user, by name:
 
@@ -139,7 +205,9 @@ to read it, and don't send a partial list. Tell the user, and offer to update, s
 
 - `collect-saved.js`;
 - the synthetic page `tests/fixtures/instagram-saved/saved-page.html`;
-- `tests/e2e/instagram-sync.spec.ts`.
+- `tests/e2e/instagram-sync.spec.ts`. It runs the snippets above through `tests/e2e/javascript-tool.ts`, which
+  behaves like `javascript_tool` (no waiting for Promises, output cut at 1,000 characters), and checks that this file
+  quotes them exactly.
 
 ## API
 

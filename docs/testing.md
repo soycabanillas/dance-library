@@ -34,8 +34,17 @@
   race.
 - **Instagram sync skill (COL-12):** `tests/e2e/instagram-sync.spec.ts` runs the skill's `collect-saved.js` in Chrome
   against `tests/fixtures/instagram-saved/saved-page.html`, a synthetic Saved page (lazy loading, virtualised grid)
-  served by the test on `https://instagram.test` through `page.route`, so nothing reaches Instagram. A unit test
-  checks the skill's example payload against the endpoint's schema.
+  served by the test on `https://instagram.test` through `page.route`, so nothing reaches Instagram.
+  - The collector and the skill's snippets run through `tests/e2e/javascript-tool.ts`, a stand-in for Claude in
+    Chrome's `javascript_tool` (CDP `Runtime.evaluate` in REPL mode). Like the real tool, it doesn't wait for a
+    returned Promise (it prints `{}`) and cuts output at 1,000 characters. Don't test the skill with
+    `page.evaluate()`: it waits for Promises and returns everything, which is how the first collector passed its tests
+    and failed for real.
+  - The fixture counts the collector's `scrollTo` calls, to show that re-running it and reading the slices never
+    scroll again.
+  - The slices assembler (`scripts/lib/instagram-sync.ts`, CLI `scripts/instagram-sync-assemble.ts`) has unit tests.
+    A unit test checks the skill's example payload against the endpoint's schema, and an E2E test checks that
+    `SKILL.md` quotes the tested snippets exactly.
 - **Live tests** use "Me at the zoo" (YouTube `jNQXAC9IVRw`, 19 s, under 1 MB) and only run when `DL_LIVE_TESTS=1`.
 - **Live account tests** (`tests/live/collections.test.ts`) run only with `DL_LIVE_ACCOUNTS=1` as well. They read the
   real Chrome sign-in (one Keychain prompt), list Liked videos, list at most 12 Instagram Saved posts with the real

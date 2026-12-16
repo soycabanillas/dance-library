@@ -411,3 +411,58 @@ Nothing was pushed. The running login item, `~/Movies/Dance Library` and the `ma
   - "Gone from Instagram" on the Collections page and the collection's page.
 - Not run live: the skill end to end against your real account (that's the next sync you run) and the install script
   on your Mac (it would restart the service, which is off limits here).
+
+## 2026-12-16 — Sync skill: read the result in checked slices (COL-12)
+
+The first real `/sync-instagram-collections` run (36 collections added) hit two problems in the skill, both worked
+around by hand during the run:
+
+1. **`{}` instead of a result.** The collector was an async function. Claude in Chrome's `javascript_tool` doesn't
+   wait for a returned Promise, so it printed `{}`. The E2E tests passed because Playwright's `page.evaluate()` does
+   wait.
+2. **Cut-off result.** `javascript_tool` cuts its output at about 1,000 characters. The finished result for 36
+   collections was about 3.9 KB, and the collector had already cleared its state, so reading it again meant
+   collecting again.
+
+No server code changed. Updating needs only a merge: the skill and the scripts are read from the repository.
+
+### Decisions
+
+- **Spec first:** COL-12's "What the skill does" now describes one background pass, a status returned at once, and
+  the result read in checked slices.
+- **The collector never relies on `await`.** Every run returns a short JSON status synchronously. The first run on a
+  page starts one pass in the background. Later runs, and the one-line status snippet the skill polls every 5 s, only
+  report it. A pass that is running or done is never repeated on the same page. After "blocked", "wrong-page" or
+  "error", a run checks the page again before anything scrolls.
+- **The result stays on the page** (`window.__danceLibrarySync`) until the skill has checked it and calls
+  `forget()`, so a retry reads it again instead of scrolling again. `forget()` refuses while a pass is running.
+- **Slices of at most 800 bytes of UTF-8**, so at most 800 characters whatever the tool counts, which leaves room
+  under the 1,000 limit. `reslice(500)` cuts the same list smaller if the limit turns out lower.
+- **Two levels of checks:** an FNV-1a check value per slice names the slice to read again; the SHA-256 of the whole
+  payload (shown in groups of 8 hex digits, which the tool's output filter doesn't hide) proves the reassembled list
+  is the page's. A second mismatch stops the sync. FNV-1a is enough per slice: it catches copying errors, not
+  tampering, and the SHA-256 covers the whole.
+- **`scripts/instagram-sync-assemble.ts`** puts the slices back together. It prints counts only, never names, and
+  writes the exact JSON whose SHA-256 matched; that file is what gets posted.
+- **The collector also checks for a block during the final sweep**, not only while loading.
+- **Test harness:** `tests/e2e/javascript-tool.ts` runs code through CDP `Runtime.evaluate` in REPL mode without
+  waiting for Promises, and cuts output at 1,000 characters. All the skill's E2E tests go through it.
+
+### Tests
+
+- Unit (4, in `tests/unit/instagram-sync.test.ts`): FNV-1a and SHA-256 reference values; reassembly in any order;
+  a changed, cut or missing slice named for re-reading, and a whole-list mismatch; the assemble CLI's exit codes and
+  output.
+- E2E (`tests/e2e/instagram-sync.spec.ts`, now 6):
+  - the harness prints `{}` for a Promise and cuts long output;
+  - the collector answers at once, makes one pass however often it is run (same number of scrolls as a single
+    run), and hands out 30 collections in 5 checked slices; the whole list in one output would be cut;
+  - 45 collections with long names, quotes, emoji, a backslash and an untitled tile: a changed slice and a cut slice
+    are caught by the CLI, read again from the page and fixed, without scrolling; `reslice(500)` gives the same
+    SHA-256;
+  - blocked and wrong-page cases, including a rate-limit message that appears mid-pass;
+  - the whole skill path posts the checked JSON, and "Gone from Instagram" shows;
+  - `SKILL.md` quotes the tested snippets exactly.
+- With the old collector, the four collector tests fail; without the one-pass guard, the one-pass and no-scroll
+  tests fail.
+- Not run live: the updated skill against your real account. That's the next sync you run.
