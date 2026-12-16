@@ -10,7 +10,10 @@ import { createContext, type AppContext } from '../../src/server/context.ts';
 import { FfmpegMediaTool } from '../../src/server/adapters/ffmpeg.ts';
 import {
   FakeClock,
+  FakeCollectionLister,
   FakeDownloader,
+  FakeImageFetcher,
+  FakeSignInReader,
   FakeSystemInfo,
   FakeToolUpdater,
   FakeTrash,
@@ -33,6 +36,9 @@ export interface Harness {
   trash: FakeTrash;
   system: FakeSystemInfo;
   updater: FakeToolUpdater;
+  signIn: FakeSignInReader;
+  lister: FakeCollectionLister;
+  images: FakeImageFetcher;
   clock: Clock;
   /** Lazily built Fastify app for HTTP-level tests. */
   app(): Promise<FastifyInstance>;
@@ -72,6 +78,9 @@ export function createHarness(
   const trash = new FakeTrash(join(base, 'mac-trash'));
   const system = new FakeSystemInfo();
   const updater = new FakeToolUpdater();
+  const signIn = new FakeSignInReader();
+  const lister = new FakeCollectionLister();
+  const images = new FakeImageFetcher();
   const clock = opts.clock === 'fake' ? new FakeClock() : (opts.clock ?? systemClock);
   mkdirSync(join(base, 'volumes'), { recursive: true });
   const ctx = createContext({
@@ -83,9 +92,13 @@ export function createHarness(
       system,
       updater,
       clock,
+      signIn,
+      lister,
+      images,
     },
   });
   ctx.services.settings.set('downloadSpacingSeconds', 0);
+  ctx.services.settings.set('instagram.spacingSeconds', 0);
   let app: FastifyInstance | null = null;
   const h: Harness = {
     base,
@@ -94,6 +107,9 @@ export function createHarness(
     trash,
     system,
     updater,
+    signIn,
+    lister,
+    images,
     clock,
     async app() {
       app ??= await buildApp(ctx);

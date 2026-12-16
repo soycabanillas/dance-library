@@ -76,6 +76,15 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext): voi
       backupPath: s().settings.get('backupPath'),
       downloadSpacingSeconds: s().settings.get('downloadSpacingSeconds'),
       libraryRoot: ctx.paths.root,
+      collections: {
+        signInBrowser: s().settings.get('signIn.browser'),
+        signInProfile: s().settings.get('signIn.profile'),
+        signInMemoryMinutes: s().settings.get('signIn.memoryMinutes'),
+        instagramLinksUseSignIn: s().settings.get('instagram.linksUseSignIn'),
+        instagramSleepMin: s().settings.get('instagram.sleepMin'),
+        instagramSleepMax: s().settings.get('instagram.sleepMax'),
+        instagramSpacingSeconds: s().settings.get('instagram.spacingSeconds'),
+      },
     };
   };
   app.get('/api/settings', settings);
@@ -86,8 +95,51 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext): voi
         language: z.enum(['auto', 'en', 'es']).optional(),
         inboxPath: z.string().max(1000).nullable().optional(),
         downloadSpacingSeconds: z.number().int().min(0).max(3600).optional(),
+        collections: z
+          .object({
+            signInBrowser: z
+              .enum(['chrome', 'brave', 'edge', 'chromium', 'vivaldi', 'firefox', 'safari'])
+              .optional(),
+            // A profile folder name such as "Default" or "Profile 1" (never a path).
+            signInProfile: z
+              .string()
+              .regex(/^[\w][\w .-]{0,59}$/)
+              .refine((p) => !p.includes('..'))
+              .optional(),
+            signInMemoryMinutes: z
+              .number()
+              .int()
+              .min(5)
+              .max(24 * 60)
+              .optional(),
+            instagramLinksUseSignIn: z.boolean().optional(),
+            instagramSleepMin: z.number().min(3).max(300).optional(),
+            instagramSleepMax: z.number().min(3).max(600).optional(),
+            instagramSpacingSeconds: z.number().int().min(10).max(3600).optional(),
+          })
+          .optional(),
       })
       .parse(req.body);
+    const c = b.collections;
+    if (c) {
+      const signInChanged =
+        (c.signInBrowser !== undefined && c.signInBrowser !== s().settings.get('signIn.browser')) ||
+        (c.signInProfile !== undefined && c.signInProfile !== s().settings.get('signIn.profile'));
+      if (c.signInBrowser !== undefined) s().settings.set('signIn.browser', c.signInBrowser);
+      if (c.signInProfile !== undefined) s().settings.set('signIn.profile', c.signInProfile);
+      if (c.signInMemoryMinutes !== undefined)
+        s().settings.set('signIn.memoryMinutes', c.signInMemoryMinutes);
+      if (c.instagramLinksUseSignIn !== undefined)
+        s().settings.set('instagram.linksUseSignIn', c.instagramLinksUseSignIn);
+      const min = c.instagramSleepMin ?? s().settings.get('instagram.sleepMin');
+      const max = c.instagramSleepMax ?? s().settings.get('instagram.sleepMax');
+      if (max < min) throw badRequest('The longest wait must not be shorter than the shortest');
+      s().settings.set('instagram.sleepMin', min);
+      s().settings.set('instagram.sleepMax', max);
+      if (c.instagramSpacingSeconds !== undefined)
+        s().settings.set('instagram.spacingSeconds', c.instagramSpacingSeconds);
+      if (signInChanged) s().signIn.forget();
+    }
     if (b.quality !== undefined) s().settings.set('quality', b.quality);
     if (b.language !== undefined) s().settings.set('language', b.language);
     if (b.downloadSpacingSeconds !== undefined)

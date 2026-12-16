@@ -68,6 +68,16 @@ export function parseSourceUrl(input: string): ParsedSource | null {
     const code = i >= 0 ? parts[i + 1] : undefined;
     if (code && /^[A-Za-z0-9_-]+$/.test(code)) {
       const kindPath = parts[i] === 'p' ? 'p' : 'reel';
+      // One slide of a multi-video post (COL-3): its own key is only known after resolving.
+      const slide = Number(u.searchParams.get('img_index'));
+      if (Number.isInteger(slide) && slide >= 1) {
+        return {
+          url: `https://www.instagram.com/p/${code}/?img_index=${slide}`,
+          site: 'instagram',
+          key: null,
+          kind: 'video',
+        };
+      }
       return {
         url: `https://www.instagram.com/${kindPath}/${code}/`,
         site: 'instagram',
@@ -89,6 +99,38 @@ export function parseSourceUrl(input: string): ParsedSource | null {
     return { url: u.href, site: 'facebook', key: null, kind: 'unknown' };
   }
   return { url: u.href, site: 'other', key: null, kind: 'unknown' };
+}
+
+/**
+ * Link to one video of an Instagram post (COL-3): `?img_index=<slide>` when the post has several slides
+ * (Instagram opens that slide), the plain post or reel link otherwise.
+ */
+export function instagramItemUrl(item: {
+  postShortcode: string;
+  slide: number | null;
+  slideCount: number | null;
+  reel: boolean;
+}): string {
+  if (item.slideCount !== null && item.slideCount > 1 && item.slide !== null) {
+    return `https://www.instagram.com/p/${item.postShortcode}/?img_index=${item.slide}`;
+  }
+  return `https://www.instagram.com/${item.reel ? 'reel' : 'p'}/${item.postShortcode}/`;
+}
+
+/** Splits `?img_index=N` off an Instagram link: the tools get the post link plus the entry number. */
+export function splitInstagramSlide(url: string): { url: string; slide: number | null } {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return { url, slide: null };
+  }
+  const host = u.hostname.toLowerCase();
+  if (host !== 'instagram.com' && !host.endsWith('.instagram.com')) return { url, slide: null };
+  const slide = Number(u.searchParams.get('img_index'));
+  if (!Number.isInteger(slide) || slide < 1) return { url, slide: null };
+  u.searchParams.delete('img_index');
+  return { url: u.href, slide };
 }
 
 function youtubeVideo(id: string): ParsedSource {

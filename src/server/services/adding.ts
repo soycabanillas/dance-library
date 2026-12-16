@@ -8,7 +8,8 @@ import {
   sourceKeyFromInfo,
   splitPastedLinks,
 } from '../../shared/source-url.ts';
-import type { AddMode, AddResultItem } from '../../shared/types.ts';
+import type { AddMode, AddResultItem, CollectionSite } from '../../shared/types.ts';
+import { accountKeyFor } from '../domain/collections.ts';
 import type { JobControl, JobRow } from './queue.ts';
 
 export interface ResolvePayload {
@@ -16,7 +17,15 @@ export interface ResolvePayload {
   mode: AddMode;
   /** Source key known before resolving (from the URL), for duplicate checks while queued. */
   key: string | null;
+  /** Phase 2: the collection's site, used by the Instagram stop (COL-10). */
+  site?: CollectionSite;
+  /** Phase 2: tags and category values to add to the new video (COL-7). */
+  prefill?: { tags: string[]; valueIds: number[] };
+  /** Phase 2: a better title than yt-dlp's "Video by …" for Instagram posts (the caption's first line). */
+  titleHint?: string | null;
 }
+
+type Extras = Pick<ResolvePayload, 'prefill' | 'titleHint'>;
 
 export function createAddingService(ctx: AppContext) {
   const videos = () => ctx.services.videos;
@@ -29,15 +38,20 @@ export function createAddingService(ctx: AppContext) {
     );
   }
 
-  function createFromProbe(info: ProbeVideo, mode: AddMode): string {
+  function createFromProbe(info: ProbeVideo, mode: AddMode, extras: Extras = {}): string {
     const key = sourceKeyFromInfo(info.extractorKey, info.id);
+    const site = siteFromExtractor(info.extractorKey);
+    const account = accountKeyFor(site, info.channelId);
+    const title =
+      extras.titleHint && /^(video|post) by /i.test(info.title) ? extras.titleHint : info.title;
     const id = videos().create({
       kind: mode === 'link' ? 'linked' : 'local',
       status: mode === 'link' ? 'linked' : 'pending',
-      title: info.title,
+      title,
       source_url: info.url,
-      source_site: siteFromExtractor(info.extractorKey),
+      source_site: site,
       source_key: key,
+      source_account: account,
       source_title: info.title,
       source_channel: info.channel,
       source_upload_date: info.uploadDate,
@@ -50,6 +64,16 @@ export function createAddingService(ctx: AppContext) {
     for (const c of info.chapters) {
       ctx.services.annotations.addMarker(id, c.startMs, c.title, 'chapter');
     }
+    // The account's teacher (COL-8) and the collection's pre-fill (COL-7).
+    const teacher = ctx.services.accounts.teacherFor(account);
+    const valueIds = [...(extras.prefill?.valueIds ?? []), ...(teacher ? [teacher] : [])];
+    const tags = extras.prefill?.tags ?? [];
+    if (valueIds.length || tags.length) {
+      const known = new Set(
+        ctx.db.all<{ id: number }>('SELECT id FROM category_values').map((r) => r.id),
+      );
+      videos().bulk({ ids: [id], addValues: valueIds.filter((v) => known.has(v)), addTags: tags });
+    }
     if (mode === 'link') ctx.services.queue.enqueue('link-thumb', id);
     else ctx.services.queue.enqueue('download', id);
     return id;
@@ -58,7 +82,10 @@ export function createAddingService(ctx: AppContext) {
   /** Resolves a link with metadata-only yt-dlp; playlists fan out into one resolve per entry. */
   async function resolve(job: JobRow, ctl: JobControl): Promise<string> {
     const p = ctl.payload<ResolvePayload>();
-    const info = await ctx.adapters.downloader.probe(p.url, ctl.signal);
+    const site = p.site ?? parseSourceUrl(p.url)?.site ?? null;
+    const info = await ctx.services.signIn.forSource(site, (opts) =>
+      ctx.adapters.downloader.probe(p.url, ctl.signal, opts),
+    );
     if (info.kind === 'playlist') {
       let added = 0;
       let dupes = 0;
@@ -74,6 +101,8 @@ export function createAddingService(ctx: AppContext) {
           url: parsed?.url ?? e.url,
           mode: p.mode,
           key,
+          ...(p.site ? { site: p.site } : {}),
+          ...(p.prefill ? { prefill: p.prefill } : {}),
         } satisfies ResolvePayload);
         added++;
       }
@@ -82,7 +111,7 @@ export function createAddingService(ctx: AppContext) {
     const key = sourceKeyFromInfo(info.extractorKey, info.id);
     const existing = videos().findBySourceKey(key);
     if (existing) return `duplicate of ${existing.id}`;
-    const id = createFromProbe(info, p.mode);
+    const id = createFromProbe(info, p.mode, { prefill: p.prefill, titleHint: p.titleHint });
     ctx.db.run('UPDATE jobs SET video_id = ? WHERE id = ?', id, job.id);
     return id;
   }

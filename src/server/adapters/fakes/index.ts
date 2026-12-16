@@ -2,18 +2,49 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type {
+  BrowserCookie,
+  ChromiumBrowser,
   Clock,
+  CollectionLister,
   Downloader,
+  ImageFetcher,
+  InstagramListOptions,
+  ListedItem,
+  ListedPlaylist,
+  ListOptions,
   ProbeResult,
   ProbeVideo,
   Progress,
+  SignInReader,
   SystemInfo,
   SystemTrash,
+  ToolOptions,
   ToolUpdater,
 } from '../types.ts';
+import { SignInError } from '../types.ts';
 import type { Volume } from '../../../shared/types.ts';
-import { parseSourceUrl } from '../../../shared/source-url.ts';
+import {
+  instagramItemUrl,
+  parseSourceUrl,
+  splitInstagramSlide,
+} from '../../../shared/source-url.ts';
 import { makeTestVideo, TINY_PNG } from './test-media.ts';
+import { instagramTitle } from '../listing.ts';
+import { ToolError } from '../process.ts';
+import {
+  FAKE_CHALLENGE_ACCOUNT,
+  FAKE_CHALLENGE_MESSAGE,
+  FAKE_CHANNEL,
+  FAKE_IG_ACCOUNTS,
+  FAKE_IG_COLLECTION,
+  FAKE_IG_POSTS,
+  FAKE_IG_SAVED,
+  FAKE_LIKED,
+  FAKE_PLAYLISTS,
+  FAKE_WATCH_LATER,
+  fakeIgSlide,
+  fakeYtVideo,
+} from './world.ts';
 
 /**
  * Scripted downloader:
@@ -26,6 +57,11 @@ import { makeTestVideo, TINY_PNG } from './test-media.ts';
 export class FakeDownloader implements Downloader {
   readonly probes: string[] = [];
   readonly downloads: string[] = [];
+  /** Every probe and download with whether it had a sign-in (COL-1). */
+  readonly calls: { op: 'probe' | 'download'; url: string; signedIn: boolean; sleep: number }[] =
+    [];
+  /** Next Instagram probe/download fails with this message (COL-10 tests). */
+  instagramError: string | null = null;
   readonly thumbnails: string[] = [];
   /** Seconds of video generated per download. */
   videoSeconds = 2;
@@ -41,11 +77,41 @@ export class FakeDownloader implements Downloader {
     this.failDownloadsOnce.add(url);
   }
 
-  async probe(url: string): Promise<ProbeResult> {
+  private record(op: 'probe' | 'download', url: string, opts?: ToolOptions): void {
+    this.calls.push({ op, url, signedIn: !!opts?.cookies, sleep: opts?.sleepRequests ?? 0 });
+    const site = parseSourceUrl(url)?.site;
+    if (site === 'instagram' && this.instagramError) {
+      const message = this.instagramError;
+      this.instagramError = null;
+      throw new ToolError(message, 1, message);
+    }
+  }
+
+  async probe(url: string, _signal?: AbortSignal, opts?: ToolOptions): Promise<ProbeResult> {
     this.probes.push(url);
+    this.record('probe', url, opts);
     await Promise.resolve();
     const o = this.overrides.get(url);
     if (o) return o;
+    const { url: postUrl, slide } = splitInstagramSlide(url);
+    if (slide !== null || /instagram\.com/.test(url)) {
+      const code = parseSourceUrl(postUrl)?.key?.slice('instagram:'.length);
+      const found = code ? fakeIgSlide(code, slide) : undefined;
+      if (found) {
+        return {
+          ...this.video(
+            found.media.shortcode,
+            'Instagram',
+            url,
+            `Video by ${found.post.username}`,
+            found.post.username,
+          ),
+          channelId: found.post.username,
+          description: found.post.caption,
+          durationMs: found.post.seconds * 1000,
+        };
+      }
+    }
     const parsed = parseSourceUrl(url);
     if (!parsed) throw new Error(`Unsupported URL: ${url}`);
     if (parsed.kind === 'playlist') {
@@ -65,6 +131,20 @@ export class FakeDownloader implements Downloader {
     if (parsed.key?.startsWith('youtube:')) {
       const id = parsed.key.slice(8);
       if (id.startsWith('bad')) throw new Error('ERROR: [youtube] Video unavailable');
+      if (id.startsWith('priv') && !opts?.cookies) {
+        throw new ToolError(
+          `ERROR: [youtube] ${id}: Private video. Sign in if you've been granted access to this video`,
+          1,
+          '',
+        );
+      }
+      const known = fakeYtVideo(id);
+      if (known) {
+        return {
+          ...this.video(id, 'Youtube', parsed.url, known.title, known.channel),
+          channelId: known.channelId,
+        };
+      }
       return this.video(id, 'Youtube', parsed.url, `Fake video ${id}`, 'Fake Channel');
     }
     if (parsed.key?.startsWith('instagram:')) {
@@ -89,6 +169,8 @@ export class FakeDownloader implements Downloader {
       url,
       title,
       channel,
+      channelId:
+        extractorKey === 'Instagram' ? channel : channel ? 'UCfakechannel0000000000' : null,
       durationMs: this.videoSeconds * 1000,
       uploadDate: '2024-05-01',
       description: `Description of ${title}`,
@@ -103,9 +185,19 @@ export class FakeDownloader implements Downloader {
     };
   }
 
-  async download(url: string, destDir: string, onProgress: Progress): Promise<string> {
+  async download(
+    url: string,
+    destDir: string,
+    onProgress: Progress,
+    _signal?: AbortSignal,
+    opts?: ToolOptions,
+  ): Promise<string> {
     this.downloads.push(url);
+    this.record('download', url, opts);
     const id = parseSourceUrl(url)?.key ?? '';
+    if (id.startsWith('youtube:priv') && !opts?.cookies) {
+      throw new ToolError('ERROR: [youtube] Private video. Sign in if you have access', 1, '');
+    }
     if (id.startsWith('youtube:dlfail') || this.failDownloadsOnce.delete(url)) {
       throw new Error('ERROR: fake download failure');
     }
@@ -174,5 +266,206 @@ export class FakeClock implements Clock {
   }
   advanceMs(ms: number): void {
     this.t += ms;
+  }
+}
+
+/** Signed in to both sites; values are obviously fake (tests look for them in the database). */
+export const FAKE_COOKIES: BrowserCookie[] = [
+  {
+    domain: '.youtube.com',
+    name: 'SAPISID',
+    value: 'fake-sapisid-value',
+    path: '/',
+    secure: true,
+    expires: 0,
+  },
+  {
+    domain: '.youtube.com',
+    name: 'LOGIN_INFO',
+    value: 'fake-login-info',
+    path: '/',
+    secure: true,
+    expires: 0,
+  },
+  {
+    domain: '.google.com',
+    name: 'SID',
+    value: 'fake-google-sid',
+    path: '/',
+    secure: true,
+    expires: 0,
+  },
+  {
+    domain: '.instagram.com',
+    name: 'sessionid',
+    value: 'fake-ig-session',
+    path: '/',
+    secure: true,
+    expires: 0,
+  },
+  {
+    domain: '.instagram.com',
+    name: 'csrftoken',
+    value: 'fake-csrf',
+    path: '/',
+    secure: true,
+    expires: 0,
+  },
+];
+
+/** Stands in for the Keychain + cookie database (COL-1). */
+export class FakeSignInReader implements SignInReader {
+  reads = 0;
+  mode: 'ok' | 'not-allowed' | 'timeout' = 'ok';
+  cookies: BrowserCookie[] = [...FAKE_COOKIES];
+  /** Signs out of a site (removes its cookies). */
+  signOut(site: 'youtube' | 'instagram'): void {
+    const d = site === 'youtube' ? ['youtube.com', 'google.com'] : ['instagram.com'];
+    this.cookies = this.cookies.filter((c) => !d.some((x) => c.domain.endsWith(x)));
+  }
+  async read(
+    _browser: ChromiumBrowser,
+    _profile: string,
+    domains: readonly string[],
+  ): Promise<BrowserCookie[]> {
+    this.reads++;
+    await Promise.resolve();
+    if (this.mode === 'not-allowed') throw new SignInError('not-allowed', 'Access was not allowed');
+    if (this.mode === 'timeout')
+      throw new SignInError('timeout', 'The Keychain prompt was not answered');
+    return this.cookies.filter((c) => domains.some((d) => c.domain.replace(/^\./, '').endsWith(d)));
+  }
+}
+
+function fakeYtItem(id: string): ListedItem {
+  const v = fakeYtVideo(id);
+  return {
+    key: `youtube:${id}`,
+    url: `https://www.youtube.com/watch?v=${id}`,
+    title: v?.title ?? id,
+    author: v?.channel ?? null,
+    accountId: v?.channelId ?? null,
+    durationMs: v ? v.seconds * 1000 : null,
+    thumbnailUrl: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+    description: null,
+    part: null,
+    partCount: null,
+  };
+}
+
+function fakeIgItems(postCodes: string[]): ListedItem[] {
+  const out: ListedItem[] = [];
+  for (const code of postCodes) {
+    const post = FAKE_IG_POSTS.find((p) => p.post === code);
+    if (!post) continue;
+    const multi = post.slides.length > 1;
+    post.slides.forEach((s, i) => {
+      if (!s.video) return;
+      out.push({
+        key: `instagram:${s.shortcode}`,
+        url: instagramItemUrl({
+          postShortcode: post.post,
+          slide: multi ? i + 1 : null,
+          slideCount: post.slides.length,
+          reel: post.reel,
+        }),
+        title: instagramTitle(post.caption, post.username),
+        author: `@${post.username}`,
+        accountId: post.username,
+        durationMs: post.seconds * 1000,
+        thumbnailUrl: `https://scontent.example.invalid/${s.shortcode}.jpg`,
+        description: post.caption,
+        part: multi ? i + 1 : null,
+        partCount: multi ? post.slides.length : null,
+      });
+    });
+  }
+  return out;
+}
+
+/** Lists the fake world (see world.ts). Records calls; scripted failures per URL. */
+export class FakeCollectionLister implements CollectionLister {
+  readonly calls: { url: string; signedIn: boolean; sleepRequest?: [number, number] }[] = [];
+  private readonly failures = new Map<string, string>();
+  /** Extra items per URL, e.g. to simulate new uploads between refreshes. */
+  readonly extra = new Map<string, ListedItem[]>();
+  /** Items removed from a URL's listing. */
+  readonly removed = new Map<string, Set<string>>();
+
+  failNext(url: string, message: string): void {
+    this.failures.set(url, message);
+  }
+
+  private check(url: string, opts: ListOptions, sleepRequest?: [number, number]): void {
+    this.calls.push({ url, signedIn: !!opts.cookies, ...(sleepRequest ? { sleepRequest } : {}) });
+    const f = this.failures.get(url);
+    if (f) {
+      this.failures.delete(url);
+      throw new ToolError(f, 1, f);
+    }
+  }
+
+  private finish(url: string, items: ListedItem[]): ListedItem[] {
+    const gone = this.removed.get(url) ?? new Set<string>();
+    return [...items, ...(this.extra.get(url) ?? [])].filter((i) => !gone.has(i.key));
+  }
+
+  async youtube(url: string, opts: ListOptions) {
+    this.check(url, opts);
+    await Promise.resolve();
+    const list = new URL(url).searchParams.get('list');
+    let ids: string[];
+    let title: string | null;
+    if (list === 'LL') [ids, title] = [FAKE_LIKED, 'Liked videos'];
+    else if (list === 'WL') [ids, title] = [FAKE_WATCH_LATER, 'Watch later'];
+    else if (list) {
+      const p = FAKE_PLAYLISTS.find((x) => x.id === list);
+      if (!p) throw new ToolError('ERROR: [youtube:tab] The playlist does not exist', 1, '');
+      [ids, title] = [p.videos, p.title];
+    } else if (url.includes(FAKE_CHANNEL.handle)) {
+      title = 'Fake Swing Channel';
+      ids = url.endsWith('/shorts') ? FAKE_CHANNEL.shorts : FAKE_CHANNEL.videos;
+    } else throw new ToolError('ERROR: Unsupported URL', 1, '');
+    return { title, items: this.finish(url, ids.map(fakeYtItem)) };
+  }
+
+  async youtubePlaylists(opts: ListOptions): Promise<ListedPlaylist[]> {
+    this.check('https://www.youtube.com/feed/playlists', opts);
+    await Promise.resolve();
+    return FAKE_PLAYLISTS.map((p) => ({ id: p.id, title: p.title, owner: p.owner }));
+  }
+
+  async instagram(url: string, opts: InstagramListOptions): Promise<void> {
+    this.check(url, opts, opts.sleepRequest);
+    await Promise.resolve();
+    const u = new URL(url);
+    const parts = u.pathname.split('/').filter(Boolean);
+    let posts: string[];
+    if (parts[1] === 'saved' && parts[2] === 'all-posts') posts = FAKE_IG_SAVED;
+    else if (parts[1] === 'saved' && parts[3] === FAKE_IG_COLLECTION.id)
+      posts = FAKE_IG_COLLECTION.posts;
+    else if (parts[1] === 'posts' && parts[0] && FAKE_IG_ACCOUNTS[parts[0]]) {
+      posts = FAKE_IG_ACCOUNTS[parts[0]]!;
+    } else throw new ToolError('[instagram][error] Unsupported URL', 1, '');
+    const items = this.finish(url, fakeIgItems(posts));
+    for (const [i, item] of items.entries()) {
+      if (parts[0] === FAKE_CHALLENGE_ACCOUNT && i === 1) {
+        throw new ToolError(FAKE_CHALLENGE_MESSAGE, 1, FAKE_CHALLENGE_MESSAGE);
+      }
+      opts.onItem(item);
+    }
+  }
+
+  galleryDlVersion(): Promise<string> {
+    return Promise.resolve('fake-gallery-dl 1.0');
+  }
+}
+
+/** Writes a tiny PNG instead of downloading a thumbnail. */
+export class FakeImageFetcher implements ImageFetcher {
+  readonly fetched: string[] = [];
+  async fetch(url: string, destFile: string): Promise<void> {
+    this.fetched.push(url);
+    await writeFile(destFile, TINY_PNG);
   }
 }

@@ -32,6 +32,20 @@ export interface JobControl {
 
 export type JobHandler = (job: JobRow, ctl: JobControl) => Promise<string | void>;
 
+/**
+ * Per-site rules for network jobs (phase 2, COL-10): which site a job talks to, whether that site is stopped
+ * (its jobs are paused instead of run), extra spacing after a job of that site, and an error observer.
+ */
+export interface JobPolicy {
+  siteOf(job: JobRow): string | null;
+  isStopped(site: string): boolean;
+  spacingAfterMs(site: string): number;
+  onError(job: JobRow, site: string | null, message: string): void;
+}
+
+/** `jobs.error` of jobs paused because their site was stopped; Resume puts them back in the queue. */
+export const stoppedMarker = (site: string) => `stopped:${site}`;
+
 interface Registered {
   queue: QueueName;
   handler: JobHandler;
@@ -52,6 +66,9 @@ export function createQueueService(ctx: AppContext) {
   const loops: Promise<void>[] = [];
   /** Earliest time the next network job may start (download spacing, ADD-4). */
   let nextNetworkAt = 0;
+  /** Earliest time the next job of a site may start (COL-10). */
+  const nextSiteAt = new Map<string, number>();
+  let policy: JobPolicy | null = null;
 
   const now = () => ctx.adapters.clock.now().toISOString();
   const pausedKey = (q: QueueName) => `queue.${q}.paused` as const;
@@ -68,11 +85,45 @@ export function createQueueService(ctx: AppContext) {
     });
   }
 
-  function nextJob(q: QueueName): JobRow | undefined {
-    return ctx.db.get<JobRow>(
-      "SELECT * FROM jobs WHERE queue = ? AND status = 'queued' ORDER BY id LIMIT 1",
+  /**
+   * Oldest runnable job. Jobs of a stopped site are paused on the way (COL-10); jobs of a site that must still
+   * wait are passed over for others. Returns the wait (ms) when only waiting jobs are left.
+   */
+  function nextJob(q: QueueName): { job: JobRow | undefined; waitMs: number } {
+    if (!policy || q !== 'network') {
+      return {
+        job: ctx.db.get<JobRow>(
+          "SELECT * FROM jobs WHERE queue = ? AND status = 'queued' ORDER BY id LIMIT 1",
+          q,
+        ),
+        waitMs: 0,
+      };
+    }
+    let waitMs = 0;
+    const candidates = ctx.db.all<JobRow>(
+      "SELECT * FROM jobs WHERE queue = ? AND status = 'queued' ORDER BY id LIMIT 200",
       q,
     );
+    for (const job of candidates) {
+      const site = policy.siteOf(job);
+      if (site && policy.isStopped(site)) {
+        ctx.db.run(
+          "UPDATE jobs SET status = 'paused', error = ?, updated_at = ? WHERE id = ? AND status = 'queued'",
+          stoppedMarker(site),
+          now(),
+          job.id,
+        );
+        continue;
+      }
+      const at = site ? (nextSiteAt.get(site) ?? 0) : 0;
+      if (at > Date.now()) {
+        const w = at - Date.now();
+        waitMs = waitMs === 0 ? w : Math.min(waitMs, w);
+        continue;
+      }
+      return { job, waitMs: 0 };
+    }
+    return { job: undefined, waitMs };
   }
 
   function spacingMs(type: string): number {
@@ -142,13 +193,21 @@ export function createQueueService(ctx: AppContext) {
         );
         try {
           reg?.onError?.(job, message);
+          policy?.onError(job, q === 'network' ? policy.siteOf(job) : null, message);
         } catch (err) {
           ctx.log.error({ err: errorMessage(err) }, 'job onError failed');
         }
       }
     } finally {
       running.set(q, null);
-      if (q === 'network') nextNetworkAt = Date.now() + spacingMs(job.type);
+      if (q === 'network') {
+        nextNetworkAt = Date.now() + spacingMs(job.type);
+        const site = policy?.siteOf(job);
+        if (site) {
+          const extra = policy!.spacingAfterMs(site);
+          if (extra > 0) nextSiteAt.set(site, Date.now() + extra);
+        }
+      }
     }
   }
 
@@ -158,9 +217,9 @@ export function createQueueService(ctx: AppContext) {
         await sleep(1000, q);
         continue;
       }
-      const job = nextJob(q);
+      const { job, waitMs } = nextJob(q);
       if (!job) {
-        await sleep(2000, q);
+        await sleep(waitMs > 0 ? Math.min(waitMs, 2000) : 2000, q);
         continue;
       }
       if (q === 'network' && Date.now() < nextNetworkAt) {
@@ -195,6 +254,40 @@ export function createQueueService(ctx: AppContext) {
   }
 
   const service = {
+    setPolicy(p: JobPolicy | null): void {
+      policy = p;
+    },
+
+    /** Puts back in the queue the jobs paused because their site was stopped (COL-10). */
+    resumeStopped(site: string): number {
+      const n = ctx.db.run(
+        "UPDATE jobs SET status = 'queued', error = NULL, updated_at = ? WHERE status = 'paused' AND error = ?",
+        now(),
+        stoppedMarker(site),
+      ).changes;
+      nextSiteAt.delete(site);
+      service.kick('network');
+      return n;
+    },
+
+    /** Pauses the waiting jobs of a stopped site (COL-10). */
+    pauseSite(site: string): number {
+      if (!policy) return 0;
+      let n = 0;
+      for (const job of ctx.db.all<JobRow>(
+        "SELECT * FROM jobs WHERE queue = 'network' AND status = 'queued'",
+      )) {
+        if (policy.siteOf(job) !== site) continue;
+        n += ctx.db.run(
+          "UPDATE jobs SET status = 'paused', error = ?, updated_at = ? WHERE id = ? AND status = 'queued'",
+          stoppedMarker(site),
+          now(),
+          job.id,
+        ).changes;
+      }
+      return n;
+    },
+
     register(
       type: string,
       queue: QueueName,

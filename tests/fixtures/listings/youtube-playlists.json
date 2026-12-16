@@ -1,0 +1,42 @@
+{
+  "_type": "playlist",
+  "id": "playlists",
+  "title": "Playlists",
+  "entries": [
+    {
+      "_type": "url",
+      "ie_key": "YoutubeTab",
+      "id": "PLfakelindybasics000000000000000",
+      "url": "https://www.youtube.com/playlist?list=PLfakelindybasics000000000000000",
+      "title": "Lindy basics",
+      "uploader": "Fake Me"
+    },
+    {
+      "_type": "url",
+      "ie_key": "YoutubeTab",
+      "id": "LL",
+      "url": "https://www.youtube.com/playlist?list=LL",
+      "title": "Liked videos"
+    },
+    {
+      "_type": "url",
+      "ie_key": "YoutubeTab",
+      "id": "WL",
+      "url": "https://www.youtube.com/playlist?list=WL",
+      "title": "Watch later"
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "fakeVideo01",
+      "url": "https://www.youtube.com/watch?v=fakeVideo01",
+      "title": "A video"
+    },
+    {
+      "_type": "url",
+      "ie_key": "YoutubeTab",
+      "url": "https://www.youtube.com/playlist?list=PLfakeprivatepractice0000000000",
+      "title": "Private practice"
+    }
+  ]
+}

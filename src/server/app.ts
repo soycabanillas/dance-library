@@ -13,6 +13,7 @@ import { AppError } from './errors.ts';
 import { registerVideoRoutes } from './routes/videos.ts';
 import { registerLibraryRoutes } from './routes/library.ts';
 import { registerSystemRoutes } from './routes/system.ts';
+import { registerCollectionRoutes } from './routes/collections.ts';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
@@ -90,6 +91,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   registerVideoRoutes(app, ctx);
   registerLibraryRoutes(app, ctx);
   registerSystemRoutes(app, ctx);
+  registerCollectionRoutes(app, ctx);
 
   if (existsSync(ctx.config.clientDir)) {
     await app.register(fastifyStatic, {

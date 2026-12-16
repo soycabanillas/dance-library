@@ -41,9 +41,13 @@ const ctx = createContext({
     system,
     updater: new fakes.FakeToolUpdater(),
     clock: systemClock,
+    signIn: new fakes.FakeSignInReader(),
+    lister: new fakes.FakeCollectionLister(),
+    images: new fakes.FakeImageFetcher(),
   },
 });
 ctx.services.settings.set('downloadSpacingSeconds', 0);
+ctx.services.settings.set('instagram.spacingSeconds', 0);
 const app = await buildApp(ctx);
 ctx.startBackground();
 await app.listen({ host: '127.0.0.1', port: Number(values.port) });

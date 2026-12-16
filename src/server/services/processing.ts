@@ -13,6 +13,7 @@ import {
 import { badRequest, conflict } from '../errors.ts';
 import { newVideoId } from '../paths.ts';
 import type { ClipPart } from '../../shared/types.ts';
+import type { SourceSite } from '../../shared/source-url.ts';
 import type { JobControl, JobRow } from './queue.ts';
 
 export interface TranscodePayload {
@@ -69,11 +70,17 @@ export function createProcessingService(ctx: AppContext) {
     videos().patch(v.id, { status: 'downloading', error: null });
     const workDir = ctx.paths.workDir(v.id);
     rmSync(workDir, { recursive: true, force: true });
-    const file = await ctx.adapters.downloader.download(
-      v.source_url,
-      workDir,
-      (f) => ctl.progress(f),
-      ctl.signal,
+    const sourceUrl = v.source_url;
+    const file = await ctx.services.signIn.forSource(
+      (v.source_site as SourceSite | null) ?? null,
+      (opts) =>
+        ctx.adapters.downloader.download(
+          sourceUrl,
+          workDir,
+          (f) => ctl.progress(f),
+          ctl.signal,
+          opts,
+        ),
     );
     videos().patch(v.id, { status: 'processing' });
     ctx.services.queue.enqueue('transcode', v.id, {

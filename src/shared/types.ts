@@ -56,6 +56,8 @@ export interface VideoDetail extends VideoCard {
   sourceKey: string | null;
   sourceTitle: string | null;
   sourceChannel: string | null;
+  /** Account key for teacher links (COL-8): `youtube:channel:<id>` or `instagram:<username>`. */
+  sourceAccount: string | null;
   sourceUploadDate: string | null;
   sourceDescription: string | null;
   fps: number | null;
@@ -191,6 +193,8 @@ export interface Settings {
   backupPath: string | null;
   downloadSpacingSeconds: number;
   libraryRoot: string;
+  /** Phase 2 (COL-1, COL-10). */
+  collections: CollectionSettings;
 }
 
 export interface BackupStatus {
@@ -240,4 +244,152 @@ export interface ClipPart {
 export interface ApiError {
   error: string;
   message: string;
+}
+
+// ── Phase 2: collections (COL) ────────────────────────────────────────────────────────────────
+
+export type CollectionSite = 'youtube' | 'instagram';
+export type CollectionKind =
+  'playlist' | 'liked' | 'watchlater' | 'channel' | 'saved' | 'collection' | 'account';
+
+/** Outcome of the last refresh. Codes, not text: the client shows them in the user's language. */
+export type RefreshStatus =
+  | 'never'
+  | 'queued'
+  | 'running'
+  | 'ok'
+  | 'partial'
+  | 'signed-out'
+  | 'not-allowed'
+  | 'challenge'
+  | 'rate-limited'
+  | 'stopped'
+  | 'error';
+
+/** Status of a collection item against the library (COL-11). */
+export type ItemStatus = 'downloaded' | 'linked' | 'queued' | 'not-in-library';
+
+export interface Prefill {
+  /** Add the collection's name as a tag (COL-7). */
+  addTag: boolean;
+  valueIds: number[];
+  remember: boolean;
+}
+
+export interface CollectionSummary {
+  id: number;
+  site: CollectionSite;
+  kind: CollectionKind;
+  name: string;
+  owner: string | null;
+  url: string;
+  /** The site page to open in the browser. */
+  webUrl: string;
+  origin: 'account' | 'pasted';
+  itemCount: number;
+  newCount: number;
+  notInLibraryCount: number;
+  lastRefreshedAt: string | null;
+  refreshStatus: RefreshStatus;
+  refreshError: string | null;
+}
+
+export interface CollectionDetail extends CollectionSummary {
+  prefill: Prefill;
+  /** Previous visit (items first seen after it are "new"); null on the first visit. */
+  previousVisitAt: string | null;
+}
+
+export interface CollectionItem {
+  id: number;
+  key: string;
+  url: string;
+  title: string;
+  author: string | null;
+  accountKey: string | null;
+  durationMs: number | null;
+  thumbUrl: string;
+  /** Slide in a multi-video Instagram post ("2/3"); null otherwise. */
+  part: number | null;
+  partCount: number | null;
+  status: ItemStatus;
+  isNew: boolean;
+  videoId: string | null;
+  /** Error of the last failed attempt, if any. */
+  error: string | null;
+  /** YouTube: embeddable in the app; Instagram: open the post (COL-5). */
+  preview: { kind: 'embed'; url: string } | { kind: 'open'; url: string };
+}
+
+export interface CollectionItemsPage {
+  items: CollectionItem[];
+  counts: { all: number; notInLibrary: number; new: number };
+  refreshStatus: RefreshStatus;
+  refreshError: string | null;
+  lastRefreshedAt: string | null;
+}
+
+export interface CollectionActResult {
+  queued: number;
+  upgraded: number;
+  restored: number;
+  skipped: number;
+}
+
+export type SignInSiteStatus = 'unknown' | 'signed-in' | 'signed-out' | 'not-allowed';
+
+export type SignInBrowser =
+  'chrome' | 'brave' | 'edge' | 'chromium' | 'vivaldi' | 'firefox' | 'safari';
+
+export interface SignInStatus {
+  browser: SignInBrowser;
+  profile: string;
+  /** True while the sign-in is held in memory (no Keychain prompt needed). */
+  inMemory: boolean;
+  /** When it will be forgotten (if in memory). */
+  forgetAt: string | null;
+  sites: Record<CollectionSite, SignInSiteStatus>;
+}
+
+export type InstagramStopKind = 'challenge' | 'rate-limited' | 'signed-out';
+
+export interface InstagramStop {
+  kind: InstagramStopKind;
+  message: string;
+  at: string;
+}
+
+export interface CollectionsOverview {
+  collections: CollectionSummary[];
+  signIn: SignInStatus;
+  instagramStop: InstagramStop | null;
+  /** "Find my playlists" is queued or running. */
+  discovering: boolean;
+}
+
+export interface AccountLink {
+  accountKey: string;
+  site: CollectionSite;
+  accountName: string;
+  valueId: number;
+  valuePath: string;
+}
+
+/** An account that items of a collection come from (COL-8). */
+export interface CollectionAccount {
+  accountKey: string;
+  site: CollectionSite;
+  name: string;
+  itemCount: number;
+  link: AccountLink | null;
+}
+
+export interface CollectionSettings {
+  signInBrowser: SignInBrowser;
+  signInProfile: string;
+  signInMemoryMinutes: number;
+  instagramLinksUseSignIn: boolean;
+  instagramSleepMin: number;
+  instagramSleepMax: number;
+  instagramSpacingSeconds: number;
 }

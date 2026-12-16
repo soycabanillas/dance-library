@@ -8,6 +8,9 @@ import { FfmpegMediaTool } from '../src/server/adapters/ffmpeg.ts';
 import { YtDlpDownloader } from '../src/server/adapters/ytdlp.ts';
 import { BrewToolUpdater, MacSystemInfo, MacTrash } from '../src/server/adapters/system.ts';
 import { systemClock } from '../src/server/adapters/types.ts';
+import { ChromiumSignInReader } from '../src/server/adapters/signin.ts';
+import { ToolCollectionLister } from '../src/server/adapters/listing.ts';
+import { HttpImageFetcher } from '../src/server/adapters/images.ts';
 
 const { values } = parseArgs({ options: { from: { type: 'string' }, to: { type: 'string' } } });
 if (!values.from || !values.to) {
@@ -24,6 +27,9 @@ const ctx = createContext({
     system: new MacSystemInfo(),
     updater: new BrewToolUpdater(),
     clock: systemClock,
+    signIn: new ChromiumSignInReader(),
+    lister: new ToolCollectionLister(),
+    images: new HttpImageFetcher(),
   },
   logToStdout: false,
 });

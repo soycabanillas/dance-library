@@ -76,6 +76,7 @@ describe('yt-dlp output', () => {
       url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       title: 'Lindy Hop class',
       channel: 'Swing Channel',
+      channelId: null,
       durationMs: 212_400,
       uploadDate: '2024-01-31',
       description: 'Week 1',

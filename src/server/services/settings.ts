@@ -1,5 +1,5 @@
 import type { AppContext } from '../context.ts';
-import type { LanguageSetting, Quality } from '../../shared/types.ts';
+import type { InstagramStop, LanguageSetting, Quality, SignInBrowser } from '../../shared/types.ts';
 
 export interface StoredSettings {
   quality: Quality;
@@ -11,6 +11,18 @@ export interface StoredSettings {
   'queue.network.paused': boolean;
   'queue.process.paused': boolean;
   lastToolUpdate: { at: string; ok: boolean; output: string } | null;
+  /** Phase 2: where the sign-in is read from, and how long it is kept in memory (COL-1). */
+  'signIn.browser': SignInBrowser;
+  'signIn.profile': string;
+  'signIn.memoryMinutes': number;
+  /** Use the Instagram sign-in for Instagram links (resolve, download). */
+  'instagram.linksUseSignIn': boolean;
+  /** gallery-dl seconds between requests, and seconds between Instagram jobs (COL-10). */
+  'instagram.sleepMin': number;
+  'instagram.sleepMax': number;
+  'instagram.spacingSeconds': number;
+  /** Set when Instagram asked to verify / slow down / sign in: all Instagram work is stopped (COL-10). */
+  'instagram.stop': InstagramStop | null;
 }
 
 export const SETTING_DEFAULTS: StoredSettings = {
@@ -22,6 +34,14 @@ export const SETTING_DEFAULTS: StoredSettings = {
   'queue.network.paused': false,
   'queue.process.paused': false,
   lastToolUpdate: null,
+  'signIn.browser': 'chrome',
+  'signIn.profile': 'Default',
+  'signIn.memoryMinutes': 60,
+  'instagram.linksUseSignIn': true,
+  'instagram.sleepMin': 8,
+  'instagram.sleepMax': 15,
+  'instagram.spacingSeconds': 45,
+  'instagram.stop': null,
 };
 
 export function createSettingsService(ctx: AppContext) {

@@ -1,8 +1,10 @@
 // Downloader backed by yt-dlp.
 import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Downloader, ProbeResult, Progress } from './types.ts';
+import type { Downloader, ProbeResult, Progress, ToolOptions } from './types.ts';
 import { findTool, run } from './process.ts';
+import { cookieArgs } from './listing.ts';
+import { splitInstagramSlide } from '../../shared/source-url.ts';
 
 interface YtInfo {
   _type?: string;
@@ -14,6 +16,7 @@ interface YtInfo {
   original_url?: string;
   url?: string;
   channel?: string;
+  channel_id?: string;
   uploader?: string;
   uploader_id?: string;
   duration?: number;
@@ -31,6 +34,41 @@ function isoDate(yyyymmdd: string | undefined, timestamp?: number): string | nul
   }
   if (timestamp) return new Date(timestamp * 1000).toISOString().slice(0, 10);
   return null;
+}
+
+/**
+ * One slide of a multi-video Instagram post (COL-3): yt-dlp ran with `--playlist-items N` and returned a playlist
+ * holding that entry. The entry carries the post's caption and account. Exported for unit tests.
+ */
+export function parseSlideInfo(info: YtInfo, requestedUrl: string): ProbeResult {
+  const entry = info.entries?.find((e) => e && e.id);
+  if (!entry) return parseYtInfo(info, requestedUrl);
+  return parseYtInfo(
+    {
+      ...entry,
+      _type: 'video',
+      entries: undefined,
+      extractor_key: entry.extractor_key ?? info.extractor_key ?? 'Instagram',
+      webpage_url: requestedUrl,
+      description: entry.description ?? info.description,
+      channel: entry.channel ?? info.channel,
+      timestamp: entry.timestamp ?? info.timestamp,
+    },
+    requestedUrl,
+  );
+}
+
+/** yt-dlp arguments for the sign-in, pacing and Instagram slides. Exported for unit tests. */
+export function toolArgs(url: string, opts: ToolOptions = {}): { url: string; args: string[] } {
+  const { url: clean, slide } = splitInstagramSlide(url);
+  return {
+    url: clean,
+    args: [
+      ...(slide ? ['--playlist-items', String(slide)] : ['--no-playlist']),
+      ...cookieArgs(opts.cookies),
+      ...(opts.sleepRequests ? ['--sleep-requests', String(opts.sleepRequests)] : []),
+    ],
+  };
 }
 
 /** Maps yt-dlp's JSON to ProbeResult (exported for unit tests). */
@@ -57,13 +95,18 @@ export function parseYtInfo(info: YtInfo, requestedUrl: string): ProbeResult {
         .filter((e) => e.url),
     };
   }
+  const extractorKey = info.extractor_key ?? info.ie_key ?? 'generic';
   return {
     kind: 'video',
     id: info.id ?? '',
-    extractorKey: info.extractor_key ?? info.ie_key ?? 'generic',
+    extractorKey,
     url: info.webpage_url ?? info.original_url ?? requestedUrl,
     title: (info.title ?? '').trim() || requestedUrl,
     channel: info.channel ?? info.uploader ?? info.uploader_id ?? null,
+    // Instagram's `channel` is the username, which is the account ID we use (COL-8).
+    channelId: extractorKey.toLowerCase().startsWith('instagram')
+      ? (info.channel ?? null)
+      : (info.channel_id ?? null),
     durationMs: typeof info.duration === 'number' ? Math.round(info.duration * 1000) : null,
     uploadDate: isoDate(info.upload_date, info.timestamp),
     description: info.description ?? null,
@@ -79,13 +122,15 @@ export class YtDlpDownloader implements Downloader {
   private readonly bin = findTool('yt-dlp', process.env.DL_YTDLP);
   private readonly ffmpeg = findTool('ffmpeg', process.env.DL_FFMPEG);
 
-  async probe(url: string, signal?: AbortSignal): Promise<ProbeResult> {
+  async probe(url: string, signal?: AbortSignal, opts?: ToolOptions): Promise<ProbeResult> {
+    const t = toolArgs(url, opts);
     const { stdout } = await run(
       this.bin,
-      ['-J', '--no-playlist', '--flat-playlist', '--no-warnings', '--no-colors', url],
+      ['-J', ...t.args, '--flat-playlist', '--no-warnings', '--no-colors', t.url],
       { signal, timeoutMs: 120_000 },
     );
-    return parseYtInfo(JSON.parse(stdout) as YtInfo, url);
+    const info = JSON.parse(stdout) as YtInfo;
+    return t.url !== url ? parseSlideInfo(info, url) : parseYtInfo(info, url);
   }
 
   async download(
@@ -93,13 +138,15 @@ export class YtDlpDownloader implements Downloader {
     destDir: string,
     onProgress: Progress,
     signal?: AbortSignal,
+    opts?: ToolOptions,
   ): Promise<string> {
     await mkdir(destDir, { recursive: true });
     let finalPath = '';
+    const t = toolArgs(url, opts);
     await run(
       this.bin,
       [
-        '--no-playlist',
+        ...t.args,
         '--newline',
         '--no-colors',
         '--no-mtime',
@@ -116,7 +163,7 @@ export class YtDlpDownloader implements Downloader {
         'download:[dlprog] %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s',
         '--print',
         'after_move:[dlfile] %(filepath)s',
-        url,
+        t.url,
       ],
       {
         signal,

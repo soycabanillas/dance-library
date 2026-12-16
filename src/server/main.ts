@@ -6,6 +6,9 @@ import { FfmpegMediaTool } from './adapters/ffmpeg.ts';
 import { YtDlpDownloader } from './adapters/ytdlp.ts';
 import { BrewToolUpdater, MacSystemInfo, MacTrash } from './adapters/system.ts';
 import { systemClock } from './adapters/types.ts';
+import { ChromiumSignInReader } from './adapters/signin.ts';
+import { ToolCollectionLister } from './adapters/listing.ts';
+import { HttpImageFetcher } from './adapters/images.ts';
 
 const config = loadConfig();
 const ctx = createContext({
@@ -17,6 +20,9 @@ const ctx = createContext({
     system: new MacSystemInfo(),
     updater: new BrewToolUpdater(),
     clock: systemClock,
+    signIn: new ChromiumSignInReader(),
+    lister: new ToolCollectionLister(),
+    images: new HttpImageFetcher(),
   },
   logToStdout: true,
 });

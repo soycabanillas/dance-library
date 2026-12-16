@@ -20,6 +20,10 @@ import { createAddingService } from './services/adding.ts';
 import { createInboxService } from './services/inbox.ts';
 import { createBackupService } from './services/backup.ts';
 import { createDiagnosticsService } from './services/diagnostics.ts';
+import { createSignInService } from './services/signin.ts';
+import { createAccountsService } from './services/accounts.ts';
+import { createInstagramService } from './services/instagram.ts';
+import { createCollectionsService } from './services/collections.ts';
 import { errorMessage } from './errors.ts';
 
 export interface Services {
@@ -36,6 +40,10 @@ export interface Services {
   inbox: ReturnType<typeof createInboxService>;
   backup: ReturnType<typeof createBackupService>;
   diagnostics: ReturnType<typeof createDiagnosticsService>;
+  signIn: ReturnType<typeof createSignInService>;
+  accounts: ReturnType<typeof createAccountsService>;
+  instagram: ReturnType<typeof createInstagramService>;
+  collections: ReturnType<typeof createCollectionsService>;
 }
 
 export interface AppContext {
@@ -144,9 +152,16 @@ export function createContext(opts: {
     inbox: createInboxService(ctx),
     backup: createBackupService(ctx),
     diagnostics: createDiagnosticsService(ctx),
+    signIn: createSignInService(ctx),
+    accounts: createAccountsService(ctx),
+    instagram: createInstagramService(ctx),
+    collections: createCollectionsService(ctx),
   } satisfies Services);
 
   ctx.services.processing.registerJobs();
   ctx.services.adding.registerJobs();
+  ctx.services.collections.registerJobs();
+  ctx.services.queue.setPolicy(ctx.services.instagram.policy());
+  ctx.services.signIn.cleanupLeftovers();
   return ctx;
 }

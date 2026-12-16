@@ -1,0 +1,57 @@
+{
+  "_type": "playlist",
+  "id": "LL",
+  "title": "Liked videos",
+  "extractor_key": "YoutubeTab",
+  "entries": [
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "fakeLiked01",
+      "url": "https://www.youtube.com/watch?v=fakeLiked01",
+      "title": "Lindy Hop swingout drill",
+      "duration": 95.0,
+      "channel": "Swing Teacher One",
+      "channel_id": "UCfakeswingteacher000001"
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "fakePrivat1",
+      "title": "[Private video]",
+      "duration": null
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "fakeDelete1",
+      "title": "[Deleted video]",
+      "duration": null
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "fakeLiked01",
+      "url": "https://www.youtube.com/watch?v=fakeLiked01",
+      "title": "Lindy Hop swingout drill"
+    },
+    {
+      "_type": "url",
+      "ie_key": "YoutubeTab",
+      "id": "PLfaketabnotavideo0000000000000",
+      "title": "A nested playlist"
+    },
+    { "_type": "url", "ie_key": "Youtube", "id": "tooShort", "title": "Broken entry" },
+    null,
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "fakeShort01",
+      "url": "https://www.youtube.com/shorts/fakeShort01",
+      "title": "  Charleston kicks  ",
+      "duration": 30,
+      "uploader": "Social Dance Clips",
+      "channel_id": "UCfakesocialdance0000002"
+    }
+  ]
+}

@@ -15,6 +15,8 @@ export interface VideoRow {
   source_key: string | null;
   source_title: string | null;
   source_channel: string | null;
+  /** Account key for teacher links (COL-8). */
+  source_account: string | null;
   source_upload_date: string | null;
   source_description: string | null;
   source_thumbnail_url: string | null;
