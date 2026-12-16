@@ -2,12 +2,12 @@
 
 ## Layers
 
-| Layer       | Tool       | Location            | What it covers                                                                                                                                                                                                         | Runs in verify               |
-| ----------- | ---------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| Unit        | Vitest     | `tests/unit`        | Pure logic: shrink plan, URL parsing, filters, practice order, clips, trash, backup plan, keymap, i18n parity, migrations lock, traceability parser                                                                    | yes                          |
-| Integration | Vitest     | `tests/integration` | HTTP API via `fastify.inject()` + real SQLite in a temp dir + **real ffmpeg** on tiny videos generated with `testsrc`; fake yt-dlp, fake Trash, fake drives                                                            | yes                          |
-| E2E         | Playwright | `tests/e2e`         | Main flows in Google Chrome against `tests/e2e/server.ts` (temp library, fakes): import, add link, categorize, filter, practice tools, markers, clips, trash/restore, backup/restore, language switch, narrow viewport | yes                          |
-| Live        | Vitest     | `tests/live`        | Real yt-dlp against public YouTube (metadata, one small download); with `DL_LIVE_ACCOUNTS=1`, your Chrome sign-in, Liked videos, Instagram Saved (first page) and one Instagram download                               | **no** (`npm run test:live`) |
+| Layer       | Tool       | Location            | What it covers                                                                                                                                                                                                                                                                                                                                                              | Runs in verify               |
+| ----------- | ---------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Unit        | Vitest     | `tests/unit`        | Pure logic: shrink plan, URL parsing, filters, practice order, clips, trash, backup plan, keymap, i18n parity, migrations lock, traceability parser                                                                                                                                                                                                                         | yes                          |
+| Integration | Vitest     | `tests/integration` | HTTP API via `fastify.inject()` + real SQLite in a temp dir + **real ffmpeg** on tiny videos generated with `testsrc`; fake yt-dlp, fake Trash, fake drives                                                                                                                                                                                                                 | yes                          |
+| E2E         | Playwright | `tests/e2e`         | Main flows in Google Chrome **and WebKit** (Safari's engine), plus phone flows with iPhone (WebKit) and Pixel (Chrome) emulation, against `tests/e2e/server.ts` (temp library, fakes): import, add link, categorize, filter, practice tools, markers, clips, trash/restore, backup/restore, language switch, narrow viewport; phase 3: phone access, upload, touch, offline | yes                          |
+| Live        | Vitest     | `tests/live`        | Real yt-dlp against public YouTube (metadata, one small download); with `DL_LIVE_ACCOUNTS=1`, your Chrome sign-in, Liked videos, Instagram Saved (first page) and one Instagram download                                                                                                                                                                                    | **no** (`npm run test:live`) |
 
 ## Rules
 
@@ -25,6 +25,12 @@
   `tests/unit/migrations.test.ts` upgrades a database step by step, keeping its data.
 - **Backup format:** `tests/fixtures/backup-v1/` is a committed version-1 backup (sidecars + manifest, no binaries);
   restoring it must keep working forever.
+- **Browsers and projects (phase 3):** `playwright.config.ts` has four projects, each with its own
+  `tests/e2e/server.ts` and temp library: `chrome` (4799, installed Google Chrome) and `webkit` (4797, Playwright's
+  WebKit, `npx playwright install webkit`) run every suite; `iphone` (4796, WebKit with iPhone 15 emulation) and
+  `pixel` (4795, Chrome with Pixel 7 emulation) run the phone specs (`phones-*.spec.ts`, `offline.spec.ts`).
+  `instagram-sync.spec.ts` is Chrome-only (it uses the DevTools protocol, like Claude in Chrome), and
+  `phones-touch.spec.ts` runs only on the phone projects. `npx playwright test --project webkit` runs one project.
 - **Several app instances:** the E2E restore test starts a second `tests/e2e/server.ts` on port 4798 with an empty
   temp library. Every E2E server deletes its temp library when it gets SIGTERM.
 - **Login item:** `tests/unit/launchd.test.ts` renders the plist into a temp folder and runs `plutil -lint`; the

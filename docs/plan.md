@@ -120,8 +120,8 @@ Specs: `docs/specs/phones.md` (PHN), `docs/specs/offline.md` (OFF). Decisions: A
 
 ### Step 7b — Safari and phones in the E2E suite
 
-- [ ] Playwright projects: Chrome and WebKit for the existing suites, iPhone (WebKit) and Pixel (Chrome) for phase 3
-- [ ] Fix whatever the existing suites find in WebKit
+- [x] Playwright projects: Chrome and WebKit for the existing suites, iPhone (WebKit) and Pixel (Chrome) for phase 3
+- [x] Fix whatever the existing suites find in WebKit (nothing: all 20 passed unchanged)
 
 ### Step 7c — Phone access (PHN-1)
 
