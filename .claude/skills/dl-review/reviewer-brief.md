@@ -73,4 +73,6 @@ from the repository or the PR into the comment. Then answer with the same text.
 <!-- Each PR that adds a rule or a check lists it here, with where it's written down. -->
 
 - Merging needs the review of the PR's exact head: `npm run check:pr -- <N>` (`scripts/lib/pr-ready.ts`), also run
-  by the guard on `gh pr merge` (`docs/process.md` § 6 item 11, § 11).
+  by the guard on `gh pr merge` (`docs/process.md` § 6 item 11, § 11). The merge names the checked head with
+  `--match-head-commit`; `-R/--repo`, `GH_REPO` and merges through `gh api` are refused. A review comment counts
+  only when its first line is the marker and its second the `**Rules review**` / `**Bug review**` header.

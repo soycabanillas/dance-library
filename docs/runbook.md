@@ -99,7 +99,8 @@ it on any PR (`/dl-review 12`).
 
 Skill: `/dl-deploy`. Only after you say "merge" for that PR.
 
-1. Claude squash-merges the PR (Claude Code asks you to allow `gh pr merge`).
+1. Claude checks the PR is ready (`npm run check:pr`: CI green, the review covers its last commit), then
+   squash-merges exactly that commit (`gh pr merge … --match-head-commit`); Claude Code asks you to allow it.
 2. In the main checkout (`~/Developer/DanceVideos`), `npm run deploy`:
    - **preflight:** on `main`, up to date with GitHub, CI green, the version not released yet, its changelog entry
      present (a merge that changes only docs, tests or skills stops here: nothing to restart);

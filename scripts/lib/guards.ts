@@ -3,7 +3,7 @@
 // so every rule is unit-tested (tests/unit/guards.test.ts).
 
 import { posix } from 'node:path';
-import { mergeSelector, type Readiness } from './pr-ready.ts';
+import { mergeArgs, type Readiness } from './pr-ready.ts';
 
 export type Verdict =
   | { decision: 'allow' }
@@ -45,7 +45,9 @@ const PUSH_MAIN =
 const FORCE = 'Force-pushing is never allowed (docs/process.md § 11). Add a new commit instead.';
 const PRIVATE = 'The repository stays private (docs/process.md § 10).';
 const MERGE_THROUGH_PR_MERGE =
-  'Merge with `sh scripts/gh.sh pr merge <N> --squash`, so the readiness check runs (docs/process.md § 11).';
+  'Merge with `sh scripts/gh.sh pr merge <N> --squash --match-head-commit <head>`, so the readiness check runs (docs/process.md § 11).';
+const MERGE_OTHER_REPO =
+  "Merge only this repository's PRs, from its folder, without -R/--repo or GH_REPO, so the readiness check reads the PR that gets merged (docs/process.md § 11).";
 const oldBranch = (b: string) =>
   `${b} is an old build-phase branch; it stays local (docs/process.md § 3).`;
 
@@ -360,7 +362,65 @@ function checkGit(call: GitCall, branch: string | null, remoteHasMain: () => boo
   return ALLOW;
 }
 
-function checkGh(args: string[], prReady: (selector: string | null) => Readiness): Verdict {
+const API_VALUE_OPTS = new Set([
+  '-X',
+  '--method',
+  '-f',
+  '--raw-field',
+  '-F',
+  '--field',
+  '-H',
+  '--header',
+  '--input',
+  '-q',
+  '--jq',
+  '-t',
+  '--template',
+  '--hostname',
+  '--cache',
+  '-p',
+  '--preview',
+]);
+const API_DATA_OPTS = new Set(['-f', '--raw-field', '-F', '--field', '--input']);
+
+/** Reads `gh api <args>`: the endpoint, and the method it uses (POST when it sends fields, else GET). */
+function apiCall(args: readonly string[]): { endpoint: string | null; method: string } {
+  let endpoint: string | null = null;
+  let method: string | null = null;
+  let sends = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    const eq = a.startsWith('--') ? a.indexOf('=') : -1;
+    const name = eq > 0 ? a.slice(0, eq) : /^-[XfFHqtp]./.test(a) ? a.slice(0, 2) : a;
+    const inline = eq > 0 ? a.slice(eq + 1) : name !== a ? a.slice(2) : null;
+    if (API_VALUE_OPTS.has(name)) {
+      const value = inline ?? args[++i] ?? '';
+      if (name === '-X' || name === '--method') method = value.toUpperCase();
+      if (API_DATA_OPTS.has(name)) sends = true;
+    } else if (a.startsWith('-')) continue;
+    else endpoint ??= a;
+  }
+  return { endpoint, method: method ?? (sends ? 'POST' : 'GET') };
+}
+
+/** Whether `gh api <args>` merges a PR (REST `PUT …/pulls/N/merge`, or a GraphQL merge mutation). */
+function apiMerges(args: readonly string[]): boolean {
+  const { endpoint, method } = apiCall(args);
+  if (endpoint === 'graphql')
+    return args.some((a) => /\b(mergePullRequest|enablePullRequestAutoMerge)\b/.test(a));
+  return (
+    endpoint !== null &&
+    /(^|\/)pulls\/\d+\/merge\/?(\?.*)?$/.test(endpoint) &&
+    method !== 'GET' &&
+    method !== 'HEAD'
+  );
+}
+
+function checkGh(
+  args: string[],
+  prReady: (selector: string | null) => Readiness,
+  setsRepo: boolean,
+): Verdict {
   const [group, action] = args;
   const rest = args.slice(2);
   const makesPublic = rest.some(
@@ -375,13 +435,21 @@ function checkGh(args: string[], prReady: (selector: string | null) => Readiness
     return deny('Deleting the repository is never done from Claude Code.');
   if (group === 'api' && rest.some((a) => /\bprivate=false\b|\bvisibility=public\b/.test(a)))
     return deny(PRIVATE);
-  if (group === 'api' && args.slice(1).some((a) => /(^|\/)pulls\/\d+\/merge\b/.test(a)))
-    return deny(MERGE_THROUGH_PR_MERGE);
+  if (group === 'api' && apiMerges(args.slice(1))) return deny(MERGE_THROUGH_PR_MERGE);
   if (group === 'pr' && action === 'merge') {
-    const r = prReady(mergeSelector(rest));
+    const m = mergeArgs(rest);
+    if (m.repo !== null || setsRepo) return deny(MERGE_OTHER_REPO);
+    const r = prReady(m.selector);
+    const pr = r.number ? `PR #${r.number}` : 'The PR';
     if (!r.ready)
       return deny(
-        `${r.number ? `PR #${r.number}` : 'The PR'} can't be merged yet (docs/process.md § 6, item 11): ${r.problems.join(' ')}`,
+        `${pr} can't be merged yet (docs/process.md § 6, item 11): ${r.problems.join(' ')}`,
+      );
+    if (!r.head || m.matchHeadCommit?.toLowerCase() !== r.head.toLowerCase())
+      return deny(
+        `${pr} was checked at ${r.head ?? 'an unknown head'}; merge exactly that commit with \`--match-head-commit ${r.head ?? '<full sha>'}\`` +
+          (m.matchHeadCommit ? ` (the command names ${m.matchHeadCommit})` : '') +
+          ', so nothing pushed after the check can be merged (docs/process.md § 11).',
       );
     return ask(
       'Merging needs the user\'s explicit "merge" in this chat (docs/process.md § 1). Approve only if they said it.',
@@ -432,7 +500,7 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
       }
     } else if (p.name === 'gh') {
       const dir = cwd;
-      v = checkGh(p.args, (selector) => ctx.prReady(dir, selector));
+      v = checkGh(p.args, (selector) => ctx.prReady(dir, selector), /\bGH_REPO=/.test(command));
     }
     if (v.decision === 'allow' && writesProtected(p.name, p.args, part)) v = deny(PROTECTED_REASON);
     if (v.decision === 'deny') return v;
