@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatBytes, formatDuration, parseDuration } from '../../shared/format.ts';
+import { videoAspectRatio } from '../../shared/player.ts';
 import { sourceUrlAt } from '../../shared/source-url.ts';
 import type { CategoryGroup, Marker, VideoDetail } from '../../shared/types.ts';
 import { api } from '../api.ts';
@@ -93,6 +94,8 @@ export function VideoPage({ id, practice }: { id: string; practice: boolean }) {
             fps={video.fps}
             markers={video.markers}
             handleRef={player}
+            width={video.width}
+            height={video.height}
           />
         ) : video.kind === 'linked' ? (
           <LinkedPanel video={video} />
@@ -619,7 +622,12 @@ function ThumbnailTools({
           loop
           autoPlay
           playsInline
-          style={{ width: 200, marginTop: 8, borderRadius: 6 }}
+          style={{
+            width: 200,
+            marginTop: 8,
+            borderRadius: 6,
+            aspectRatio: videoAspectRatio(video.width, video.height),
+          }}
         />
       )}
     </div>

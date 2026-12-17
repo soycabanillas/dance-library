@@ -83,6 +83,8 @@ export function ClipEditorPage({ id }: { id: string }) {
         markers={video.markers}
         parts={parts}
         handleRef={player}
+        width={video.width}
+        height={video.height}
       />
       <p className="muted">{t('clips.help')}</p>
       <div className="row" style={{ margin: '10px 0' }}>
