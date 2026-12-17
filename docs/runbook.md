@@ -73,7 +73,8 @@ Skill: `/dl-change-requirement`. An existing behaviour should work differently, 
 
 ### Independent review
 
-Skill: `/dl-review`. Every build skill runs it once CI is green, before asking for your "merge"; you can also ask for
+Skill: `/dl-review`. Every build skill runs it once the PR is pushed and `npm run verify` passed, before asking for
+your "merge"; you can also ask for
 it on any PR (`/dl-review 12`).
 
 1. Fresh reviewers that didn't write the change look at the PR: a rules reviewer on a different model (Fable) on

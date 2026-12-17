@@ -36,7 +36,7 @@ Runbook: docs/runbook.md › A bug fix. Rules: `docs/process.md`. A bug is the a
   `sh scripts/gh.sh pr create --base main --title "fix: <what was wrong> (<ID>)" --body-file <file>` with the
   template, `Issue: #15` or `Issue: none`, and how you reproduced it.
 - Bind the PR in Claude Desktop (ccd_pr tools); fix CI failures properly.
-- **Independent review:** once CI is green, run `/dl-review <N>`. Fix each finding or say why not, until
+- **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>`. Fix each finding or say why not, until
   `npm run check:pr -- <N>` passes. The merge-gate message gives the review's counts (found, fixed, not fixed and
   why).
 - **Merge gate:** send the link and **stop until the user says "merge"**. Then follow `/dl-deploy`.

@@ -8,8 +8,8 @@ this change, and you get nothing from the session that did: judge the change onl
 ## What you have
 
 - The repository, checked out at the PR's head, at `{{WORKTREE}}`. **Read only:** don't edit, create or delete files
-  there, don't commit, don't switch branches, don't run `npm install`. Reading files, `git log`, `git show`,
-  `git diff`, `grep` and running `npm run check:fast` are fine.
+  there, don't commit, don't switch branches, don't install or build anything (CI runs the checks). Reading files,
+  `git log`, `git show`, `git diff` and `grep` are fine.
 - The change: `git -C {{WORKTREE}} diff {{BASE}}...{{HEAD}}` (and `--stat`, and `git log {{BASE}}..{{HEAD}}`).
 - Kind: {{KIND}}. Requirement IDs it names: {{IDS}}.
 - The rules: `CLAUDE.md`, `docs/process.md`, `docs/architecture.md`, `docs/testing.md`, `docs/runbook.md`, the

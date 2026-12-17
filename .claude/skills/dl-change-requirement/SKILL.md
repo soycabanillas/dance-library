@@ -28,7 +28,7 @@ Runbook: docs/runbook.md › Changing a requirement. Rules: `docs/process.md` §
 
 - `sh scripts/gh.sh pr create --base main --title "change: <what now works differently> (<ID>)" --body-file <file>`
   with the template; bind it in Claude Desktop; fix CI properly.
-- **Independent review:** once CI is green, run `/dl-review <N>`. Fix each finding or say why not, until
+- **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>`. Fix each finding or say why not, until
   `npm run check:pr -- <N>` passes. The merge-gate message gives the review's counts (found, fixed, not fixed and
   why).
 - **Merge gate:** send the link and **stop until the user says "merge"**. Then `/dl-deploy`.

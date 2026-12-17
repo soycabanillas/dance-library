@@ -22,7 +22,7 @@ Runbook: docs/runbook.md › A small change. Rules: `docs/process.md`.
 6. `git push -u origin HEAD`;
    `sh scripts/gh.sh pr create --base main --title "change: <what> " --body-file <file>` (`docs:` for docs only),
    with the template and `Issue: none` or the issue number. Bind the PR in Claude Desktop.
-7. **Independent review:** once CI is green, run `/dl-review <N>` (a PR that changes only Markdown gets the rules
+7. **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>` (a PR that changes only Markdown gets the rules
    reviewer alone). Fix each finding or say why not, until `npm run check:pr -- <N>` passes.
 8. **Merge gate:** send the link with the review's counts and **stop until the user says "merge"**. Then
    `/dl-deploy` (it only pulls when there's no new version).
