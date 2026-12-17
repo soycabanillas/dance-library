@@ -54,7 +54,7 @@ const GRAPHQL_UNSEEN =
 const ALIAS_MERGE =
   "A gh alias that merges, calls the API or runs a shell, or aliases imported from a file the guard can't read, would skip the readiness check on `gh pr merge` (docs/process.md § 11).";
 const MERGE_OTHER_REPO =
-  "Merge only this repository's PRs, from its folder, without -R/--repo or GH_REPO, so the readiness check reads the PR that gets merged (docs/process.md § 11).";
+  "Merge only this repository's PRs, by number from its folder, without a URL, -R/--repo or GH_REPO, so the readiness check reads the PR that gets merged (docs/process.md § 11).";
 const oldBranch = (b: string) =>
   `${b} is an old build-phase branch; it stays local (docs/process.md § 3).`;
 
@@ -513,7 +513,9 @@ function checkGh(
     const repoBefore = readArgs(args.slice(0, a!.index), isRepoOption).options.some((o) =>
       isRepoOption(o.name),
     );
-    if (m.repo !== null || repoBefore || how.setsRepo) return deny(MERGE_OTHER_REPO);
+    // A URL may name another repository's PR: merge by number (or branch), which is always this folder's.
+    const url = m.selector !== null && /^[a-z][a-z0-9+.-]*:\/\//i.test(m.selector);
+    if (m.repo !== null || repoBefore || how.setsRepo || url) return deny(MERGE_OTHER_REPO);
     if (!how.viaGhSh) return deny(MERGE_THROUGH_GH_SH);
     const r = prReady(m.selector);
     const pr = r.number ? `PR #${r.number}` : 'The PR';

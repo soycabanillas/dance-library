@@ -251,7 +251,16 @@ describe('Claude Code hook: gh', () => {
     expect(decision(`sh scripts/gh.sh pr merge 3 -sR o/other ${at}`, c)).toBe('deny');
     expect(decision(`sh scripts/gh.sh pr merge 3 -sRo/other ${at}`, c)).toBe('deny');
     expect(decision(`gh pr -R o/other merge 3 ${at}`, c)).toBe('deny');
+    // A URL may name another repository's PR; merging by number or branch is always this folder's.
+    expect(decision(`sh scripts/gh.sh pr merge https://github.com/o/other/pull/3 ${at}`, c)).toBe(
+      'deny',
+    );
+    expect(decision(`sh scripts/gh.sh pr merge HTTPS://github.com/o/r/pull/3 ${at}`, c)).toBe(
+      'deny',
+    );
     expect(asked).toEqual([]);
+    expect(decision(`sh scripts/gh.sh pr merge fix/x ${at}`, c)).toBe('ask');
+    expect(asked).toEqual(['fix/x']);
   });
 
   it('refuses a merge when the PR is not ready (CI, review of its head), with the reasons', () => {

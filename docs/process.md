@@ -255,7 +255,8 @@ asks you to allow the merge.
 - **The guard reads the command as gh would:** options before the subcommand and clustered short options, a shell's
   own options (`sh -e …`), and the command string of `sh -c '…'` or `eval …`.
 - **Refused:**
-  - merging another repository's PR (`-R/--repo` anywhere, `GH_REPO=` on the command line);
+  - merging another repository's PR (`-R/--repo` anywhere, `GH_REPO=` on the command line, a PR URL: merge by
+    number);
   - merging through `gh api` (REST `PUT …/pulls/<id>/merge`, GraphQL `mergePullRequest`);
   - a GraphQL query the guard can't read: from a file, stdin, a variable or `$(…)`;
   - a gh alias that merges, calls the API or runs a shell, and aliases imported from a file.
