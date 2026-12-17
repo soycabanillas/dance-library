@@ -91,7 +91,8 @@ note, and it must still run in `npm run verify` on the Mac.
 ## Tooling tests
 
 These cover the protocol's own scripts and carry no requirement ID: `guards.test.ts` (git and Claude Code hooks,
-including the hooks run on a temp repository), `privacy.test.ts`, `release.test.ts` (versions, changelog, deploy
+including the hooks run on a temp repository), `pr-ready.test.ts` (whether a PR may be merged: CI, the independent
+review of its head, and GitHub failing or timing out, which refuses the merge), `privacy.test.ts`, `release.test.ts` (versions, changelog, deploy
 copies, rollback), `health.test.ts`, `runbook-skills.test.ts` (the runbook and the `dl-` skills agree; the npm
 scripts and files they name exist) and the rollback test in `migrations.test.ts` (an older release starts on a
 database a newer one migrated). `tests/setup/safety.ts` removes git's `GIT_*` variables, so tests that create git

@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { checkBash, checkFileEdit, type Verdict } from '../lib/guards.ts';
 import { branchAt, git, onMain, remoteHasMain } from './git-helpers.ts';
+import { prReady } from './gh-helpers.ts';
 
 interface HookInput {
   tool_name?: string;
@@ -29,7 +30,7 @@ function decide(input: HookInput): Verdict {
   const tool = input.tool_name ?? '';
   const ti = input.tool_input ?? {};
   if (tool === 'Bash' && typeof ti.command === 'string')
-    return checkBash(ti.command, { cwd, home: homedir(), branchAt, remoteHasMain });
+    return checkBash(ti.command, { cwd, home: homedir(), branchAt, remoteHasMain, prReady });
   const path =
     typeof ti.file_path === 'string'
       ? ti.file_path

@@ -28,6 +28,7 @@
     "check:privacy": "node scripts/check-privacy.ts",
     "privacy:refresh": "node scripts/refresh-privacy-denylist.ts",
     "check:release": "node scripts/check-release.ts",
+    "check:pr": "node scripts/check-pr-ready.ts",
     "deploy": "node scripts/deploy.ts",
     "rollback": "node scripts/rollback.ts",
     "health": "node scripts/health-report.ts",

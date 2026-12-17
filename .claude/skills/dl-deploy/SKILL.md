@@ -13,11 +13,13 @@ library (`~/Movies/Dance Library`), and only through the scripts below.
 
 ## 1. Merge
 
-1. `sh scripts/gh.sh pr view <N> --json state,mergeable,statusCheckRollup,headRefOid`: open, mergeable, CI green
-   for the PR's last commit. If not, tell the user and stop.
-2. `sh scripts/gh.sh pr merge <N> --squash` (Claude Code asks the user to allow it). The squash commit's message is
-   the PR's title and description; GitHub deletes the PR branch. Don't pass `--delete-branch`: it switches branches
-   in the local checkout.
+1. `npm run check:pr -- <N>`: open, not a draft, CI green for the PR's last commit, and the independent review
+   (`/dl-review`) covers that commit. If not, tell the user what's missing and stop (or finish the review first).
+   Also `sh scripts/gh.sh pr view <N> --json mergeable,headRefOid`: mergeable; note the head `H`.
+2. `sh scripts/gh.sh pr merge <N> --squash --match-head-commit <H>` (the guard runs the same readiness check, then
+   Claude Code asks the user to allow it; GitHub refuses if the head moved). The squash commit's message is the PR's
+   title and description; GitHub deletes the PR branch. Don't pass `--delete-branch`: it switches branches in the
+   local checkout.
 
 ## 2. Deploy from the main checkout
 

@@ -17,7 +17,10 @@ import {
   words,
   type BashContext,
 } from '../../scripts/lib/guards.ts';
+import { gitHistory } from '../../scripts/guards/gh-helpers.ts';
+import type { Readiness } from '../../scripts/lib/pr-ready.ts';
 
+const HEAD = 'abcdef1234567890abcdef1234567890abcdef12';
 const ctx = (
   over: Partial<BashContext> & { branch?: string | null; hasMain?: boolean } = {},
 ): BashContext => ({
@@ -25,6 +28,7 @@ const ctx = (
   home: '/Users/me',
   branchAt: () => (over.branch === undefined ? 'feat/1-thing' : over.branch),
   remoteHasMain: () => over.hasMain ?? true,
+  prReady: () => ({ ready: true, problems: [], number: 3, head: HEAD }),
   ...over,
 });
 const decision = (cmd: string, c: BashContext = ctx()) => checkBash(cmd, c).decision;
@@ -148,11 +152,164 @@ describe('Claude Code hook: gh', () => {
   });
 
   it('asks before merging a PR, so only an explicit "merge" from you gets approved', () => {
-    expect(decision('gh pr merge 3 --squash')).toBe('ask');
-    expect(decision('sh scripts/gh.sh pr merge 3 --squash --delete-branch')).toBe('ask');
-    expect(decision('gh pr view 3 && gh pr merge 3')).toBe('ask');
-    expect(decision('gh pr merge 3 && git push --force')).toBe('deny');
+    const at = `--match-head-commit ${HEAD}`;
+    expect(decision(`sh scripts/gh.sh pr merge 3 --squash ${at}`)).toBe('ask');
+    expect(decision(`sh scripts/gh.sh pr merge 3 --squash --delete-branch ${at}`)).toBe('ask');
+    expect(
+      decision(`gh pr view 3 && sh scripts/gh.sh pr merge 3 --match-head-commit=${HEAD}`),
+    ).toBe('ask');
+    expect(decision(`sh scripts/gh.sh pr merge 3 ${at} && git push --force`)).toBe('deny');
     expect(decision('gh pr create --fill')).toBe('allow');
+  });
+
+  it("merges only through sh scripts/gh.sh, which always works on this folder's repository", () => {
+    const asked: (string | null)[] = [];
+    const c = ctx({
+      prReady: (_dir, selector) => {
+        asked.push(selector);
+        return { ready: true, problems: [], number: 3, head: HEAD };
+      },
+    });
+    const plain = checkBash(`gh pr merge 3 --squash --match-head-commit ${HEAD}`, c);
+    expect(plain.decision).toBe('deny');
+    expect(plain.decision === 'deny' && plain.reason).toContain('sh scripts/gh.sh pr merge');
+    expect(asked).toEqual([]);
+    expect(readFileSync('scripts/gh.sh', 'utf8')).toMatch(/^unset GH_REPO$/m);
+  });
+
+  it('merges only the head that was checked: --match-head-commit must name it in full', () => {
+    const missing = checkBash('sh scripts/gh.sh pr merge 3 --squash', ctx());
+    expect(missing.decision).toBe('deny');
+    expect(missing.decision === 'deny' && missing.reason).toContain(
+      `PR #3 was checked at ${HEAD}; merge exactly that commit with \`--match-head-commit ${HEAD}\``,
+    );
+    const moved = checkBash(
+      'sh scripts/gh.sh pr merge 3 --squash --match-head-commit 1111111',
+      ctx(),
+    );
+    expect(moved.decision).toBe('deny');
+    expect(moved.decision === 'deny' && moved.reason).toContain('the command names 1111111');
+    expect(decision(`sh scripts/gh.sh pr merge 3 --match-head-commit ${HEAD.slice(0, 12)}`)).toBe(
+      'deny',
+    );
+    expect(decision(`sh scripts/gh.sh pr merge 3 --match-head-commit ${HEAD.toUpperCase()}`)).toBe(
+      'ask',
+    );
+    const headless = ctx({ prReady: () => ({ ready: true, problems: [], number: 3 }) });
+    expect(decision(`sh scripts/gh.sh pr merge 3 --match-head-commit ${HEAD}`, headless)).toBe(
+      'deny',
+    );
+  });
+
+  it("refuses a merge in another repository, whose PR the check wouldn't read", () => {
+    const asked: (string | null)[] = [];
+    const c = ctx({
+      prReady: (_dir, selector) => {
+        asked.push(selector);
+        return { ready: true, problems: [], number: 3, head: HEAD };
+      },
+    });
+    const at = `--match-head-commit ${HEAD}`;
+    expect(decision(`sh scripts/gh.sh pr merge 3 -R o/other ${at}`, c)).toBe('deny');
+    expect(decision(`sh scripts/gh.sh pr merge 3 --repo=o/other ${at}`, c)).toBe('deny');
+    expect(decision(`sh scripts/gh.sh pr merge 3 -Ro/other ${at}`, c)).toBe('deny');
+    expect(decision(`GH_REPO=o/other sh scripts/gh.sh pr merge 3 ${at}`, c)).toBe('deny');
+    expect(decision(`export GH_REPO=o/other; sh scripts/gh.sh pr merge 3 ${at}`, c)).toBe('deny');
+    // gh's flags may come before the subcommand, and short flags may be clustered.
+    expect(decision(`sh scripts/gh.sh pr -R o/other merge 3 ${at}`, c)).toBe('deny');
+    expect(decision(`sh scripts/gh.sh pr --repo o/other merge 3 ${at}`, c)).toBe('deny');
+    expect(decision(`sh scripts/gh.sh pr merge 3 -sR o/other ${at}`, c)).toBe('deny');
+    expect(decision(`sh scripts/gh.sh pr merge 3 -sRo/other ${at}`, c)).toBe('deny');
+    expect(decision(`gh pr -R o/other merge 3 ${at}`, c)).toBe('deny');
+    expect(asked).toEqual([]);
+  });
+
+  it('refuses a merge when the PR is not ready (CI, review of its head), with the reasons', () => {
+    const notReady = ctx({
+      prReady: () => ({
+        ready: false,
+        problems: ['CI check "CI" is failure on abcdef1.', 'No rules review comment for abcdef1.'],
+        number: 3,
+      }),
+    });
+    const v = checkBash('sh scripts/gh.sh pr merge 3 --squash', notReady);
+    expect(v.decision).toBe('deny');
+    expect(v.decision === 'deny' && v.reason).toContain("PR #3 can't be merged yet");
+    expect(v.decision === 'deny' && v.reason).toContain('No rules review comment');
+  });
+
+  it("fails closed: when GitHub can't be asked, the merge is refused, not asked about", () => {
+    const offline = ctx({
+      prReady: () => ({ ready: false, problems: ["Couldn't check the PR on GitHub (timeout)."] }),
+    });
+    const v = checkBash('sh scripts/gh.sh pr merge 3 --squash', offline);
+    expect(v.decision).toBe('deny');
+    expect(v.decision === 'deny' && v.reason).toContain("Couldn't check the PR on GitHub");
+  });
+
+  it('asks GitHub only for gh pr merge, about the PR it names, from the folder it runs in', () => {
+    const asked: [string, string | null][] = [];
+    const c = ctx({
+      prReady: (dir, selector): Readiness => {
+        asked.push([dir, selector]);
+        return { ready: true, problems: [], head: HEAD };
+      },
+    });
+    decision('gh pr view 3 && gh pr create --fill && git status', c);
+    expect(asked).toEqual([]);
+    decision('cd ../other && sh scripts/gh.sh pr merge --squash', c);
+    decision('sh scripts/gh.sh pr merge 12 --squash --match-head-commit abc1234', c);
+    expect(asked).toEqual([
+      ['/repo/other', null],
+      ['/repo/wt', '12'],
+    ]);
+  });
+
+  it('refuses merging through the API, which would skip the readiness check', () => {
+    expect(decision('gh api -X PUT repos/o/r/pulls/3/merge')).toBe('deny');
+    expect(
+      decision('sh scripts/gh.sh api --method PUT /repos/o/r/pulls/3/merge -f merge_method=squash'),
+    ).toBe('deny');
+    expect(decision('gh api -XPUT repos/o/r/pulls/3/merge')).toBe('deny');
+    expect(decision('gh api -iXPUT repos/o/r/pulls/3/merge')).toBe('deny');
+    expect(decision('gh api -iX PUT repos/o/r/pulls/3/merge')).toBe('deny');
+    expect(decision('gh api -if merge_method=squash repos/o/r/pulls/3/merge')).toBe('deny');
+    expect(decision('gh api --method=post repos/o/r/pulls/3/merge')).toBe('deny');
+    expect(decision('gh api repos/o/r/pulls/3/merge -f merge_method=squash')).toBe('deny'); // POST
+    expect(decision('gh api repos/o/r/pulls/3/merge --input body.json')).toBe('deny');
+    expect(
+      decision(
+        `gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'`,
+      ),
+    ).toBe('deny');
+    expect(
+      decision(
+        `gh api graphql -F query='mutation { enablePullRequestAutoMerge(input: {}) { x } }'`,
+      ),
+    ).toBe('deny');
+  });
+
+  it('refuses a GraphQL query it cannot read (from a file or stdin)', () => {
+    expect(decision('gh api graphql -F query=@merge.graphql')).toBe('deny');
+    expect(decision('gh api graphql --field=query=@-')).toBe('deny');
+    expect(decision('gh api graphql --input body.json')).toBe('deny');
+    const v = checkBash('gh api graphql -F query=@m.graphql', ctx());
+    expect(v.decision === 'deny' && v.reason).toContain(
+      'Put the GraphQL query on the command line',
+    );
+    expect(decision(`gh api graphql -F n=3 -f query='query { viewer { login } }'`)).toBe('allow');
+  });
+
+  it('lets the API read a PR, its merge state and other endpoints', () => {
+    expect(decision('gh api repos/o/r/pulls/3')).toBe('allow');
+    expect(decision('gh api repos/o/r/pulls/3/merge')).toBe('allow'); // GET: "was it merged?"
+    expect(decision('gh api -X GET repos/o/r/pulls/3/merge')).toBe('allow');
+    expect(
+      decision(`gh api repos/o/r/issues/3/comments -f body='see repos/o/r/pulls/3/merge'`),
+    ).toBe('allow');
+    expect(
+      decision(`gh api graphql -f query='query { repository(owner: "o", name: "r") { id } }'`),
+    ).toBe('allow');
   });
 });
 
@@ -284,6 +441,125 @@ describe('hook entry points', () => {
       tool_input: { file_path: join(d, 'src/server/db/migrations/0002_x.sql') },
     });
     expect(newFile).toBeNull();
+  });
+
+  /** A temporary repository with helpers to commit files and run git. */
+  function history() {
+    const d = repo();
+    const g = (...args: string[]) =>
+      execFileSync('git', ['-C', d, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim();
+    const write = (file: string, text = `${file}\n`) => {
+      execFileSync('mkdir', ['-p', join(d, file, '..')]);
+      writeFileSync(join(d, file), text);
+    };
+    const commit = (file: string, text?: string) => {
+      write(file, text);
+      g('add', '.');
+      g('commit', '-q', '-m', file);
+      return g('rev-parse', 'HEAD');
+    };
+    const base = () => ({ name: 'main', oid: g('rev-parse', 'main') });
+    return { d, g, write, commit, base };
+  }
+
+  it("reads what the branch's own commits changed since the bug review, leaving out clean merges of main", () => {
+    const { d, g, commit, base } = history();
+    const start = g('rev-parse', 'HEAD');
+    g('switch', '-q', '-c', 'feat/x');
+    commit('docs/a.md');
+    const code = commit('src/x.ts');
+    g('switch', '-q', 'main');
+    commit('src/on-main.ts');
+    g('switch', '-q', '-c', 'side');
+    const side = commit('docs/side.md');
+    g('switch', '-q', 'feat/x');
+    g('merge', '-q', '--no-edit', 'main');
+    const head = commit('docs/b.md');
+
+    const h = gitHistory(d);
+    expect(h.changedSince(code, head, base())).toEqual(['docs/b.md']);
+    expect(h.changedSince(start, head, base()).sort()).toEqual([
+      'docs/a.md',
+      'docs/b.md',
+      'src/x.ts',
+    ]);
+    expect(h.changedSince(head, head, base())).toEqual([]);
+    expect(h.changedOnBranch(head, base()).sort()).toEqual(['docs/a.md', 'docs/b.md', 'src/x.ts']);
+    expect(() => h.changedSince(side, head, base())).toThrow(
+      `${side.slice(0, 7)} isn't in the history of`,
+    );
+    expect(() => h.changedSince('deadbee', head, base())).toThrow(
+      "isn't in this clone (git fetch)",
+    );
+    expect(() => h.changedOnBranch(head, { name: 'gone', oid: 'f'.repeat(40) })).toThrow(
+      "the base gone isn't in this clone (git fetch)",
+    );
+  });
+
+  it('counts renames of code to .md, code added inside a merge, and merges of unreviewed branches', () => {
+    const { d, g, write, commit, base } = history();
+    g('switch', '-q', '-c', 'feat/y');
+    const reviewed = commit('src/y.ts');
+    execFileSync('mkdir', ['-p', join(d, 'docs')]);
+    g('mv', 'src/y.ts', 'docs/y.md');
+    g('commit', '-q', '-m', 'rename');
+    expect(gitHistory(d).changedSince(reviewed, g('rev-parse', 'HEAD'), base()).sort()).toEqual([
+      'docs/y.md',
+      'src/y.ts',
+    ]);
+
+    // A merge of main with a conflict, resolved by hand, plus a file slipped into the merge commit.
+    g('switch', '-q', 'main');
+    commit('shared.txt', 'main\n');
+    g('switch', '-q', 'feat/y');
+    const beforeMerge = commit('shared.txt', 'branch\n');
+    try {
+      g('merge', '-q', '--no-edit', 'main');
+    } catch {
+      // the conflict is expected
+    }
+    write('shared.txt', 'resolved\n');
+    write('src/slipped.ts');
+    g('add', '.');
+    g('commit', '-q', '--no-edit');
+    const merged = g('rev-parse', 'HEAD');
+    expect(gitHistory(d).changedSince(beforeMerge, merged, base()).sort()).toEqual([
+      'shared.txt',
+      'src/slipped.ts',
+    ]);
+
+    // A merge of a branch that isn't on main: everything it brings in counts.
+    g('switch', '-q', '-c', 'other', 'main');
+    commit('src/other.ts');
+    g('switch', '-q', 'feat/y');
+    g('merge', '-q', '--no-edit', 'other');
+    expect(gitHistory(d).changedSince(merged, g('rev-parse', 'HEAD'), base())).toEqual([
+      'src/other.ts',
+    ]);
+  });
+
+  it('gives git one time budget for all its calls, and fails when it runs out', () => {
+    const { d, g, base } = history();
+    const head = g('rev-parse', 'HEAD');
+    expect(() => gitHistory(d, 0).changedSince(head, head, base())).toThrow("isn't in this clone");
+    const slow = gitHistory(d, 0);
+    let error: unknown;
+    try {
+      slow.changedOnBranch(head, base());
+    } catch (e) {
+      error = e;
+    }
+    expect(String(error)).toContain('git took longer than 0 s');
+  });
+
+  it('the Claude Code hook refuses a merge it cannot check on GitHub (fails closed)', () => {
+    const d = repo(); // no origin: gh can't find the PR, whatever account is signed in
+    const merge = hook({
+      tool_name: 'Bash',
+      cwd: d,
+      tool_input: { command: 'sh scripts/gh.sh pr merge 99999 --squash' },
+    });
+    expect(merge?.hookSpecificOutput.permissionDecision).toBe('deny');
   });
 
   it('the Claude Code hook asks instead of failing open when its input is broken', () => {

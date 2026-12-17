@@ -11,8 +11,8 @@ project skills in `.claude/skills/`; `docs/runbook.md` is the same procedures wr
     before writing code or tests.
   - **Merge gate:** Claude builds and tests on a branch, opens a pull request (PR) and waits. Nothing is merged or
     deployed until you say **"merge"** in the chat.
-- **Claude** does the rest: branch, tests, code, PR, CI, and after your "merge": merge, deploy, tag, health check
-  and closing the issue.
+- **Claude** does the rest: branch, tests, code, PR, CI, an independent review of the PR by fresh reviewers
+  (`/dl-review`, § 6), and after your "merge": merge, deploy, tag, health check and closing the issue.
 
 ## 2. Kinds of change
 
@@ -31,6 +31,8 @@ project skills in `.claude/skills/`; `docs/runbook.md` is the same procedures wr
    deploy: after the merge, the main checkout just pulls it.
 3. A rollback needs no "merge", because it only goes back to code you already approved. Claude still asks before
    restoring the database from the pre-deploy copy (see § 8).
+
+Every kind that opens a PR runs `/dl-review` before the merge gate (§ 6, item 11).
 
 Maintenance has its own skills: `/dl-maintenance` (the monthly health check), `/dl-fix-downloads` (yt-dlp or gallery-dl
 broke), `/dl-cleanup` (old worktrees and branches), `/dl-troubleshoot` and `/dl-restore-library`. They change no code by
@@ -102,6 +104,26 @@ A change is done, and its PR can ask for "merge", when all of these hold. The PR
 9. The PR description says what changed, why, what was tested where (Mac, CI, phones), decisions you should know
    about, and anything left. This is the change's permanent note (it becomes the squash commit's message).
 10. Nothing personal is in the diff, the PR or the commit messages (§ 10).
+11. **An independent review covers the PR's last commit** (`/dl-review`, below): the reviewers' raw findings are
+    comments on the PR, and the description's "Independent review" section names the reviewed commit and says, for
+    each finding, how it was fixed or why it wasn't.
+
+### Independent review
+
+The session that wrote a change doesn't judge it alone. Before every merge gate, `/dl-review` starts reviewers
+that get only the PR, the repository and the rules, never the building conversation:
+
+- a **rules reviewer** on every PR, on a different model (Fable) from the builder, following
+  `.claude/skills/dl-review/reviewer-brief.md`: correctness, spec ↔ tests ↔ code, the architecture rules, the look
+  and the text, compatibility (§ 9), privacy (§ 10), versions (§ 7), docs and skills up to date, and the
+  description against the diff;
+- a **bug reviewer**, the built-in `/code-review`, on PRs with code: at `high` when the app changes, at `medium` for
+  tests and tooling. PRs that change only Markdown (docs, skills' text) get the rules reviewer alone.
+
+Each reviewer posts its findings, as it wrote them, as a comment on the PR. Claude fixes each finding or writes why
+not in the description. Commits after the reviewed one get a review of just those commits; after fixes there is one
+more round at most, and what's left after it is shown to you at the merge gate. A clean merge of `main` (or of the
+PR a stacked one waits for) needs only the rules reviewer and isn't that round.
 
 ## 7. Versions, tags and the changelog
 
@@ -212,9 +234,30 @@ have another account active, so:
 | Version + changelog when the app changes          | —                        | —                                           | `check:release`      | preflight     |
 | Privacy patterns                                  | pre-commit               | —                                           | `check:privacy`      | —             |
 | Merge only after your "merge"                     | —                        | `gh pr merge` asks for permission           | —                    | —             |
+| Merge only a reviewed, green head ⁵               | —                        | refuses `gh pr merge` until `check:pr`      | —                    | —             |
 | Repository stays private                          | —                        | blocks `gh repo … --visibility public`      | —                    | —             |
 
 ⁴ A pre-push hook sees a force-push only as a non-fast-forward update; it refuses those to any branch.
+
+⁵ Before `gh pr merge`, the hook asks GitHub (within 10 s) whether the PR is open, not a draft, green on its head,
+and reviewed at exactly that head (`npm run check:pr -- <N>`, rules in `scripts/lib/pr-ready.ts`). If GitHub can't
+be asked, or answers something unexpected, the merge is refused, never waved through. When the PR is ready it still
+asks you to allow the merge.
+
+- **The rules review** must name the head. **The latest bug review** (PRs with code) must name the head, or a
+  commit after which the branch changed only Markdown. What changed is read from git in this clone:
+  - a rename counts as both names, so code renamed to `.md` is code;
+  - a clean merge of commits already on `main` or the PR's base counts as nothing; a merge's own edits (conflict
+    fixes) and a merge of any other branch count.
+- **Docs-only** (the rules review alone) needs GitHub's file list and git to agree that only Markdown changed.
+- **The merge names the checked head** (`--match-head-commit <sha>`), so a commit pushed while you approve can't be
+  merged. It goes through `sh scripts/gh.sh`, which ignores `GH_REPO`.
+- **Refused:** merging another repository's PR (`-R/--repo` anywhere, `GH_REPO=` on the command line); merging
+  through `gh api` (REST `PUT …/pulls/<N>/merge`, GraphQL `mergePullRequest`); a GraphQL query read from a file or
+  stdin, which the guard can't see.
+- **Time:** GitHub gets 10 s and git 12 s in all, inside the hook's 30 s, so a slow answer is a refusal.
+- **Limits:** a review counts when a PR comment starts with its marker and header, but the guard can't tell who
+  posted it: `/dl-review` posts them only from the reviewers.
 
 - The git hooks are committed in `.githooks/` and turned on by `npm install` (`prepare` sets
   `core.hooksPath=.githooks`). The rules are in `scripts/lib/guards.ts` (unit-tested in
