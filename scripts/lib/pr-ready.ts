@@ -83,20 +83,28 @@ export function reviewMarkers(comments: readonly string[]): { rules: string[]; b
  * `## ` heading outside a code block, without HTML comments; null when missing.
  */
 export function reviewSection(body: string): string | null {
-  const lines = body.replace(/\r\n/g, '\n').split('\n');
-  const start = lines.findIndex((l) => l.trimEnd() === REVIEW_HEADING);
-  if (start < 0) return null;
-  const section: string[] = [];
-  let fence = false;
-  for (const line of lines.slice(start + 1)) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    else if (!fence && line.startsWith('## ')) break;
-    section.push(line);
+  let fence: string | null = null; // the fence that opened the code block we are in
+  let section: string[] | null = null;
+  for (const line of body.replace(/\r\n/g, '\n').split('\n')) {
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    const inCode = fence !== null;
+    if (marker && fence === null) fence = marker;
+    else if (marker && marker[0] === fence![0] && marker.length >= fence!.length) fence = null;
+    if (!inCode && !marker) {
+      if (section === null && line.trimEnd() === REVIEW_HEADING) {
+        section = [];
+        continue;
+      }
+      if (section !== null && line.startsWith('## ')) break;
+    }
+    section?.push(line);
   }
-  return section
-    .join('\n')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .trim();
+  return section === null
+    ? null
+    : section
+        .join('\n')
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .trim();
 }
 
 /** `Reviewed commit: <sha>` in the review section. */

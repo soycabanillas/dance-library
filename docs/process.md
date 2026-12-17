@@ -251,13 +251,21 @@ asks you to allow the merge.
     fixes) and a merge of any other branch count.
 - **Docs-only** (the rules review alone) needs GitHub's file list and git to agree that only Markdown changed.
 - **The merge names the checked head** (`--match-head-commit <sha>`), so a commit pushed while you approve can't be
-  merged. It goes through `sh scripts/gh.sh`, which ignores `GH_REPO`.
-- **Refused:** merging another repository's PR (`-R/--repo` anywhere, `GH_REPO=` on the command line); merging
-  through `gh api` (REST `PUT …/pulls/<N>/merge`, GraphQL `mergePullRequest`); a GraphQL query read from a file or
-  stdin, which the guard can't see.
+  merged. It goes through this repository's `scripts/gh.sh`, run from its folder; the script ignores `GH_REPO`.
+- **The guard reads the command as gh would:** options before the subcommand and clustered short options, a shell's
+  own options (`sh -e …`), and the command string of `sh -c '…'` or `eval …`.
+- **Refused:**
+  - merging another repository's PR (`-R/--repo` anywhere, `GH_REPO=` on the command line);
+  - merging through `gh api` (REST `PUT …/pulls/<id>/merge`, GraphQL `mergePullRequest`);
+  - a GraphQL query the guard can't read: from a file, stdin, a variable or `$(…)`;
+  - a gh alias that merges, calls the API or runs a shell, and aliases imported from a file.
 - **Time:** GitHub gets 10 s and git 12 s in all, inside the hook's 30 s, so a slow answer is a refusal.
-- **Limits:** a review counts when a PR comment starts with its marker and header, but the guard can't tell who
-  posted it: `/dl-review` posts them only from the reviewers.
+- **Stacked PRs:** CI runs on PRs into `main`, so a PR stacked on another has no checks and can't pass. It stays a
+  draft until the PR below it is merged; GitHub then points it at `main`, and CI runs.
+- **Limits:** the guard is a seatbelt against mistakes, not a lock. It reads command lines as text, so a determined
+  detour (a script of its own, a gh extension) can get past it. A review counts when a PR comment starts with its
+  marker and header, but the guard can't tell who posted it: `/dl-review` posts them only from the reviewers. What
+  stops an unreviewed merge is the review itself and your "merge".
 
 - The git hooks are committed in `.githooks/` and turned on by `npm install` (`prepare` sets
   `core.hooksPath=.githooks`). The rules are in `scripts/lib/guards.ts` (unit-tested in

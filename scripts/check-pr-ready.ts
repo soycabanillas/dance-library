@@ -3,8 +3,15 @@
 // runs the same check before every `gh pr merge` and refuses the merge when it fails.
 // Usage: npm run check:pr -- [<PR number, URL or branch>]   (default: the PR of the current branch)
 import { prReady } from './guards/gh-helpers.ts';
+import { readArgs } from './lib/cli-args.ts';
 
-const selector = process.argv.slice(2).find((a) => !a.startsWith('-')) ?? null;
+// Like the merge guard, it checks a PR of the repository in this folder: no options, only the PR.
+const args = readArgs(process.argv.slice(2), () => false);
+if (args.options.length > 0 || args.positionals.length > 1) {
+  console.error('Usage: npm run check:pr -- [<PR number, URL or branch>] (no options)');
+  process.exit(2);
+}
+const selector = args.positionals[0]?.value ?? null;
 const r = prReady(process.cwd(), selector, 30_000);
 const name = r.number ? `PR #${r.number}` : 'The PR';
 if (r.ready) {

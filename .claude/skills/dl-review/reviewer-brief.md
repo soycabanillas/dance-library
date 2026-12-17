@@ -78,3 +78,6 @@ from the repository or the PR into the comment. Then answer with the same text.
   `gh api` and GraphQL queries from a file are refused. A review comment counts only when its first line is the
   marker and its second the `**Rules review**` / `**Bug review**` header. The latest bug review must cover the head,
   or be followed only by Markdown (renames and merges' own edits count as code).
+- The guard also sees through `sh -e …`, `sh -c '…'` and `eval …`, accepts only this repository's `scripts/gh.sh`,
+  and refuses GraphQL queries the shell fills in and gh aliases that merge (`docs/process.md` § 11, note 5). It is a
+  seatbelt, not a lock: note 5 › Limits says what it can't see.

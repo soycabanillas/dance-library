@@ -48,9 +48,11 @@ const PRIVATE = 'The repository stays private (docs/process.md § 10).';
 const MERGE_THROUGH_PR_MERGE =
   'Merge with `sh scripts/gh.sh pr merge <N> --squash --match-head-commit <head>`, so the readiness check runs (docs/process.md § 11).';
 const MERGE_THROUGH_GH_SH =
-  "Merge with `sh scripts/gh.sh pr merge …`: it runs as the owner of origin and always in this folder's repository, the one the readiness check reads (docs/process.md § 11).";
+  "Merge with `sh scripts/gh.sh pr merge …` from the repository's folder: that script runs as the owner of origin, always on this folder's repository, the one the readiness check reads (docs/process.md § 11).";
 const GRAPHQL_UNSEEN =
-  'Put the GraphQL query on the command line (`-f query=…`), not in a file or stdin, so the guard can see it is not a merge (docs/process.md § 11).';
+  "Write the GraphQL query itself on the command line (`-f query='…'`), not from a file, stdin, a variable or `$(…)`, so the guard can see it is not a merge (docs/process.md § 11).";
+const ALIAS_MERGE =
+  "A gh alias that merges, calls the API or runs a shell, or aliases imported from a file the guard can't read, would skip the readiness check on `gh pr merge` (docs/process.md § 11).";
 const MERGE_OTHER_REPO =
   "Merge only this repository's PRs, from its folder, without -R/--repo or GH_REPO, so the readiness check reads the PR that gets merged (docs/process.md § 11).";
 const oldBranch = (b: string) =>
@@ -149,20 +151,72 @@ const PREFIX_WORDS = new Set([
   '{',
 ]);
 
-/** The program a simple command runs, after `VAR=value`, `env`, `sudo` and the like; `sh scripts/gh.sh` → `gh`. */
-export function program(w: string[]): { name: string; args: string[]; viaGhSh?: boolean } | null {
+/** What a simple command runs (see program). */
+export interface Program {
+  name: string;
+  args: string[];
+  /** For `gh.sh`: the script's path as written, to check it is this repository's `scripts/gh.sh`. */
+  ghSh?: string;
+  /** For `sh -c '…'`, `bash -ec '…'` or `eval …`: the command string the shell runs, checked like any command. */
+  script?: string;
+}
+
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
+/** Shell options that take a value (`-o pipefail`, `+O extglob`). */
+const SHELL_VALUE_OPTS = new Set(['-o', '+o', '-O', '+O']);
+
+/**
+ * The program a simple command runs, after `VAR=value`, `env`, `sudo` and the like. A shell's own options are
+ * skipped (`sh -e scripts/gh.sh …` runs `gh.sh`); `sh -c '…'` and `eval …` hand back the command string to check;
+ * `sh scripts/gh.sh` → `gh`.
+ */
+export function program(w: string[]): Program | null {
   let i = 0;
   while (i < w.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[i]!) || PREFIX_WORDS.has(w[i]!))) i++;
   const v = w.slice(i);
   if (v.length === 0) return null;
   let first = v[0]!.replace(/^\(+/, '');
   let args = v.slice(1);
-  if (['sh', 'bash', 'zsh'].includes(first) && args[0] && !args[0].startsWith('-')) {
-    first = args[0];
-    args = args.slice(1);
+  if (first === 'eval') return { name: 'eval', args, script: args.join(' ') };
+  if (SHELLS.has(first.split('/').pop()!)) {
+    let j = 0;
+    let runsString = false;
+    while (j < args.length && /^[-+]/.test(args[j]!)) {
+      const o = args[j]!;
+      j++;
+      if (o === '--' || o === '-') break;
+      if (SHELL_VALUE_OPTS.has(o)) j++;
+      else if (/^-[A-Za-z]*c[A-Za-z]*$/.test(o)) runsString = true;
+    }
+    if (runsString) return { name: first, args, script: args[j] ?? '' };
+    if (args[j] !== undefined) {
+      first = args[j]!;
+      args = args.slice(j + 1);
+    }
   }
   const base = first.split('/').pop()!;
-  return base === 'gh.sh' ? { name: 'gh', args, viaGhSh: true } : { name: base, args };
+  return base === 'gh.sh' ? { name: 'gh', args, ghSh: first } : { name: base, args };
+}
+
+/** Whether the shell would substitute something in `part`: `$NAME`, `${…}`, `$(…)` or backticks, outside single quotes. */
+export function expands(part: string): boolean {
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < part.length; i++) {
+    const c = part[i]!;
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      continue;
+    }
+    if (c === '\\') {
+      i++;
+      continue;
+    }
+    if (c === quote) quote = null;
+    else if (!quote && (c === '"' || c === "'")) quote = c;
+    else if (c === '`') return true;
+    else if (c === '$' && /[A-Za-z_{(0-9@*#?!-]/.test(part[i + 1] ?? '')) return true;
+  }
+  return false;
 }
 
 export interface GitCall {
@@ -389,18 +443,20 @@ const API_VALUE_OPTIONS = valueOptions(
 );
 const API_DATA = new Set(['-f', '--raw-field', '-F', '--field', '--input']);
 
-/** Whether `gh api <args>` merges a PR, or could without the guard seeing it. Null when it doesn't. */
-function apiMerge(args: readonly string[]): string | null {
+/**
+ * Whether `gh api <args>` merges a PR, or could without the guard seeing it (`dynamic`: the shell substitutes
+ * something in the command). Null when it doesn't.
+ */
+function apiMerge(args: readonly string[], dynamic: boolean): string | null {
   const { positionals, options } = readArgs(args, API_VALUE_OPTIONS);
   const endpoint = positionals[0]?.value ?? null;
   if (endpoint === 'graphql') {
     if (args.some((a) => /\b(mergePullRequest|enablePullRequestAutoMerge)\b/.test(a)))
       return MERGE_THROUGH_PR_MERGE;
-    const unseen = options.some(
-      (o) =>
-        o.name === '--input' ||
-        ((o.name === '-F' || o.name === '--field') && /^[^=]*=@/.test(o.value ?? '')),
+    const fromFile = options.some(
+      (o) => (o.name === '-F' || o.name === '--field') && /^query=@/.test(o.value ?? ''),
     );
+    const unseen = options.some((o) => o.name === '--input') || fromFile || dynamic;
     return unseen ? GRAPHQL_UNSEEN : null;
   }
   const method =
@@ -409,7 +465,7 @@ function apiMerge(args: readonly string[]): string | null {
       .pop()
       ?.value?.toUpperCase() ?? (options.some((o) => API_DATA.has(o.name)) ? 'POST' : 'GET');
   return endpoint !== null &&
-    /(^|\/)pulls\/\d+\/merge\/?(\?.*)?$/.test(endpoint) &&
+    /(^|\/)pulls\/[^/]+\/merge\/?(\?.*)?$/.test(endpoint) &&
     method !== 'GET' &&
     method !== 'HEAD'
     ? MERGE_THROUGH_PR_MERGE
@@ -421,7 +477,7 @@ const isRepoOption = valueOptions('-R', '--repo');
 function checkGh(
   args: string[],
   prReady: (selector: string | null) => Readiness,
-  how: { viaGhSh: boolean; setsRepo: boolean },
+  how: { viaGhSh: boolean; setsRepo: boolean; dynamic: boolean },
 ): Verdict {
   // gh's own options may come before the subcommand (`gh pr -R o/r merge 3`): find the words that name it.
   const lead = readArgs(args, isRepoOption);
@@ -442,9 +498,16 @@ function checkGh(
   if (group === 'api' && args.some((x) => /\bprivate=false\b|\bvisibility=public\b/.test(x)))
     return deny(PRIVATE);
   if (group === 'api') {
-    const why = apiMerge(args.slice(g!.index + 1));
+    const why = apiMerge(args.slice(g!.index + 1), how.dynamic);
     if (why) return deny(why);
   }
+  if (
+    group === 'alias' &&
+    (action === 'import' ||
+      (action === 'set' &&
+        rest.some((x) => /\bmerge\b|\bapi\b|^!/.test(x) || x === '--shell' || x === '-s')))
+  )
+    return deny(ALIAS_MERGE);
   if (group === 'pr' && action === 'merge') {
     const m = mergeArgs(rest);
     const repoBefore = readArgs(args.slice(0, a!.index), isRepoOption).options.some((o) =>
@@ -511,11 +574,15 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
         const dir = call.dir === null ? cwd : resolveDir(cwd, ctx.home, call.dir);
         v = checkGit(call, ctx.branchAt(dir), () => ctx.remoteHasMain(dir));
       }
+    } else if (p.script !== undefined) {
+      v = checkBash(p.script, { ...ctx, cwd });
     } else if (p.name === 'gh') {
       const dir = cwd;
+      const own = resolveDir(cwd, ctx.home, 'scripts/gh.sh');
       v = checkGh(p.args, (selector) => ctx.prReady(dir, selector), {
-        viaGhSh: p.viaGhSh === true,
+        viaGhSh: p.ghSh !== undefined && resolveDir(cwd, ctx.home, p.ghSh) === own,
         setsRepo: /\bGH_REPO=/.test(command),
+        dynamic: expands(part),
       });
     }
     if (v.decision === 'allow' && writesProtected(p.name, p.args, part)) v = deny(PROTECTED_REASON);

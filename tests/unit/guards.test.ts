@@ -13,6 +13,8 @@ import {
   isProtectedPath,
   parseNameStatusZ,
   parsePushUpdates,
+  expands,
+  program,
   splitCommands,
   words,
   type BashContext,
@@ -162,6 +164,34 @@ describe('Claude Code hook: gh', () => {
     expect(decision('gh pr create --fill')).toBe('allow');
   });
 
+  it("sees through a shell's options, sh -c '…' and eval", () => {
+    const at = `--match-head-commit ${HEAD}`;
+    expect(decision(`sh -e scripts/gh.sh pr merge 3 --squash ${at}`)).toBe('ask');
+    expect(decision('sh -e scripts/gh.sh pr merge 3 --squash')).toBe('deny');
+    expect(decision('bash -x -o pipefail scripts/gh.sh pr merge 3')).toBe('deny');
+    expect(decision(`bash -c 'sh scripts/gh.sh pr merge 3 --squash'`)).toBe('deny');
+    expect(decision(`bash -ec "sh scripts/gh.sh pr merge 3 ${at}"`)).toBe('ask');
+    expect(decision(`zsh -c 'git push --force origin x'`)).toBe('deny');
+    expect(decision(`eval "gh pr merge 3 ${at}"`)).toBe('deny');
+    expect(decision(`sh -c 'npm test'`)).toBe('allow');
+    expect(program(['sh', '-e', 'scripts/gh.sh', 'pr', 'view'])).toEqual({
+      name: 'gh',
+      args: ['pr', 'view'],
+      ghSh: 'scripts/gh.sh',
+    });
+    expect(program(['bash', '-lc', 'echo hi'])?.script).toBe('echo hi');
+  });
+
+  it("counts only this repository's scripts/gh.sh as the wrapper", () => {
+    const at = `--match-head-commit ${HEAD}`;
+    expect(decision(`sh ./scripts/gh.sh pr merge 3 ${at}`)).toBe('ask');
+    expect(decision(`sh /repo/wt/scripts/gh.sh pr merge 3 ${at}`)).toBe('ask');
+    expect(decision(`cd /repo/wt/scripts && sh ./gh.sh pr merge 3 ${at}`)).toBe('deny');
+    const stray = checkBash(`sh /tmp/x/gh.sh pr merge 3 ${at}`, ctx());
+    expect(stray.decision).toBe('deny');
+    expect(stray.decision === 'deny' && stray.reason).toContain("from the repository's folder");
+  });
+
   it("merges only through sh scripts/gh.sh, which always works on this folder's repository", () => {
     const asked: (string | null)[] = [];
     const c = ctx({
@@ -289,13 +319,47 @@ describe('Claude Code hook: gh', () => {
     ).toBe('deny');
   });
 
+  it('refuses a GraphQL query the shell fills in, and a REST merge of any PR id', () => {
+    expect(decision(`gh api graphql -f query="$Q"`)).toBe('deny');
+    expect(decision(`gh api graphql -f query="$(cat merge.graphql)"`)).toBe('deny');
+    expect(decision('gh api graphql -f query=`cat merge.graphql`')).toBe('deny');
+    expect(
+      decision(
+        `gh api graphql -F owner=o -f query='query($owner: String!) { user(login: $owner) { id } }'`,
+      ),
+    ).toBe('allow');
+    expect(decision(`gh api graphql -F notes=@notes.md -f query='query { viewer { id } }'`)).toBe(
+      'allow',
+    );
+    expect(decision('N=7; gh api -X PUT repos/o/r/pulls/$N/merge')).toBe('deny');
+    expect(decision('gh api -X PUT "repos/o/r/pulls/$(cat n)/merge"')).toBe('deny');
+  });
+
+  it('knows when the shell substitutes something', () => {
+    expect(expands(`echo "$HOME"`)).toBe(true);
+    expect(expands('echo ${X}')).toBe(true);
+    expect(expands('echo $(date)')).toBe(true);
+    expect(expands('echo `date`')).toBe(true);
+    expect(expands(`echo '$HOME and $(date)'`)).toBe(false);
+    expect(expands('echo \\$HOME costs 5$ or $')).toBe(false);
+  });
+
+  it('refuses a gh alias that merges, calls the API or runs a shell', () => {
+    expect(decision(`sh scripts/gh.sh alias set mm 'pr merge --squash'`)).toBe('deny');
+    expect(decision(`gh alias set a 'api repos/o/r/pulls/3/merge -X PUT'`)).toBe('deny');
+    expect(decision(`gh alias set --shell m 'gh pr merge "$1"'`)).toBe('deny');
+    expect(decision(`gh alias set m '!gh pr merge'`)).toBe('deny');
+    expect(decision('gh alias import aliases.yml')).toBe('deny');
+    expect(decision(`gh alias set co 'pr checkout'`)).toBe('allow');
+  });
+
   it('refuses a GraphQL query it cannot read (from a file or stdin)', () => {
     expect(decision('gh api graphql -F query=@merge.graphql')).toBe('deny');
     expect(decision('gh api graphql --field=query=@-')).toBe('deny');
     expect(decision('gh api graphql --input body.json')).toBe('deny');
     const v = checkBash('gh api graphql -F query=@m.graphql', ctx());
     expect(v.decision === 'deny' && v.reason).toContain(
-      'Put the GraphQL query on the command line',
+      'Write the GraphQL query itself on the command line',
     );
     expect(decision(`gh api graphql -F n=3 -f query='query { viewer { login } }'`)).toBe('allow');
   });
@@ -538,18 +602,33 @@ describe('hook entry points', () => {
     ]);
   });
 
-  it('gives git one time budget for all its calls, and fails when it runs out', () => {
+  it('gives git one time budget for all its calls, and says so when it runs out', () => {
     const { d, g, base } = history();
     const head = g('rev-parse', 'HEAD');
-    expect(() => gitHistory(d, 0).changedSince(head, head, base())).toThrow("isn't in this clone");
-    const slow = gitHistory(d, 0);
-    let error: unknown;
-    try {
-      slow.changedOnBranch(head, base());
-    } catch (e) {
-      error = e;
-    }
-    expect(String(error)).toContain('git took longer than 0 s');
+    /** A clock that moves `step` ms each time it is read. */
+    const clock = (step: number) => {
+      let t = 0;
+      return () => (t += step);
+    };
+    // 60 ms per reading, 100 ms in all: the first call runs, the second is over budget.
+    expect(() => gitHistory(d, 100, clock(60)).changedSince(head, head, base())).toThrow(
+      'git took longer than 100 ms',
+    );
+    // Used up before the first call answers: the reason stays the budget, not "isn't in this clone".
+    expect(() => gitHistory(d, 100, clock(200)).changedSince(head, head, base())).toThrow(
+      'git took longer than 100 ms',
+    );
+    expect(() => gitHistory(d, 15_000, clock(20_000)).changedOnBranch(head, base())).toThrow(
+      'git took longer than 15 s',
+    );
+    expect(gitHistory(d, 100, clock(1)).changedSince(head, head, base())).toEqual([]);
+  });
+
+  it('reads file names with accents as written', () => {
+    const { d, g, commit, base } = history();
+    const start = g('rev-parse', 'HEAD');
+    const head = commit('docs/guía.md');
+    expect(gitHistory(d).changedSince(start, head, base())).toEqual(['docs/guía.md']);
   });
 
   it('the Claude Code hook refuses a merge it cannot check on GitHub (fails closed)', () => {

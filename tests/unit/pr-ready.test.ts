@@ -1,6 +1,6 @@
 // Whether a PR may be merged (docs/process.md § 6 item 11, § 11): the rules behind `npm run check:pr` and the guard
 // on `gh pr merge`. Tooling, so the tests carry no requirement ID.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
   evaluateReadiness,
@@ -13,6 +13,7 @@ import {
   reviewedCommit,
   reviewMarkers,
   reviewSection,
+  type BaseRef,
   type History,
   type GhRunner,
   type PrFacts,
@@ -22,10 +23,19 @@ const HEAD = 'abcdef1234567890abcdef1234567890abcdef12';
 const BASE = { name: 'main', oid: '9999999999999999999999999999999999999999' };
 
 /** A git history for the checks: what changed since a commit, and on the branch. */
+/** Every call the checks make to the history: [method, ...arguments]. */
+const calls: unknown[][] = [];
+/** A git history for the checks: what changed since a commit, and on the branch. Records its calls. */
 const history = (since: (from: string) => string[], onBranch: () => string[] = () => ['a.md']) =>
   ({
-    changedSince: (from: string) => since(from),
-    changedOnBranch: onBranch,
+    changedSince: (from: string, to: string, base: BaseRef) => {
+      calls.push(['changedSince', from, to, base]);
+      return since(from);
+    },
+    changedOnBranch: (to: string, base: BaseRef) => {
+      calls.push(['changedOnBranch', to, base]);
+      return onBranch();
+    },
   }) satisfies History;
 const BODY = [
   'Issue: none',
@@ -81,6 +91,17 @@ describe('PR readiness: the review section and markers', () => {
         '## Independent review\n\nReviewed commit: abcdef1\n\n```\n## not a heading\n```\nafter\n\n## Next',
       ),
     ).toBe('Reviewed commit: abcdef1\n\n```\n## not a heading\n```\nafter');
+  });
+
+  it('ignores the heading inside a code block, and a fence closes only with its own kind', () => {
+    const quoted = '```md\n## Independent review\n\nReviewed commit: 1111111\n```';
+    expect(reviewSection(`${quoted}\n\nNo section here.`)).toBeNull();
+    expect(reviewedCommit(reviewSection(`${quoted}\n\n${BODY}`)!)).toBe('abcdef1');
+    expect(
+      reviewSection(
+        '## Independent review\n\n```\n~~~\n## still code\n```\nReviewed commit: abcdef1\n## Next',
+      ),
+    ).toBe('```\n~~~\n## still code\n```\nReviewed commit: abcdef1');
   });
 
   it('accepts commit ids in either case, up to 64 characters', () => {
@@ -215,8 +236,10 @@ describe('PR readiness: what stops a merge', () => {
       asked.push(from);
       return ['docs/process.md', '.claude/skills/dl-review/SKILL.md'];
     });
+    calls.length = 0;
     expect(evaluateReadiness(ready({ comments }), docsSince).ready).toBe(true);
     expect(asked).toEqual([OLD]);
+    expect(calls).toEqual([['changedSince', OLD, HEAD, BASE]]);
     const nothingSince = history(() => []); // only a clean merge of main since
     expect(evaluateReadiness(ready({ comments }), nothingSince).ready).toBe(true);
 
@@ -253,6 +276,12 @@ describe('PR readiness: what stops a merge', () => {
 
   it("a PR is docs-only when GitHub's list and git agree; a rename of code to .md is code", () => {
     const docs = { files: ['docs/guards.md'], comments: [rulesComment(HEAD)] };
+    calls.length = 0;
+    evaluateReadiness(
+      ready(docs),
+      history(() => []),
+    );
+    expect(calls).toEqual([['changedOnBranch', HEAD, BASE]]);
     expect(
       evaluateReadiness(
         ready(docs),
@@ -433,6 +462,20 @@ describe('PR readiness: asking GitHub (fails closed)', () => {
     expect(mergeArgs(['3', '-sRo/other']).repo).toBe('o/other');
     expect(mergeArgs(['3', '-dR=o/other']).repo).toBe('o/other');
     expect(mergeArgs(['-st', 'Title', '3']).selector).toBe('3');
+  });
+
+  it('npm run check:pr takes only the PR, no options, like the guard (before asking GitHub)', () => {
+    for (const args of [
+      ['--repo', 'o/r', '5'],
+      ['-R', 'o/r'],
+      ['5', '6'],
+    ]) {
+      const r = spawnSync(process.execPath, ['scripts/check-pr-ready.ts', ...args], {
+        encoding: 'utf8',
+      });
+      expect(r.status, args.join(' ')).toBe(2);
+      expect(r.stderr).toContain('Usage: npm run check:pr -- [<PR number, URL or branch>]');
+    }
   });
 
   it('finds the PR that gh pr merge names', () => {
