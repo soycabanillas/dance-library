@@ -24,7 +24,9 @@ do it when the user asks for it, or after a failed deploy with their OK.
    - or keep the current database (keeps those changes); then `npm run rollback -- --keep-db`.
 5. The script copies the database first, checks out the older tag (detached), runs `npm ci` if needed, reinstalls
    the login item and checks health.
-6. Report: the version now running, and what happened to the database. `main` is unchanged.
+6. Report: the version now running, and what happened to the database. `main` is unchanged. Going back to before
+   1.2.0 also puts the login item's own output back into `<library>/logs`: tell the user the app may not start
+   after the next Mac restart (exit code 78, MAC-1) until the fix's release is deployed (`/dl-troubleshoot`).
 7. Next: the fix comes as a new patch release (`/dl-fix-bug`); its deploy puts the checkout back on `main`.
 
 ## Never

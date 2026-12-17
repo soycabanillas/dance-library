@@ -71,10 +71,10 @@ describe('login item', () => {
     expect(run.stdout).not.toContain(library);
     // The install script creates the folder those paths name before it loads the service.
     const install = readFileSync('scripts/launchd/install-login-item.sh', 'utf8');
-    expect(install).toMatch(
-      /LOG_DIR=\$\(dirname "\$\(plutil -extract StandardOutPath raw "\$PLIST"\)"\)/,
-    );
-    expect(install).toMatch(/mkdir -p "\$LOG_DIR"/);
+    expect(install).toMatch(/LOG_DIR=.*StandardOutPath/);
+    const mkdir = install.indexOf('mkdir -p "$LOG_DIR"');
+    expect(mkdir).toBeGreaterThan(-1);
+    expect(mkdir).toBeLessThan(install.indexOf('sh scripts/launchd/reload-service.sh'));
   });
 
   it('MAC-1: the plist points at the Homebrew node symlink so upgrades keep working', () => {

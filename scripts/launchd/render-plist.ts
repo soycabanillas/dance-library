@@ -57,6 +57,9 @@ export function stableNode(candidates = ['/opt/homebrew/bin/node', '/usr/local/b
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // Not for the paths: a bad library root or port fails here, before the install script stops the running service.
+  const { loadConfig } = await import('../../src/server/config.ts');
+  loadConfig({ ...process.env, NODE_ENV: 'production' });
   const node = stableNode();
   process.stdout.write(
     renderPlist({
