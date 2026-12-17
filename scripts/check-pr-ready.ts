@@ -1,0 +1,19 @@
+// Whether a PR may go to the merge gate and be merged (docs/process.md § 6 item 11, § 11): open, not a draft, CI
+// green on its head, and an independent review (/dl-review) recorded for exactly that head. The Claude Code hook
+// runs the same check before every `gh pr merge` and refuses the merge when it fails.
+// Usage: npm run check:pr -- [<PR number, URL or branch>]   (default: the PR of the current branch)
+import { prReady } from './guards/gh-helpers.ts';
+
+const selector = process.argv.slice(2).find((a) => !a.startsWith('-')) ?? null;
+const r = prReady(process.cwd(), selector, 30_000);
+const name = r.number ? `PR #${r.number}` : 'The PR';
+if (r.ready) {
+  console.log(
+    `${name} is ready for the merge gate: CI is green and the independent review covers its head. ` +
+      'It is merged only after the user says "merge".',
+  );
+} else {
+  console.error(`${name} is not ready:`);
+  for (const p of r.problems) console.error(`  - ${p}`);
+  process.exit(1);
+}

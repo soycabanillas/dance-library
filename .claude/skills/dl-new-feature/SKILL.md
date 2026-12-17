@@ -47,7 +47,10 @@ Runbook: docs/runbook.md › A new feature. Rules: `docs/process.md` (§ numbers
    `sh scripts/gh.sh pr create --base main --title "feat: <what, in plain words> (<ID>)" --body-file <file>`.
 3. In Claude Desktop, bind the PR with the ccd_pr tools so the app shows CI. Don't poll CI in a loop.
 4. If CI fails, fix the cause (never weaken, skip or delete a test) and push again.
-5. **Merge gate:** send the user the PR link and a short summary, and **stop until they say "merge"**.
+5. **Independent review:** once CI is green, run `/dl-review <N>`. Fix each finding or say why not, until
+   `npm run check:pr -- <N>` passes.
+6. **Merge gate:** send the user the PR link and a short summary with the review's counts (found, fixed, not fixed
+   and why), and **stop until they say "merge"**.
 
 ## 4. After "merge"
 

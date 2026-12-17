@@ -154,3 +154,7 @@ tailscale serve on the Mac ──► http://127.0.0.1:4747 (same server; adds Ta
 - **Guards (`docs/process.md` § 11):** `.githooks/` and `.claude/settings.json` call `scripts/guards/`, whose rules
   are in `scripts/lib/guards.ts`; the privacy patterns are in `scripts/lib/privacy.ts`. CI is
   `.github/workflows/ci.yml`.
+- **Merge readiness (`docs/process.md` § 6 item 11):** `scripts/lib/pr-ready.ts` decides whether a PR may be merged
+  (open, CI green on its head, independent review of that head); the GitHub call is passed in, so the Claude Code
+  hook (`scripts/guards/gh-helpers.ts`, 10 s limit, refusing when GitHub doesn't answer) and `npm run check:pr`
+  share it.

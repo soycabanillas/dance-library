@@ -21,6 +21,15 @@ Issue: #<!-- number, or "none" -->
 
 <!-- Migrations added (additive only)? API changes, and how the previous phone app keeps working? "None". -->
 
+## Independent review
+
+<!-- Filled in by /dl-review (docs/process.md § 6, item 11). The reviewers' raw findings are the PR's comments. -->
+
+Reviewed commit: <sha>
+Reviewers: rules (Fable, fresh subagent); bugs (`/code-review <level>`, fresh subagent) or "not run (docs only)"
+
+<!-- One line per finding: what it said, then "Fixed in <sha>" or "Not fixed: <why>". Or "No findings." -->
+
 ## Left for later
 
 ## Definition of done (docs/process.md § 6)
@@ -34,3 +43,4 @@ Issue: #<!-- number, or "none" -->
 - [ ] Docs updated: README, architecture/ADR, runbook and matching `dl-` skill if a procedure changed
 - [ ] App changed: version bumped in `package.json`, `CHANGELOG.md` entry written
 - [ ] Nothing personal in the diff, this description or the commit messages
+- [ ] Independent review of the last commit (`/dl-review`): each finding fixed or answered above; `npm run check:pr` passes

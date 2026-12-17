@@ -17,6 +17,7 @@ import {
   words,
   type BashContext,
 } from '../../scripts/lib/guards.ts';
+import type { Readiness } from '../../scripts/lib/pr-ready.ts';
 
 const ctx = (
   over: Partial<BashContext> & { branch?: string | null; hasMain?: boolean } = {},
@@ -25,6 +26,7 @@ const ctx = (
   home: '/Users/me',
   branchAt: () => (over.branch === undefined ? 'feat/1-thing' : over.branch),
   remoteHasMain: () => over.hasMain ?? true,
+  prReady: () => ({ ready: true, problems: [], number: 3 }),
   ...over,
 });
 const decision = (cmd: string, c: BashContext = ctx()) => checkBash(cmd, c).decision;
@@ -153,6 +155,55 @@ describe('Claude Code hook: gh', () => {
     expect(decision('gh pr view 3 && gh pr merge 3')).toBe('ask');
     expect(decision('gh pr merge 3 && git push --force')).toBe('deny');
     expect(decision('gh pr create --fill')).toBe('allow');
+  });
+
+  it('refuses a merge when the PR is not ready (CI, review of its head), with the reasons', () => {
+    const notReady = ctx({
+      prReady: () => ({
+        ready: false,
+        problems: ['CI check "CI" is failure on abcdef1.', 'No rules review comment for abcdef1.'],
+        number: 3,
+      }),
+    });
+    const v = checkBash('sh scripts/gh.sh pr merge 3 --squash', notReady);
+    expect(v.decision).toBe('deny');
+    expect(v.decision === 'deny' && v.reason).toContain("PR #3 can't be merged yet");
+    expect(v.decision === 'deny' && v.reason).toContain('No rules review comment');
+  });
+
+  it("fails closed: when GitHub can't be asked, the merge is refused, not asked about", () => {
+    const offline = ctx({
+      prReady: () => ({ ready: false, problems: ["Couldn't check the PR on GitHub (timeout)."] }),
+    });
+    const v = checkBash('gh pr merge 3 --squash', offline);
+    expect(v.decision).toBe('deny');
+    expect(v.decision === 'deny' && v.reason).toContain("Couldn't check the PR on GitHub");
+  });
+
+  it('asks GitHub only for gh pr merge, about the PR it names, from the folder it runs in', () => {
+    const asked: [string, string | null][] = [];
+    const c = ctx({
+      prReady: (dir, selector): Readiness => {
+        asked.push([dir, selector]);
+        return { ready: true, problems: [] };
+      },
+    });
+    decision('gh pr view 3 && gh pr create --fill && git status', c);
+    expect(asked).toEqual([]);
+    decision('cd ../other && sh scripts/gh.sh pr merge --squash', c);
+    decision('gh pr merge 12 --squash --match-head-commit abc1234', c);
+    expect(asked).toEqual([
+      ['/repo/other', null],
+      ['/repo/wt', '12'],
+    ]);
+  });
+
+  it('refuses merging through the API, which would skip the readiness check', () => {
+    expect(decision('gh api -X PUT repos/o/r/pulls/3/merge')).toBe('deny');
+    expect(
+      decision('sh scripts/gh.sh api --method PUT /repos/o/r/pulls/3/merge -f merge_method=squash'),
+    ).toBe('deny');
+    expect(decision('gh api repos/o/r/pulls/3')).toBe('allow');
   });
 });
 
@@ -284,6 +335,16 @@ describe('hook entry points', () => {
       tool_input: { file_path: join(d, 'src/server/db/migrations/0002_x.sql') },
     });
     expect(newFile).toBeNull();
+  });
+
+  it('the Claude Code hook refuses a merge it cannot check on GitHub (fails closed)', () => {
+    const d = repo(); // no origin: gh can't find the PR, whatever account is signed in
+    const merge = hook({
+      tool_name: 'Bash',
+      cwd: d,
+      tool_input: { command: 'sh scripts/gh.sh pr merge 99999 --squash' },
+    });
+    expect(merge?.hookSpecificOutput.permissionDecision).toBe('deny');
   });
 
   it('the Claude Code hook asks instead of failing open when its input is broken', () => {

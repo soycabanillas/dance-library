@@ -14,8 +14,9 @@ in `docs/process.md`.
    - `/dl-small-change …`, `/dl-change-requirement …`.
 3. **Spec gate** (features and requirement changes): Claude shows the requirement and its acceptance criteria. Answer
    "OK", or say what to change.
-4. **Merge gate:** Claude sends the pull request (PR) link and a summary. Read it on GitHub (the phone app works too).
-   Say **"merge"** in the chat when you're happy.
+4. **Merge gate:** Claude sends the pull request (PR) link and a summary, including what the independent reviewers
+   found and what was done about each finding. Read it on GitHub (the phone app works too). Say **"merge"** in the
+   chat when you're happy.
 5. Claude merges, deploys, tags the version, checks health and closes the issue, then tells you the new version.
 
 From the phone: open an issue in the `dance-library` repository with the **Feature** or **Bug** template; start it
@@ -29,6 +30,7 @@ later from the Mac with its number. Don't put real collection names, usernames o
 | A bug fix              | `/dl-fix-bug …` or with an issue #     | `/dl-fix-bug`            |
 | A small change         | `/dl-small-change …`                   | `/dl-small-change`       |
 | Changing a requirement | `/dl-change-requirement …`             | `/dl-change-requirement` |
+| Independent review     | nothing: every build skill runs it     | `/dl-review`             |
 
 ### A new feature
 
@@ -68,6 +70,21 @@ Skill: `/dl-change-requirement`. An existing behaviour should work differently, 
    old and the new side by side, and **stops for your OK**.
 2. Tests first, then the code; a test removed with its requirement is named in the PR. Minor version.
 3. PR, then **your "merge"**, then the deploy.
+
+### Independent review
+
+Skill: `/dl-review`. Every build skill runs it once CI is green, before asking for your "merge"; you can also ask for
+it on any PR (`/dl-review 12`).
+
+1. Fresh reviewers that didn't write the change look at the PR: a rules reviewer on a different model (Fable) on
+   every PR, and the built-in `/code-review` when the PR has code (`high` when the app changes). PRs that change only
+   docs get the rules reviewer alone.
+2. Each posts its findings, as written, as a comment on the PR, so you can read them yourself.
+3. Claude fixes each finding or says why not in the PR's "Independent review" section, which also names the commit
+   that was reviewed. New commits get a review of just those commits.
+4. What you check at the merge gate: the reviewers' comments, and that every finding was fixed or has a reason you
+   accept. Merging is refused while the review doesn't cover the PR's last commit or CI isn't green
+   (`npm run check:pr -- 12` shows why).
 
 ## 2. Ship
 

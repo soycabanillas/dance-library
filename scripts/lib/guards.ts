@@ -3,6 +3,7 @@
 // so every rule is unit-tested (tests/unit/guards.test.ts).
 
 import { posix } from 'node:path';
+import { mergeSelector, type Readiness } from './pr-ready.ts';
 
 export type Verdict =
   | { decision: 'allow' }
@@ -43,6 +44,8 @@ const PUSH_MAIN =
   'main changes only through a merged PR (docs/process.md § 3). Push your branch and open a PR.';
 const FORCE = 'Force-pushing is never allowed (docs/process.md § 11). Add a new commit instead.';
 const PRIVATE = 'The repository stays private (docs/process.md § 10).';
+const MERGE_THROUGH_PR_MERGE =
+  'Merge with `sh scripts/gh.sh pr merge <N> --squash`, so the readiness check runs (docs/process.md § 11).';
 const oldBranch = (b: string) =>
   `${b} is an old build-phase branch; it stays local (docs/process.md § 3).`;
 
@@ -216,6 +219,12 @@ export interface BashContext {
   branchAt: (dir: string) => string | null;
   /** Whether `origin` of the repository at `dir` has a `main` branch yet. Asked only for a push to `main`. */
   remoteHasMain: (dir: string) => boolean;
+  /**
+   * Whether the PR that `gh pr merge` names (null: the PR of the branch checked out at `dir`) may be merged: CI
+   * green and an independent review of its head (scripts/lib/pr-ready.ts). Asked only for `gh pr merge`. It must
+   * not throw, and answers "not ready" when GitHub can't be asked in time, so the merge is refused (fail closed).
+   */
+  prReady: (dir: string, selector: string | null) => Readiness;
 }
 
 const isMainRef = (r: string) => r === MAIN || r === `refs/heads/${MAIN}`;
@@ -351,7 +360,7 @@ function checkGit(call: GitCall, branch: string | null, remoteHasMain: () => boo
   return ALLOW;
 }
 
-function checkGh(args: string[]): Verdict {
+function checkGh(args: string[], prReady: (selector: string | null) => Readiness): Verdict {
   const [group, action] = args;
   const rest = args.slice(2);
   const makesPublic = rest.some(
@@ -366,10 +375,18 @@ function checkGh(args: string[]): Verdict {
     return deny('Deleting the repository is never done from Claude Code.');
   if (group === 'api' && rest.some((a) => /\bprivate=false\b|\bvisibility=public\b/.test(a)))
     return deny(PRIVATE);
-  if (group === 'pr' && action === 'merge')
+  if (group === 'api' && args.slice(1).some((a) => /(^|\/)pulls\/\d+\/merge\b/.test(a)))
+    return deny(MERGE_THROUGH_PR_MERGE);
+  if (group === 'pr' && action === 'merge') {
+    const r = prReady(mergeSelector(rest));
+    if (!r.ready)
+      return deny(
+        `${r.number ? `PR #${r.number}` : 'The PR'} can't be merged yet (docs/process.md § 6, item 11): ${r.problems.join(' ')}`,
+      );
     return ask(
       'Merging needs the user\'s explicit "merge" in this chat (docs/process.md § 1). Approve only if they said it.',
     );
+  }
   return ALLOW;
 }
 
@@ -413,7 +430,10 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
         const dir = call.dir === null ? cwd : resolveDir(cwd, ctx.home, call.dir);
         v = checkGit(call, ctx.branchAt(dir), () => ctx.remoteHasMain(dir));
       }
-    } else if (p.name === 'gh') v = checkGh(p.args);
+    } else if (p.name === 'gh') {
+      const dir = cwd;
+      v = checkGh(p.args, (selector) => ctx.prReady(dir, selector));
+    }
     if (v.decision === 'allow' && writesProtected(p.name, p.args, part)) v = deny(PROTECTED_REASON);
     if (v.decision === 'deny') return v;
     if (v.decision === 'ask') result = v;
