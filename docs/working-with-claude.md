@@ -126,7 +126,9 @@ Claude sends the pull request (PR) link and a short summary. Check:
   accept;
 - **Decisions you should know about** and **Left for later**.
 
-Say **merge** to ship it. Anything else ("change X first", a question) keeps it open.
+Say **merge** to ship it. Anything else ("change X first", a question) keeps it open. The merge takes exactly the
+commit that CI and the reviewers saw: Claude Code refuses it while the review doesn't cover the PR's last commit, and
+GitHub refuses it if a commit was pushed after the check.
 
 ### After "merge"
 
