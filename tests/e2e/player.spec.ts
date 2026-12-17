@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addLinks, importIntoInbox, unique } from './helpers.ts';
+import { addLinks, expectPlaying, importIntoInbox, unique } from './helpers.ts';
 
 const video = (page: Page) => page.getByTestId('player-video');
 const currentTime = (page: Page) => video(page).evaluate((v: HTMLVideoElement) => v.currentTime);
@@ -107,7 +107,7 @@ test('PLY-4, PLY-6: markers on the timeline and keyboard shortcuts', async ({ pa
   await page.keyboard.press('l');
   await expect(page.getByTestId('loop')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press(' ');
-  await expect(video(page)).toHaveJSProperty('paused', false);
+  await expectPlaying(video(page));
   await page.keyboard.press('k');
   await expect(video(page)).toHaveJSProperty('paused', true);
   // Typing in a text field does not trigger shortcuts.
