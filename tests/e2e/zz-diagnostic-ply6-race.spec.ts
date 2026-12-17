@@ -1,6 +1,6 @@
 // TEMPORARY diagnostic for the flaky "PLY-4, PLY-6" WebKit test on Linux CI. Removed before the merge gate.
 // Presses Space then K many times, right after a seek, and records whether the pause holds and which media
-// events fired. Variant "at once" does what player.spec.ts did; "once the playhead moves" waits for real playback.
+// events fired. Variants: speed 1 or 0.9 (set with "["), mirror on or off, and K at once or once the playhead moves.
 import { expect, test, type Page } from '@playwright/test';
 import { importIntoInbox, unique } from './helpers.ts';
 
@@ -10,16 +10,21 @@ const state = (page: Page) =>
     paused: v.paused,
     t: v.currentTime,
     rs: v.readyState,
+    rate: v.playbackRate,
   }));
 
 const ROUNDS = 24;
 const DELAYS_AFTER_SEEK = [0, 50, 100, 150];
+const VARIANTS = [
+  { slower: false, mirror: false, waitForPlayback: false },
+  { slower: true, mirror: false, waitForPlayback: false },
+  { slower: true, mirror: true, waitForPlayback: false },
+  { slower: true, mirror: true, waitForPlayback: true },
+];
 
-for (const waitForPlayback of [false, true]) {
-  test(`PLY-6: diagnostic, K right after Space ${waitForPlayback ? 'once the playhead moves' : 'at once'}`, async ({
-    page,
-    request,
-  }) => {
+for (const { slower, mirror, waitForPlayback } of VARIANTS) {
+  const name = `speed ${slower ? '0.9' : '1'}, mirror ${mirror ? 'on' : 'off'}, K ${waitForPlayback ? 'once the playhead moves' : 'at once'}`;
+  test(`PLY-6: diagnostic, Space then K: ${name}`, async ({ page, request }) => {
     test.setTimeout(240_000);
     const id = await importIntoInbox(request, unique('race'), 6);
     await page.goto(`/#/video/${id}`);
@@ -38,6 +43,9 @@ for (const waitForPlayback of [false, true]) {
         );
     });
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    if (mirror) await page.keyboard.press('m');
+    if (slower) await page.keyboard.press('[');
+    expect((await state(page)).rate).toBe(slower ? 0.9 : 1);
     const failures: string[] = [];
     for (let i = 0; i < ROUNDS; i++) {
       await video(page).evaluate((v: HTMLVideoElement) => {
@@ -72,7 +80,7 @@ for (const waitForPlayback of [false, true]) {
         );
     }
     console.log(
-      `[ply6-race ${test.info().project.name} wait=${waitForPlayback}] ${failures.length}/${ROUNDS} failed\n${failures.join('\n')}`,
+      `[ply6-race ${test.info().project.name} ${name}] ${failures.length}/${ROUNDS} failed\n${failures.join('\n')}`,
     );
     expect(failures).toEqual([]);
   });
