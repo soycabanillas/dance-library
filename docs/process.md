@@ -244,14 +244,20 @@ and reviewed at exactly that head (`npm run check:pr -- <N>`, rules in `scripts/
 be asked, or answers something unexpected, the merge is refused, never waved through. When the PR is ready it still
 asks you to allow the merge.
 
-- **The rules review** must name the head. **The bug review** (PRs with code) must name the head, or a commit
-  after which the branch's own commits changed only Markdown (merges of `main` don't count).
+- **The rules review** must name the head. **The latest bug review** (PRs with code) must name the head, or a
+  commit after which the branch changed only Markdown. What changed is read from git in this clone:
+  - a rename counts as both names, so code renamed to `.md` is code;
+  - a clean merge of commits already on `main` or the PR's base counts as nothing; a merge's own edits (conflict
+    fixes) and a merge of any other branch count.
+- **Docs-only** (the rules review alone) needs GitHub's file list and git to agree that only Markdown changed.
 - **The merge names the checked head** (`--match-head-commit <sha>`), so a commit pushed while you approve can't be
-  merged. Merging another repository's PR (`-R/--repo`, `GH_REPO`) and merging through `gh api` (REST
-  `PUT …/pulls/<N>/merge`, GraphQL `mergePullRequest`) are refused.
+  merged. It goes through `sh scripts/gh.sh`, which ignores `GH_REPO`.
+- **Refused:** merging another repository's PR (`-R/--repo` anywhere, `GH_REPO=` on the command line); merging
+  through `gh api` (REST `PUT …/pulls/<N>/merge`, GraphQL `mergePullRequest`); a GraphQL query read from a file or
+  stdin, which the guard can't see.
+- **Time:** GitHub gets 10 s and git 12 s in all, inside the hook's 30 s, so a slow answer is a refusal.
 - **Limits:** a review counts when a PR comment starts with its marker and header, but the guard can't tell who
-  posted it: `/dl-review` posts them only from the reviewers. The guard reads the command line, not files it names
-  (a GraphQL query in a file isn't seen).
+  posted it: `/dl-review` posts them only from the reviewers.
 
 - The git hooks are committed in `.githooks/` and turned on by `npm install` (`prepare` sets
   `core.hooksPath=.githooks`). The rules are in `scripts/lib/guards.ts` (unit-tested in
