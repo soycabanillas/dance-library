@@ -3,8 +3,19 @@
 ### MAC-1 — Background service at login
 
 - `scripts/launchd/install-login-item.sh` renders `com.dancelibrary.app.plist` into `~/Library/LaunchAgents`
-  (RunAtLoad, KeepAlive, logs in the library, PATH including Homebrew) and loads it with `launchctl`.
-  `uninstall-login-item.sh` removes it. The template is tested.
+  (RunAtLoad, KeepAlive, PATH including Homebrew) and loads it with `launchctl`. `uninstall-login-item.sh` removes
+  it. The template is tested.
+- **It starts again after the Mac restarts** _(changed in 1.2.0)_. launchd opens the service's own output files
+  itself, before the app runs, so they live outside the library:
+  - `StandardOutPath` and `StandardErrorPath` are `~/Library/Logs/Dance Library/service.out.log` and
+    `service.err.log`, the Mac's usual place for logs. The install script creates that folder.
+  - Why: files that launchd creates in `~/Movies` get a macOS access label (`com.apple.macl`). After a restart
+    launchd can no longer open them, the service fails to start (exit code 78) and the app stays down. Files in
+    `~/Library/Logs` get no such label.
+  - The app's own log stays in the library (`<library>/logs/app.log`): the app writes it itself, and it reopens
+    normally after a restart.
+  - Tested: the rendered plist's output paths are under the home folder's `Library/Logs/Dance Library`, never in the
+    library; the install script creates the folder those paths name.
 - **Reinstalling restarts the service reliably** (`scripts/launchd/reload-service.sh`, run by the install script):
   1. `launchctl bootout` stops the running service. It finishes asynchronously.
   2. The script polls `launchctl print gui/<uid>/com.dancelibrary.app` until the service is gone (up to 30 s).

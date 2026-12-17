@@ -174,6 +174,11 @@ Each release after 1.0.0 is one PR, built by the protocol in `docs/process.md`.
 - [x] Private GitHub repository after a history scan; PR with CI green; merged, deployed and tagged `v1.1.0`
 - [x] Monthly health check scheduled in Claude Desktop
 
+### 1.2.0 — The app starts again after the Mac restarts
+
+- [x] Spec: MAC-1 changed: launchd's own output goes to `~/Library/Logs/Dance Library`, not the library (spec gate)
+- [x] Tests first, then `render-plist.ts`; README, runbook and `/dl-troubleshoot` name the new place
+
 ## Deferred
 
 Requirement IDs listed here are allowed to have no test. Each needs a reason. An `In progress (<branch>)` row is
