@@ -619,18 +619,19 @@ describe('hook entry points', () => {
       let t = 0;
       return () => (t += step);
     };
-    // 60 ms per reading, 100 ms in all: the first call runs, the second is over budget.
-    expect(() => gitHistory(d, 100, clock(60)).changedSince(head, head, base())).toThrow(
-      'git took longer than 100 ms',
+    // The clock decides; git's real timeout is what the clock says is left, so keep that generous.
+    // 6 s per reading, 10 s in all: the first call runs (4 s left), the second is over budget.
+    expect(() => gitHistory(d, 10_000, clock(6_000)).changedSince(head, head, base())).toThrow(
+      'git took longer than 10 s',
     );
-    // Used up before the first call answers: the reason stays the budget, not "isn't in this clone".
+    // Used up before the first call: the reason stays the budget, not "isn't in this clone".
     expect(() => gitHistory(d, 100, clock(200)).changedSince(head, head, base())).toThrow(
       'git took longer than 100 ms',
     );
     expect(() => gitHistory(d, 15_000, clock(20_000)).changedOnBranch(head, base())).toThrow(
       'git took longer than 15 s',
     );
-    expect(gitHistory(d, 100, clock(1)).changedSince(head, head, base())).toEqual([]);
+    expect(gitHistory(d, 60_000, clock(1)).changedSince(head, head, base())).toEqual([]);
   });
 
   it('reads file names with accents as written', () => {
