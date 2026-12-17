@@ -88,6 +88,11 @@ If a test fails only on Linux, fix the cause (a path, a locale, a tool version);
 get CI green. A test may skip itself on Linux only when the tool it needs doesn't exist there, saying so in its skip
 note, and it must still run in `npm run verify` on the Mac.
 
+On Linux, Playwright's WebKit plays video through GStreamer (on the Mac, through AVFoundation, like Safari). Right
+after `play()` it may still be starting playback, and a pause sent then can be undone: WebKit fires `play` again by
+itself. So an E2E test that pauses a video right after playing it first calls `expectPlaying()`
+(`tests/e2e/helpers.ts`), which waits until the playhead moves.
+
 ## Tooling tests
 
 These cover the protocol's own scripts and carry no requirement ID: `guards.test.ts` (git and Claude Code hooks,

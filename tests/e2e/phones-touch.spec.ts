@@ -1,7 +1,7 @@
 // Touch (PHN-3), in the iPhone (WebKit) and Pixel (Chrome) projects only. In Chrome the finger is a real touch sent
 // through the DevTools protocol; Playwright's WebKit can only tap, so there a press is sent as touch pointer events.
 import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test';
-import { expectNoHorizontalScroll, importIntoInbox, unique } from './helpers.ts';
+import { expectNoHorizontalScroll, expectPlaying, importIntoInbox, unique } from './helpers.ts';
 
 /** One finger on the screen. */
 class Finger {
@@ -168,9 +168,12 @@ test('PHN-3: large player controls, and every practice tool works by touch', asy
 
   // Play and pause by tapping the button and the video.
   await page.getByTestId('play').tap();
-  await expect(video(page)).toHaveJSProperty('paused', false);
+  await expectPlaying(video(page));
   await video(page).tap();
   await expect(video(page)).toHaveJSProperty('paused', true);
+  // It played a moment before pausing: back to the start, which the player shows, for the steps below.
+  await video(page).evaluate((v: HTMLVideoElement) => (v.currentTime = 0));
+  await expect(page.getByTestId('time')).toHaveText(/^0:00\.0 \//);
 
   // −5 s / +5 s and frame steps.
   await page.getByRole('button', { name: '+5 s' }).tap();
