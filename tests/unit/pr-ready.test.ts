@@ -116,6 +116,23 @@ describe('PR readiness: the review section and markers', () => {
     expect(reviewSection(`\`\`\` a\`b\n## Independent review\n\n${real}`)).toBe(real);
   });
 
+  it('drops HTML comments outside code before reading the section', () => {
+    const real = 'Reviewed commit: abcdef1';
+    // A heading inside a comment isn't the section.
+    expect(
+      reviewSection('<!--\n## Independent review\n\nReviewed commit: 1111111\n-->\nText'),
+    ).toBeNull();
+    // A reviewed commit inside a comment doesn't count, and a `## ` inside one doesn't end the section.
+    const section = reviewSection(
+      `## Independent review\n\n<!-- Reviewed commit: 1111111\n## not a heading -->\n${real}\n## Next`,
+    );
+    expect(reviewedCommit(section!)).toBe('abcdef1');
+    expect(section).not.toContain('1111111');
+    // Inside code, `<!--` is just text.
+    expect(reviewSection('```\n<!--\n```\n## Independent review\n\n' + real)).toBe(real);
+    expect(reviewSection('Starts with `<!--`.\n## Independent review\n\n' + real)).toBe(real);
+  });
+
   it('accepts commit ids in either case, up to 64 characters', () => {
     expect(reviewedCommit('Reviewed commit: ABCDEF1')).toBe('ABCDEF1');
     expect(reviewMarkers([rulesComment('ABCDEF1')]).rules).toEqual(['ABCDEF1']);

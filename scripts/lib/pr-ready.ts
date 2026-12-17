@@ -82,12 +82,41 @@ export function reviewMarkers(comments: readonly string[]): { rules: string[]; b
  * The text of the description's "Independent review" section (a line that is exactly the heading), up to the next
  * `## ` heading outside a code block, without HTML comments; null when missing.
  */
+/**
+ * `line` without its HTML comments; `open` says one from an earlier line is still open. A `<!--` or `-->` inside a
+ * code span (`` `<!--` ``) is text.
+ */
+function stripComments(line: string, open: boolean): { text: string; open: boolean } {
+  const masked = line.replace(/(`+)(.+?)\1/g, (m) => ' '.repeat(m.length));
+  let text = '';
+  let i = 0;
+  for (;;) {
+    if (open) {
+      const end = masked.indexOf('-->', i);
+      if (end < 0) return { text, open: true };
+      i = end + 3;
+    }
+    const start = masked.indexOf('<!--', i);
+    if (start < 0) return { text: text + line.slice(i), open: false };
+    text += line.slice(i, start);
+    i = start + 4;
+    open = true;
+  }
+}
+
 export function reviewSection(body: string): string | null {
   // Code fences as CommonMark reads them: up to 3 spaces of indent; a backtick fence's info string has no
-  // backtick; the closing fence has the same character, at least as many, and nothing after it.
+  // backtick; the closing fence has the same character, at least as many, and nothing after it. HTML comments
+  // outside code are dropped first, so a heading or a `Reviewed commit:` line inside one doesn't count.
   let fence: string | null = null; // the fence that opened the code block we are in
+  let comment = false; // inside an HTML comment that started on an earlier line
   let section: string[] | null = null;
-  for (const line of body.replace(/\r\n/g, '\n').split('\n')) {
+  for (const raw of body.replace(/\r\n/g, '\n').split('\n')) {
+    let line = raw;
+    if (fence === null) {
+      ({ text: line, open: comment } = stripComments(raw, comment));
+      if (line.trim() === '' && raw.trim() !== '') continue; // all comment: no line at all
+    }
     const wasCode = fence !== null;
     if (fence === null) {
       const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
@@ -105,12 +134,7 @@ export function reviewSection(body: string): string | null {
     }
     section?.push(line);
   }
-  return section === null
-    ? null
-    : section
-        .join('\n')
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .trim();
+  return section === null ? null : section.join('\n').trim();
 }
 
 /** `Reviewed commit: <sha>` in the review section. */

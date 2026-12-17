@@ -54,7 +54,17 @@ const GRAPHQL_UNSEEN =
 const ALIAS_MERGE =
   "A gh alias the guard can't read (from stdin, a file or a variable), or one that merges, calls the API, runs a shell or stands for `gh pr`, would skip the readiness check on `gh pr merge` (docs/process.md § 11).";
 const NOT_PR_MERGE =
-  'Only `gh pr merge` merges: another `gh <name> merge` is an alias, which would skip the readiness check (docs/process.md § 11).';
+  "Only `gh pr merge` merges: another `gh <name> merge` is an alias or a command the guard doesn't know, which could skip the readiness check (docs/process.md § 11).";
+const MERGE_UNSEEN =
+  'Write the merge command itself, without variables or `$(…)`, so the guard reads the PR and the repository that get merged (docs/process.md § 11).';
+const SUBCOMMAND_UNSEEN =
+  'Write the gh command itself (`gh pr view`, not `gh pr $ACT`), so the guard can see what it does (docs/process.md § 11).';
+const API_SPLITS =
+  'Quote what the shell fills in a `gh api` call (`"$N"`): unquoted, it can split into options the guard can\'t see, such as a merge (docs/process.md § 11).';
+const BRANCH_THROUGH_API =
+  'Changing a branch through the API (a merge, its refs or its files) skips the PR and its review: push a branch and merge its PR with `sh scripts/gh.sh pr merge …` (docs/process.md § 11).';
+const SHELL_STDIN =
+  'A shell that reads its commands from stdin, a pipe or a here-document hides them from the guard: run the commands themselves (docs/process.md § 11).';
 const API_UNSEEN =
   'Write the endpoint of a `gh api` call that writes on the command line, not in a variable or `$(…)`, so the guard can see it is not a merge (docs/process.md § 11).';
 const PROGRAM_UNSEEN =
@@ -113,6 +123,8 @@ export interface ShellWord {
   text: string;
   /** `$NAME`, `${…}`, `$(…)` or backticks outside single quotes. */
   expands: boolean;
+  /** Some of it outside any quotes, so the shell may split what it fills in into several words (options too). */
+  splits: boolean;
 }
 
 /** Splits one simple command into words, removing quotes. `$(…)` and backticks are kept as plain text. */
@@ -121,6 +133,7 @@ export function shellWords(cmd: string): ShellWord[] {
   let cur = '';
   let has = false;
   let fills = false;
+  let splits = false;
   let quote: '"' | "'" | null = null;
   const substitutes = (i: number) =>
     cmd[i] === '`' || (cmd[i] === '$' && /[A-Za-z_{(0-9@*#?!-]/.test(cmd[i + 1] ?? ''));
@@ -146,18 +159,164 @@ export function shellWords(cmd: string): ShellWord[] {
       continue;
     }
     if (/\s/.test(c)) {
-      if (has) out.push({ text: cur, expands: fills });
+      if (has) out.push({ text: cur, expands: fills, splits });
       cur = '';
       has = false;
       fills = false;
+      splits = false;
       continue;
     }
-    if (substitutes(i)) fills = true;
+    if (substitutes(i)) fills = splits = true;
     cur += c;
     has = true;
   }
-  if (has) out.push({ text: cur, expands: fills });
+  if (has) out.push({ text: cur, expands: fills, splits });
   return out;
+}
+
+/**
+ * Splits off here-document bodies, which are data, not commands (a commit message, a PR body): the command
+ * without them, and the bodies the shell expands (an unquoted delimiter), whose `$(…)` and backticks still run.
+ * Only a `<<` the shell reads as one counts: not in quotes, a comment, `<<<` or `$((…))`. A delimiter with no
+ * closing line isn't taken as one, so nothing after it is hidden.
+ */
+export function hereDocs(command: string): { text: string; expanded: string[] } {
+  const expanded: string[] = [];
+  let out = '';
+  // Where the scanner is: ' or " quotes, backticks, $(…) or <(…), plain ( … ), or $((…)) arithmetic.
+  const stack: ("'" | '"' | '`' | '$(' | '(' | '((')[] = [];
+  const inArithmetic = () => {
+    for (let k = stack.length - 1; k >= 0; k--) {
+      if (stack[k] === '((') return true;
+      if (stack[k] === '$(' || stack[k] === '`') return false;
+    }
+    return false;
+  };
+  let pending: { word: string; tabs: boolean; expands: boolean }[] = [];
+  /** Reads the bodies of the pending here-documents from `at`, the start of the line after their `<<`. */
+  const bodies = (at: number): number => {
+    for (const h of pending) {
+      let line = at;
+      let close = -1;
+      for (;;) {
+        const nl = command.indexOf('\n', line);
+        const end = nl < 0 ? command.length : nl;
+        const text = command.slice(line, end);
+        if ((h.tabs ? text.replace(/^\t+/, '') : text) === h.word) {
+          close = end;
+          break;
+        }
+        if (nl < 0) break;
+        line = nl + 1;
+      }
+      if (close < 0) break; // no closing line: not a here-document, so the rest is read as commands
+      if (h.expands) expanded.push(command.slice(at, Math.max(at, line - 1)));
+      out += command.slice(line, close);
+      at = close;
+      if (at < command.length) {
+        out += '\n';
+        at++;
+      }
+    }
+    pending = [];
+    return at;
+  };
+  let i = 0;
+  while (i < command.length) {
+    const c = command[i]!;
+    const top = stack.at(-1);
+    if (top === "'") {
+      if (c === "'") stack.pop();
+      out += c;
+      i++;
+      continue;
+    }
+    if (c === '\\') {
+      out += command.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (c === '$' && command[i + 1] === '(') {
+      const arithmetic = command[i + 2] === '(';
+      stack.push(arithmetic ? '((' : '$(');
+      out += arithmetic ? '$((' : '$(';
+      i += arithmetic ? 3 : 2;
+      continue;
+    }
+    if (top === '"') {
+      if (c === '"') stack.pop();
+      else if (c === '`') stack.push('`');
+      out += c;
+      i++;
+      continue;
+    }
+    // Unquoted: the top level, $(…), backticks or ( … ).
+    if (c === '\n') {
+      out += c;
+      i = pending.length > 0 ? bodies(i + 1) : i + 1;
+      continue;
+    }
+    if (c === '#' && (i === 0 || /[\s;&|(]/.test(command[i - 1]!))) {
+      const nl = command.indexOf('\n', i);
+      const end = nl < 0 ? command.length : nl;
+      out += command.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (c === "'" || c === '"') stack.push(c);
+    else if (c === '`') {
+      if (top === '`') stack.pop();
+      else stack.push('`');
+    } else if ((c === '<' || c === '>') && command[i + 1] === '(') {
+      stack.push('$(');
+      out += c + '(';
+      i += 2;
+      continue;
+    } else if (c === '(') stack.push('(');
+    else if (c === ')') {
+      if (top === '((' && command[i + 1] === ')') {
+        stack.pop();
+        out += '))';
+        i += 2;
+        continue;
+      }
+      if (top === '(' || top === '$(') stack.pop();
+    } else if (c === '<' && command[i + 1] === '<' && !inArithmetic()) {
+      let j = i + 2;
+      const tabs = command[j] === '-';
+      if (tabs) j++;
+      while (command[j] === ' ' || command[j] === '\t') j++;
+      // The delimiter is one word (none in `<<<`: it stops at the third `<`); any quoting in it means the body
+      // is kept as written.
+      let word = '';
+      let quoted = false;
+      let q: string | null = null;
+      for (; j < command.length; j++) {
+        const d = command[j]!;
+        if (q) {
+          if (d === q) q = null;
+          else word += d;
+          continue;
+        }
+        if (d === "'" || d === '"') {
+          q = d;
+          quoted = true;
+        } else if (d === '\\') {
+          quoted = true;
+          word += command[j + 1] ?? '';
+          j++;
+        } else if (/[\s;&|<>()]/.test(d)) break;
+        else word += d;
+      }
+      if (word !== '' && !word.includes('\n')) pending.push({ word, tabs, expands: !quoted });
+      out += command.slice(i, j);
+      i = j;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return { text: out, expanded };
 }
 
 /** Splits one simple command into words, removing quotes. `$(…)` and backticks are kept as plain text. */
@@ -166,13 +325,6 @@ export function words(cmd: string): string[] {
 }
 
 const PREFIX_WORDS = new Set([
-  'env',
-  'command',
-  'exec',
-  'sudo',
-  'time',
-  'nohup',
-  'builtin',
   '(',
   '{',
   // Shell keywords that a command may follow: `if gh …; then gh …; fi`, `while …; do gh …; done`.
@@ -186,14 +338,74 @@ const PREFIX_WORDS = new Set([
   '!',
 ]);
 
+/**
+ * Programs that run the command after them: their options that take a value, and how many words come before the
+ * command (`timeout 60 gh …`).
+ */
+const WRAPPERS = new Map<string, { values: string[]; words?: number }>([
+  ['env', { values: ['-u', '--unset', '-C', '--chdir'] }],
+  [
+    'sudo',
+    {
+      values: [
+        '-u',
+        '--user',
+        '-g',
+        '--group',
+        '-C',
+        '-D',
+        '--chdir',
+        '-h',
+        '--host',
+        '-p',
+        '-r',
+        '-t',
+        '-U',
+      ],
+    },
+  ],
+  ['command', { values: [] }],
+  ['exec', { values: ['-a'] }],
+  ['builtin', { values: [] }],
+  ['time', { values: ['-f', '--format', '-o', '--output'] }],
+  ['nohup', { values: [] }],
+  ['nice', { values: ['-n', '--adjustment'] }],
+  ['timeout', { values: ['-s', '--signal', '-k', '--kill-after'], words: 1 }],
+  ['stdbuf', { values: ['-i', '--input', '-o', '--output', '-e', '--error'] }],
+  [
+    'xargs',
+    {
+      values: [
+        '-a',
+        '--arg-file',
+        '-d',
+        '--delimiter',
+        '-E',
+        '-I',
+        '-L',
+        '-n',
+        '--max-args',
+        '-P',
+        '--max-procs',
+        '-s',
+        '--max-chars',
+      ],
+    },
+  ],
+]);
+
 /** What a simple command runs (see program). */
 export interface Program {
   name: string;
+  /** The word that names the program, as written (with its path). */
+  word: string;
   args: string[];
   /** For `gh.sh`: the script's path as written, to check it is `scripts/gh.sh` of the folder the command runs in. */
   ghSh?: string;
-  /** For `sh -c '…'`, `bash -ec '…'` or `eval …`: the command string the shell runs, checked like any command. */
+  /** For `sh -c '…'`, `bash -ec '…'`, `eval …` or `env -S '…'`: the command string, checked like any command. */
   script?: string;
+  /** A shell with no script and no `-c`: it reads its commands from stdin, a pipe or a here-document. */
+  stdin?: boolean;
 }
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
@@ -201,44 +413,76 @@ const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const SHELL_LONG_VALUE_OPTS = new Set(['--rcfile', '--init-file']);
 
 /**
- * The program a simple command runs, after `VAR=value`, `env`, `sudo`, `if`, `do` and the like. A shell's own
- * options are skipped (`bash -euo pipefail scripts/gh.sh …` runs `gh.sh`); `sh -c '…'` and `eval …` hand back the
+ * The program a simple command runs, after `VAR=value`, `if`, `do` and the like, and after wrappers such as `env`,
+ * `sudo`, `timeout 60` or `xargs` with their options. A shell's own options are skipped
+ * (`bash -euo pipefail scripts/gh.sh …` runs `gh.sh`); `sh -c '…'`, `eval …` and `env -S '…'` hand back the
  * command string to check; `sh scripts/gh.sh`, `. scripts/gh.sh` and `source scripts/gh.sh` → `gh`.
  */
 export function program(w: string[]): Program | null {
   let i = 0;
-  while (i < w.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[i]!) || PREFIX_WORDS.has(w[i]!))) i++;
+  while (i < w.length) {
+    const x = w[i]!;
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(x) || PREFIX_WORDS.has(x)) {
+      i++;
+      continue;
+    }
+    const name = x.split('/').pop()!;
+    const wrap = WRAPPERS.get(name);
+    if (!wrap) break;
+    i++;
+    while (i < w.length && w[i]!.startsWith('-') && w[i] !== '-') {
+      const o = w[i++]!;
+      if (o === '--') break;
+      if (name === 'env' && (o === '-S' || o === '--split-string'))
+        return { name, word: x, args: w.slice(i), script: w[i] ?? '' };
+      if (name === 'env' && (/^-S./.test(o) || o.startsWith('--split-string=')))
+        return { name, word: x, args: w.slice(i), script: o.replace(/^-S|^--split-string=/, '') };
+      if (wrap.values.includes(o)) i++;
+    }
+    i += wrap.words ?? 0;
+  }
   const v = w.slice(i);
   if (v.length === 0) return null;
-  let first = v[0]!.replace(/^\(+/, '');
+  let word = v[0]!;
+  let first = word.replace(/^\(+/, '');
   let args = v.slice(1);
-  if (first === 'eval') return { name: 'eval', args, script: args.join(' ') };
+  if (first === 'eval') return { name: 'eval', word, args, script: args.join(' ') };
   if ((first === '.' || first === 'source') && args[0] !== undefined) {
-    first = args[0];
+    first = word = args[0];
     args = args.slice(1);
   } else if (SHELLS.has(first.split('/').pop()!)) {
     let j = 0;
     let runsString = false;
+    let readsStdin = false;
+    let info = false;
     while (j < args.length && /^[-+]/.test(args[j]!)) {
       const o = args[j]!;
       j++;
+      if (o === '-') readsStdin = true;
       if (o === '--' || o === '-') break;
       if (o.startsWith('--')) {
         if (SHELL_LONG_VALUE_OPTS.has(o)) j++;
+        if (o === '--version' || o === '--help') info = true;
         continue;
       }
       // A cluster such as `-euo pipefail` or `-co pipefail`: each o or O takes the next word as its value.
       if (o[0] === '-' && o.includes('c')) runsString = true;
+      if (o[0] === '-' && o.includes('s')) readsStdin = true;
       j += (o.slice(1).match(/[oO]/g) ?? []).length;
     }
-    if (runsString) return { name: first, args, script: args[j] ?? '' };
-    if (args[j] !== undefined) {
-      first = args[j]!;
-      args = args.slice(j + 1);
-    }
+    if (runsString) return { name: first, word, args, script: args[j] ?? '' };
+    // Redirections are not the script: `bash <<'EOF'`, `sh < cmds.sh`, `bash 2>/dev/null`.
+    while (j < args.length && /^\d*(<|>|&>)/.test(args[j]!))
+      j += /^\d*(<<?-?|>>?|<>|&>>?|>&|<&)$/.test(args[j]!) ? 2 : 1;
+    if (readsStdin || args[j] === undefined)
+      return info && !readsStdin
+        ? { name: first, word, args }
+        : { name: first, word, args, stdin: true };
+    first = word = args[j]!;
+    args = args.slice(j + 1);
   }
   const base = first.split('/').pop()!;
-  return base === 'gh.sh' ? { name: 'gh', args, ghSh: first } : { name: base, args };
+  return base === 'gh.sh' ? { name: 'gh', word, args, ghSh: first } : { name: base, word, args };
 }
 
 /** Whether the shell would substitute something in `part`: `$NAME`, `${…}`, `$(…)` or backticks, outside single quotes. */
@@ -262,8 +506,35 @@ export function expands(part: string): boolean {
   return false;
 }
 
-/** The commands inside `$(…)` and backticks of `part`, outside single quotes, so they are checked too. */
-export function substitutions(part: string): string[] {
+/**
+ * The index of the `)` that closes a `$(` or `<(` whose body starts at `from` (or the end), respecting quotes and
+ * backslashes inside it.
+ */
+function closingParen(s: string, from: number): number {
+  let depth = 1;
+  let quote: '"' | "'" | null = null;
+  for (let j = from; j < s.length; j++) {
+    const c = s[j]!;
+    if (c === '\\' && quote !== "'") {
+      j++;
+      continue;
+    }
+    if (quote) {
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return j;
+  }
+  return s.length;
+}
+
+/**
+ * The commands inside `$(…)`, backticks and process substitutions `<(…)` / `>(…)` of `part`, outside single
+ * quotes, so they are checked too. In the body of a here-document (`hereDoc`), quotes are plain text.
+ */
+export function substitutions(part: string, hereDoc = false): string[] {
   const out: string[] = [];
   let quote: '"' | "'" | null = null;
   for (let i = 0; i < part.length; i++) {
@@ -276,21 +547,20 @@ export function substitutions(part: string): string[] {
       i++;
       continue;
     }
+    if (hereDoc && (c === '"' || c === "'")) continue;
     if (c === '"') quote = quote === '"' ? null : '"';
     else if (c === "'" && !quote) quote = "'";
     else if (c === '`') {
       const end = part.indexOf('`', i + 1);
       out.push(part.slice(i + 1, end < 0 ? part.length : end));
       i = end < 0 ? part.length : end;
-    } else if (c === '$' && part[i + 1] === '(' && part[i + 2] !== '(') {
-      let depth = 1;
-      let j = i + 2;
-      for (; j < part.length && depth > 0; j++) {
-        if (part[j] === '(') depth++;
-        else if (part[j] === ')') depth--;
-      }
-      out.push(part.slice(i + 2, depth === 0 ? j - 1 : j));
-      i = j - 1;
+    } else if (
+      (c === '$' && part[i + 1] === '(' && part[i + 2] !== '(') ||
+      (!quote && (c === '<' || c === '>') && part[i + 1] === '(')
+    ) {
+      const end = closingParen(part, i + 2);
+      out.push(part.slice(i + 2, end));
+      i = end;
     }
   }
   return out;
@@ -525,26 +795,44 @@ const API_VALUE_OPTIONS = valueOptions(
 );
 const API_DATA = new Set(['-f', '--raw-field', '-F', '--field', '--input']);
 
+/** GraphQL mutations that merge a PR or change a branch. */
+const BRANCH_MUTATIONS =
+  /\b(enqueuePullRequest|mergeBranch|updateRefs?|createCommitOnBranch|createRef|deleteRef)\b/;
+/** REST endpoints whose writes change a branch: a branch merge, its refs, its files. */
+const BRANCH_ENDPOINT =
+  /(^|\/)(merges|merge-upstream|git\/refs(\/[^?]*)?|contents(\/[^?]*)?)\/?(\?.*)?$/;
+
 /**
- * Whether `gh api <args>` merges a PR, or could without the guard seeing it. `fills` says whether the shell fills
- * in part of a word (a variable, `$(…)`). Null when it doesn't merge.
+ * Whether `gh api <args>` merges a PR or changes a branch, or could without the guard seeing it. `fills` says
+ * whether the shell fills in part of a word (a variable, `$(…)`), `splits` whether it may also split it into
+ * several words. Null when it does neither.
  */
-function apiMerge(args: readonly string[], fills: (word: string) => boolean): string | null {
+function apiMerge(
+  args: readonly string[],
+  fills: (word: string) => boolean,
+  splits: (word: string) => boolean,
+): string | null {
+  if (args.some((a) => splits(a))) return API_SPLITS;
   const { positionals, options } = readArgs(args, API_VALUE_OPTIONS);
   const endpoint = positionals[0] ?? null;
   const filled = (value: string) => args.some((a) => fills(a) && a.endsWith(value));
   if (endpoint?.value === 'graphql') {
     if (args.some((a) => /\b(mergePullRequest|enablePullRequestAutoMerge)\b/.test(a)))
       return MERGE_THROUGH_PR_MERGE;
-    const queries = options.filter(
-      (o) => API_DATA.has(o.name) && o.name !== '--input' && /^query=/.test(o.value ?? ''),
-    );
+    if (args.some((a) => BRANCH_MUTATIONS.test(a))) return BRANCH_THROUGH_API;
     const unseen =
       options.some((o) => o.name === '--input') ||
-      queries.some((o) => (o.name === '-F' || o.name === '--field') && /^query=@/.test(o.value!)) ||
-      queries.some((o) => filled(o.value!)) ||
-      // No query the guard can read: one may come from a field the shell fills in (`-f "$Q"`).
-      (queries.length === 0 && options.some((o) => API_DATA.has(o.name) && filled(o.value ?? '')));
+      options.some(
+        (o) => (o.name === '-F' || o.name === '--field') && /^query=@/.test(o.value ?? ''),
+      ) ||
+      // A field the shell fills in may be the query (gh keeps the last one), unless its own name says otherwise.
+      options.some(
+        (o) =>
+          API_DATA.has(o.name) &&
+          typeof o.value === 'string' &&
+          filled(o.value) &&
+          (/^([A-Za-z_][A-Za-z0-9_[\]]*)=/.exec(o.value)?.[1] ?? 'query') === 'query',
+      );
     return unseen ? GRAPHQL_UNSEEN : null;
   }
   const method =
@@ -552,11 +840,9 @@ function apiMerge(args: readonly string[], fills: (word: string) => boolean): st
       .filter((o) => o.name === '-X' || o.name === '--method')
       .pop()
       ?.value?.toUpperCase() ?? (options.some((o) => API_DATA.has(o.name)) ? 'POST' : 'GET');
-  const writes = method !== 'GET' && method !== 'HEAD';
-  // Extra words the shell fills in may split into options (`gh api <endpoint> $FLAGS`).
-  const extra = positionals.slice(1).some((p) => fills(args[p.index]!));
-  if (endpoint === null || !(writes || extra)) return null;
+  if (endpoint === null || method === 'GET' || method === 'HEAD') return null;
   if (/(^|\/)pulls\/[^/]+\/merge\/?(\?.*)?$/.test(endpoint.value)) return MERGE_THROUGH_PR_MERGE;
+  if (BRANCH_ENDPOINT.test(endpoint.value)) return BRANCH_THROUGH_API;
   return fills(args[endpoint.index]!) ? API_UNSEEN : null;
 }
 
@@ -565,13 +851,21 @@ const isRepoOption = valueOptions('-R', '--repo');
 function checkGh(
   args: string[],
   prReady: (selector: string | null) => Readiness,
-  how: { viaGhSh: boolean; setsRepo: boolean; fills: (word: string) => boolean },
+  how: {
+    viaGhSh: boolean;
+    setsRepo: boolean;
+    fills: (word: string) => boolean;
+    splits: (word: string) => boolean;
+  },
 ): Verdict {
   // gh's own options may come before the subcommand (`gh pr -R o/r merge 3`): find the words that name it.
   const lead = readArgs(args, isRepoOption);
   const [g, a] = lead.positionals;
   const group = g?.value;
   const action = a?.value;
+  // `gh $CMD …` or `gh pr $ACT …`: the guard can't see what runs. (For `gh api` the second word is the endpoint.)
+  if ((g && how.fills(args[g.index]!)) || (a && group !== 'api' && how.fills(args[a.index]!)))
+    return deny(SUBCOMMAND_UNSEEN);
   const rest = args.slice((a ?? g)?.index === undefined ? args.length : (a ?? g)!.index + 1);
   const makesPublic = rest.some(
     (x, i) =>
@@ -586,7 +880,7 @@ function checkGh(
   if (group === 'api' && args.some((x) => /\bprivate=false\b|\bvisibility=public\b/.test(x)))
     return deny(PRIVATE);
   if (group === 'api') {
-    const why = apiMerge(args.slice(g!.index + 1), how.fills);
+    const why = apiMerge(args.slice(g!.index + 1), how.fills, how.splits);
     if (why) return deny(why);
   }
   if (group === 'alias' && action === 'import') return deny(ALIAS_MERGE);
@@ -601,12 +895,15 @@ function checkGh(
       text === '-' ||
       (expansion !== undefined && how.fills(rest[expansion.index]!)) ||
       /^!|\bmerge\b|\bapi\b/.test(text) ||
-      (stands[0]?.value === 'pr' && stands.length < 2)
+      (stands[0]?.value === 'pr' && stands.length < 2) ||
+      // A `$1` placeholder in the subcommand lets the caller pick it (`gh x pr merge 5` for `x` = `$1`).
+      stands.slice(0, 2).some((s) => s.value.includes('$'))
     )
       return deny(ALIAS_MERGE);
   }
   if (action === 'merge' && group !== 'pr') return deny(NOT_PR_MERGE);
   if (group === 'pr' && action === 'merge') {
+    if (rest.some((x) => how.fills(x))) return deny(MERGE_UNSEEN);
     const m = mergeArgs(rest);
     const repoBefore = readArgs(args.slice(0, a!.index), isRepoOption).options.some((o) =>
       isRepoOption(o.name),
@@ -660,16 +957,28 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
   let result: Verdict = ALLOW;
   let cwd = ctx.cwd;
   const outer = ctx.outerExpands === true;
-  for (const part of splitCommands(command)) {
+  const docs = hereDocs(command);
+  // The shell expands `$(…)` and backticks in the body of an unquoted here-document: those commands run.
+  for (const body of docs.expanded)
+    for (const sub of substitutions(body, true)) {
+      const v = checkBash(sub, { ...ctx, outerExpands: outer });
+      if (v.decision === 'deny') return v;
+      if (v.decision === 'ask') result = v;
+    }
+  for (const part of splitCommands(docs.text)) {
     for (const sub of substitutions(part)) {
-      const v = checkBash(sub, { ...ctx, cwd, outerExpands: false });
+      const v = checkBash(sub, { ...ctx, cwd, outerExpands: outer });
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }
     const ws = shellWords(part);
     const p = program(ws.map((w) => w.text));
     if (!p) continue;
-    if (/[$`]/.test(p.name)) return deny(PROGRAM_UNSEEN);
+    const filled = new Set(ws.filter((w) => w.expands).map((w) => w.text));
+    const split = new Set(ws.filter((w) => w.splits).map((w) => w.text));
+    // `$CMD`, `eval $CMD`: the program's own name comes from the shell. (`"$HOME/bin/tool"` names `tool`.)
+    if (/[$`]/.test(p.name) && (outer || filled.has(p.word))) return deny(PROGRAM_UNSEEN);
+    if (p.stdin) return deny(SHELL_STDIN);
     if (p.name === 'cd' || p.name === 'pushd') {
       const to = p.args.find((a) => !a.startsWith('-'));
       cwd = to === undefined ? ctx.home : resolveDir(cwd, ctx.home, to);
@@ -687,11 +996,11 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
     } else if (p.name === 'gh') {
       const dir = cwd;
       const own = resolveDir(cwd, ctx.home, 'scripts/gh.sh');
-      const filled = new Set(ws.filter((w) => w.expands).map((w) => w.text));
       v = checkGh(p.args, (selector) => ctx.prReady(dir, selector), {
         viaGhSh: p.ghSh !== undefined && resolveDir(cwd, ctx.home, p.ghSh) === own,
         setsRepo: /\bGH_REPO=/.test(command),
         fills: (word) => outer || filled.has(word),
+        splits: (word) => outer || split.has(word),
       });
     }
     if (v.decision === 'allow' && writesProtected(p.name, p.args, part)) v = deny(PROTECTED_REASON);
