@@ -171,8 +171,8 @@ Each release after 1.0.0 is one PR, built by the protocol in `docs/process.md`.
 - [x] CI on GitHub Actions (Linux); macOS-only parts listed in `docs/testing.md`
 - [x] Runbook and 13 `dl-` skills, with a test that cross-checks them; issue and PR templates
 - [x] CLAUDE.md refreshed; phases' diary moved to `docs/history/`; CHANGELOG 1.0.0 and 1.1.0; ADR 0013
-- [ ] Private GitHub repository after a history scan; PR with CI green; merged, deployed and tagged `v1.1.0`
-- [ ] Monthly health check scheduled in Claude Desktop
+- [x] Private GitHub repository after a history scan; PR with CI green; merged, deployed and tagged `v1.1.0`
+- [x] Monthly health check scheduled in Claude Desktop
 
 ## Deferred
 

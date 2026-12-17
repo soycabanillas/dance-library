@@ -9,6 +9,7 @@ import {
   setPoint,
   SPEEDS,
   stepSpeed,
+  videoAspectRatio,
 } from '../../src/shared/player.ts';
 
 describe('player logic', () => {
@@ -78,5 +79,13 @@ describe('player logic', () => {
     expect(keyAction({ key: 'f', metaKey: true })).toBeNull();
     expect(keyAction({ key: 'l', ctrlKey: true })).toBeNull();
     expect(keyAction({ key: 'm', altKey: true })).toBeNull();
+  });
+
+  it('CLP-4: a video box gets its shape from the library before the file loads', () => {
+    expect(videoAspectRatio(640, 360)).toBe('auto 640 / 360');
+    expect(videoAspectRatio(1080, 1920)).toBe('auto 1080 / 1920');
+    // Size not known yet: the most common shape, until the file says otherwise.
+    expect(videoAspectRatio(null, null)).toBe('auto 16 / 9');
+    expect(videoAspectRatio(640, 0)).toBe('auto 16 / 9');
   });
 });

@@ -3,6 +3,13 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.1.1] - 2026-12-17
+
+### Fixed
+
+- A video's page no longer jumps a moment after it opens. The player now has the video's shape from the start,
+  so a quick click or tap (for example on "Move to trash") lands where you aimed.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added

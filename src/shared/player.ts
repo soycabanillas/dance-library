@@ -100,3 +100,11 @@ export function keyAction(e: {
       return null;
   }
 }
+
+/**
+ * CSS `aspect-ratio` for a video's box, so the page doesn't move when the browser learns the video's size
+ * (before that it lays the video out as 300×150). `auto` lets the file's own shape win once it is known.
+ */
+export function videoAspectRatio(width: number | null, height: number | null): string {
+  return width && height && width > 0 && height > 0 ? `auto ${width} / ${height}` : 'auto 16 / 9';
+}

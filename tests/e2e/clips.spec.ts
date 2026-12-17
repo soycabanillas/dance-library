@@ -105,3 +105,38 @@ test('CLP-4: delete a video, find it in the trash, restore it; empty the trash',
   expect(((await (await request.get('/api/trash')).json()) as TrashItem[]).length).toBe(0);
   expect((await request.get(`/api/videos/${id}`)).status()).toBe(404);
 });
+
+test('CLP-4: the video page keeps still while the video loads, so "Move to trash" is not missed', async ({
+  page,
+  request,
+}) => {
+  const id = await importIntoInbox(request, unique('steady'));
+  // Hold the video and its preview back, so the page is measured before the browser knows their size.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/media\/[^/]+\/(video|preview)\.mp4/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/#/video/${id}`);
+  const player = page.getByTestId('player-video');
+  const preview = page.locator('video[src*="/preview.mp4"]');
+  const del = page.getByTestId('delete-video');
+  await del.scrollIntoViewIfNeeded();
+  const loaded = (v: typeof player) => v.evaluate((el: HTMLVideoElement) => el.readyState);
+  expect(await loaded(player)).toBe(0);
+  const measure = async () => ({
+    player: (await player.boundingBox())!.height,
+    preview: (await preview.boundingBox())!.height,
+    del: (await del.boundingBox())!.y,
+  });
+  const before = await measure();
+
+  release();
+  await expect.poll(() => loaded(player)).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => loaded(preview)).toBeGreaterThanOrEqual(1);
+  const after = await measure();
+  expect(Math.abs(after.player - before.player)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.preview - before.preview)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.del - before.del)).toBeLessThanOrEqual(1);
+});

@@ -8,6 +8,7 @@ import {
   SPEEDS,
   stepSpeed,
   clampSpeed,
+  videoAspectRatio,
   type AB,
 } from '../../shared/player.ts';
 import type { Marker } from '../../shared/types.ts';
@@ -44,6 +45,8 @@ export function Player({
   parts,
   handleRef,
   onEnded,
+  width = null,
+  height = null,
 }: {
   src: string;
   fps: number | null;
@@ -51,6 +54,9 @@ export function Player({
   parts?: { start: number; end: number }[];
   handleRef?: Ref<PlayerHandle>;
   onEnded?: () => void;
+  /** The video's size from the library, so its box is the right shape before the file loads. */
+  width?: number | null;
+  height?: number | null;
 }) {
   const t = useT();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -253,6 +259,7 @@ export function Player({
         src={src}
         playsInline
         preload="auto"
+        style={{ aspectRatio: videoAspectRatio(width, height) }}
         data-testid="player-video"
         onClick={togglePlay}
         onPlay={() => setPlaying(true)}
