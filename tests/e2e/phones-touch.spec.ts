@@ -171,6 +171,9 @@ test('PHN-3: large player controls, and every practice tool works by touch', asy
   await expectPlaying(video(page));
   await video(page).tap();
   await expect(video(page)).toHaveJSProperty('paused', true);
+  // It played a moment before pausing: back to the start, which the player shows, for the steps below.
+  await video(page).evaluate((v: HTMLVideoElement) => (v.currentTime = 0));
+  await expect(page.getByTestId('time')).toHaveText(/^0:00\.0 \//);
 
   // −5 s / +5 s and frame steps.
   await page.getByRole('button', { name: '+5 s' }).tap();
