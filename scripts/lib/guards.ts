@@ -3,6 +3,7 @@
 // so every rule is unit-tested (tests/unit/guards.test.ts).
 
 import { posix } from 'node:path';
+import { readArgs, valueOptions } from './cli-args.ts';
 import { mergeArgs, type Readiness } from './pr-ready.ts';
 
 export type Verdict =
@@ -46,6 +47,10 @@ const FORCE = 'Force-pushing is never allowed (docs/process.md § 11). Add a new
 const PRIVATE = 'The repository stays private (docs/process.md § 10).';
 const MERGE_THROUGH_PR_MERGE =
   'Merge with `sh scripts/gh.sh pr merge <N> --squash --match-head-commit <head>`, so the readiness check runs (docs/process.md § 11).';
+const MERGE_THROUGH_GH_SH =
+  "Merge with `sh scripts/gh.sh pr merge …`: it runs as the owner of origin and always in this folder's repository, the one the readiness check reads (docs/process.md § 11).";
+const GRAPHQL_UNSEEN =
+  'Put the GraphQL query on the command line (`-f query=…`), not in a file or stdin, so the guard can see it is not a merge (docs/process.md § 11).';
 const MERGE_OTHER_REPO =
   "Merge only this repository's PRs, from its folder, without -R/--repo or GH_REPO, so the readiness check reads the PR that gets merged (docs/process.md § 11).";
 const oldBranch = (b: string) =>
@@ -145,7 +150,7 @@ const PREFIX_WORDS = new Set([
 ]);
 
 /** The program a simple command runs, after `VAR=value`, `env`, `sudo` and the like; `sh scripts/gh.sh` → `gh`. */
-export function program(w: string[]): { name: string; args: string[] } | null {
+export function program(w: string[]): { name: string; args: string[]; viaGhSh?: boolean } | null {
   let i = 0;
   while (i < w.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[i]!) || PREFIX_WORDS.has(w[i]!))) i++;
   const v = w.slice(i);
@@ -157,7 +162,7 @@ export function program(w: string[]): { name: string; args: string[] } | null {
     args = args.slice(1);
   }
   const base = first.split('/').pop()!;
-  return { name: base === 'gh.sh' ? 'gh' : base, args };
+  return base === 'gh.sh' ? { name: 'gh', args, viaGhSh: true } : { name: base, args };
 }
 
 export interface GitCall {
@@ -362,7 +367,8 @@ function checkGit(call: GitCall, branch: string | null, remoteHasMain: () => boo
   return ALLOW;
 }
 
-const API_VALUE_OPTS = new Set([
+/** The options of `gh api` that take a value (gh 2.x). */
+const API_VALUE_OPTIONS = valueOptions(
   '-X',
   '--method',
   '-f',
@@ -380,65 +386,72 @@ const API_VALUE_OPTS = new Set([
   '--cache',
   '-p',
   '--preview',
-]);
-const API_DATA_OPTS = new Set(['-f', '--raw-field', '-F', '--field', '--input']);
+);
+const API_DATA = new Set(['-f', '--raw-field', '-F', '--field', '--input']);
 
-/** Reads `gh api <args>`: the endpoint, and the method it uses (POST when it sends fields, else GET). */
-function apiCall(args: readonly string[]): { endpoint: string | null; method: string } {
-  let endpoint: string | null = null;
-  let method: string | null = null;
-  let sends = false;
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    const eq = a.startsWith('--') ? a.indexOf('=') : -1;
-    const name = eq > 0 ? a.slice(0, eq) : /^-[XfFHqtp]./.test(a) ? a.slice(0, 2) : a;
-    const inline = eq > 0 ? a.slice(eq + 1) : name !== a ? a.slice(2) : null;
-    if (API_VALUE_OPTS.has(name)) {
-      const value = inline ?? args[++i] ?? '';
-      if (name === '-X' || name === '--method') method = value.toUpperCase();
-      if (API_DATA_OPTS.has(name)) sends = true;
-    } else if (a.startsWith('-')) continue;
-    else endpoint ??= a;
+/** Whether `gh api <args>` merges a PR, or could without the guard seeing it. Null when it doesn't. */
+function apiMerge(args: readonly string[]): string | null {
+  const { positionals, options } = readArgs(args, API_VALUE_OPTIONS);
+  const endpoint = positionals[0]?.value ?? null;
+  if (endpoint === 'graphql') {
+    if (args.some((a) => /\b(mergePullRequest|enablePullRequestAutoMerge)\b/.test(a)))
+      return MERGE_THROUGH_PR_MERGE;
+    const unseen = options.some(
+      (o) =>
+        o.name === '--input' ||
+        ((o.name === '-F' || o.name === '--field') && /^[^=]*=@/.test(o.value ?? '')),
+    );
+    return unseen ? GRAPHQL_UNSEEN : null;
   }
-  return { endpoint, method: method ?? (sends ? 'POST' : 'GET') };
-}
-
-/** Whether `gh api <args>` merges a PR (REST `PUT …/pulls/N/merge`, or a GraphQL merge mutation). */
-function apiMerges(args: readonly string[]): boolean {
-  const { endpoint, method } = apiCall(args);
-  if (endpoint === 'graphql')
-    return args.some((a) => /\b(mergePullRequest|enablePullRequestAutoMerge)\b/.test(a));
-  return (
-    endpoint !== null &&
+  const method =
+    options
+      .filter((o) => o.name === '-X' || o.name === '--method')
+      .pop()
+      ?.value?.toUpperCase() ?? (options.some((o) => API_DATA.has(o.name)) ? 'POST' : 'GET');
+  return endpoint !== null &&
     /(^|\/)pulls\/\d+\/merge\/?(\?.*)?$/.test(endpoint) &&
     method !== 'GET' &&
     method !== 'HEAD'
-  );
+    ? MERGE_THROUGH_PR_MERGE
+    : null;
 }
+
+const isRepoOption = valueOptions('-R', '--repo');
 
 function checkGh(
   args: string[],
   prReady: (selector: string | null) => Readiness,
-  setsRepo: boolean,
+  how: { viaGhSh: boolean; setsRepo: boolean },
 ): Verdict {
-  const [group, action] = args;
-  const rest = args.slice(2);
+  // gh's own options may come before the subcommand (`gh pr -R o/r merge 3`): find the words that name it.
+  const lead = readArgs(args, isRepoOption);
+  const [g, a] = lead.positionals;
+  const group = g?.value;
+  const action = a?.value;
+  const rest = args.slice((a ?? g)?.index === undefined ? args.length : (a ?? g)!.index + 1);
   const makesPublic = rest.some(
-    (a, i) =>
-      a === '--public' ||
-      a === '--visibility=public' ||
-      (a === '--visibility' && rest[i + 1] === 'public'),
+    (x, i) =>
+      x === '--public' ||
+      x === '--visibility=public' ||
+      (x === '--visibility' && rest[i + 1] === 'public'),
   );
   if (group === 'repo' && (action === 'create' || action === 'edit') && makesPublic)
     return deny(PRIVATE);
   if (group === 'repo' && action === 'delete')
     return deny('Deleting the repository is never done from Claude Code.');
-  if (group === 'api' && rest.some((a) => /\bprivate=false\b|\bvisibility=public\b/.test(a)))
+  if (group === 'api' && args.some((x) => /\bprivate=false\b|\bvisibility=public\b/.test(x)))
     return deny(PRIVATE);
-  if (group === 'api' && apiMerges(args.slice(1))) return deny(MERGE_THROUGH_PR_MERGE);
+  if (group === 'api') {
+    const why = apiMerge(args.slice(g!.index + 1));
+    if (why) return deny(why);
+  }
   if (group === 'pr' && action === 'merge') {
     const m = mergeArgs(rest);
-    if (m.repo !== null || setsRepo) return deny(MERGE_OTHER_REPO);
+    const repoBefore = readArgs(args.slice(0, a!.index), isRepoOption).options.some((o) =>
+      isRepoOption(o.name),
+    );
+    if (m.repo !== null || repoBefore || how.setsRepo) return deny(MERGE_OTHER_REPO);
+    if (!how.viaGhSh) return deny(MERGE_THROUGH_GH_SH);
     const r = prReady(m.selector);
     const pr = r.number ? `PR #${r.number}` : 'The PR';
     if (!r.ready)
@@ -500,7 +513,10 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
       }
     } else if (p.name === 'gh') {
       const dir = cwd;
-      v = checkGh(p.args, (selector) => ctx.prReady(dir, selector), /\bGH_REPO=/.test(command));
+      v = checkGh(p.args, (selector) => ctx.prReady(dir, selector), {
+        viaGhSh: p.viaGhSh === true,
+        setsRepo: /\bGH_REPO=/.test(command),
+      });
     }
     if (v.decision === 'allow' && writesProtected(p.name, p.args, part)) v = deny(PROTECTED_REASON);
     if (v.decision === 'deny') return v;

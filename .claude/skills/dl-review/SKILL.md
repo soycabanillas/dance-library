@@ -24,8 +24,9 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
   `git worktree add --detach <scratchpad>/review-<N>-<H short> <H>`. It has no `node_modules`; reviewers read, CI
   runs the checks. Remove it at the end (`git worktree remove <path>`).
 - **Kind:**
-  - **docs-only:** every changed file ends in `.md` (docs, README, CHANGELOG, skills' `SKILL.md`), and fewer than
-    100 files changed (GitHub lists only the first 100 to the merge check). Only the rules reviewer runs.
+  - **docs-only:** every changed file ends in `.md` (docs, README, CHANGELOG, skills' `SKILL.md`), fewer than 100
+    files changed (GitHub lists only the first 100), and no file was renamed to `.md` from another name
+    (`git diff --name-status <B> <H>`). Only the rules reviewer runs.
   - **code:** anything else. Both reviewers run. `/code-review` runs at `high` when the PR changes what the app runs
     (`npm run check:release -- --base origin/main` says "changes the app"), else at `medium`. `max` and `ultra`
     only when the user asks for them.
@@ -52,7 +53,8 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
   bug-reviewed commit `X` with the changes since then applied and not committed, and reviews those:
   `git worktree add --detach <scratchpad>/review-<N>-<H short>-bugs <X>`, then in it
   `git diff --binary <X> <H> | git apply --index`. Check `git diff --quiet <H>` (the files are exactly `H`'s). If
-  `main` was merged into the branch since `X`, do a full review instead: the diff would carry `main`'s changes.
+  `main` or the base was merged into the branch since `X`, do a full review instead: the diff would carry their
+  changes.
 - Prompt (`<what>` is `the PR's branch <branch>, whose tip is <H>, compared with origin/main` for a full review, or
   `the uncommitted changes: the commits from <X short> to <H short>` for a delta review; `<args>` is
   `<level> <branch>` or just `<level>`):
@@ -83,8 +85,9 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
 - Run `npm run check:fast` (and `npm run verify` if the fixes touch the app), push, wait for CI.
 - **Delta review:** commits after the reviewed one need a review of just those commits (`{{BASE}}` = the reviewed
   commit), by the same reviewers (the bug reviewer only if the new commits have code). The merge check accepts the
-  last bug review when the branch's own commits since it change only Markdown; merges of `main` or of the stacked
-  base don't count as the branch's own (`git log --first-parent --no-merges`).
+  latest bug review when the branch changed only Markdown since it. A clean merge of `main` or of the PR's base
+  doesn't count; a rename of code to `.md`, edits made inside a merge, and a merge of any other branch do
+  (`docs/process.md` § 11, note 5).
   - After fix commits: **one more round at most.** Findings left after it go to the user at the merge gate.
   - A clean merge of `main`, or of the PR this one is stacked on, gets the rules reviewer alone and doesn't count
     as that round.

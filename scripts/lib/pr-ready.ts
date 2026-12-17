@@ -2,6 +2,7 @@
 // and an independent review (/dl-review) recorded for exactly that head. Pure rules plus a lookup that takes the
 // GitHub call and the git history as parameters, so the guard in scripts/lib/guards.ts and scripts/check-pr-ready.ts
 // share them and tests/unit/pr-ready.test.ts covers success, failure and timeout without the network.
+import { readArgs, valueOptions } from './cli-args.ts';
 
 export interface PrCheck {
   /** Check run name or status context. */
@@ -21,6 +22,13 @@ export interface PrFacts {
   checks: PrCheck[];
   comments: string[];
   files: string[];
+  /** The branch the PR merges into, and its tip. */
+  base: BaseRef;
+}
+
+export interface BaseRef {
+  name: string;
+  oid: string;
 }
 
 export interface Readiness {
@@ -34,11 +42,17 @@ export interface Readiness {
 }
 
 /**
- * The files that the branch's own commits changed between two commits (`git log --first-parent --no-merges
- * --name-only from..to`), so merges of main or of a stacked base don't count. Throws when `from` isn't in the
- * history of `to` or the history can't be read.
+ * What the branch's own work changed, read from git (scripts/guards/gh-helpers.ts). Renames count as a deletion
+ * and an addition, so code renamed to `.md` is still code. A merge counts with the files it changes, unless it is
+ * a clean merge of commits already on `main` or on the PR's base. Each throws when it can't tell, so callers fail
+ * closed.
  */
-export type ChangedFiles = (from: string, to: string) => string[];
+export interface History {
+  /** Files changed from `from` (which must be in the history of `to`) to `to`. */
+  changedSince(from: string, to: string, base: BaseRef): string[];
+  /** Files changed since the branch left its base (`git merge-base <base> <to>`). */
+  changedOnBranch(to: string, base: BaseRef): string[];
+}
 
 export const REVIEW_HEADING = '## Independent review';
 
@@ -47,7 +61,7 @@ export const GH_FILES_CAP = 100;
 
 const HEADERS = { rules: '**Rules review**', bugs: '**Bug review**' } as const;
 const MARKER =
-  /^\s*<!--\s*dl-review:(rules|bugs):([0-9a-f]{7,40})\s*-->[ \t]*\r?\n[ \t]*(\*\*(?:Rules|Bug) review\*\*)/;
+  /^\s*<!--\s*dl-review:(rules|bugs):([0-9a-fA-F]{7,64})\s*-->[ \t]*\r?\n[ \t]*(\*\*(?:Rules|Bug) review\*\*)/;
 
 /**
  * The reviewers' comments: each starts with a hidden marker, `<!-- dl-review:rules:<sha> -->` or
@@ -64,20 +78,30 @@ export function reviewMarkers(comments: readonly string[]): { rules: string[]; b
   return found;
 }
 
-/** The text of the description's "Independent review" section, without HTML comments, or null when missing. */
+/**
+ * The text of the description's "Independent review" section (a line that is exactly the heading), up to the next
+ * `## ` heading outside a code block, without HTML comments; null when missing.
+ */
 export function reviewSection(body: string): string | null {
-  const text = body.replace(/\r\n/g, '\n');
-  const start = text.indexOf(`\n${REVIEW_HEADING}`);
-  const at = text.startsWith(REVIEW_HEADING) ? 0 : start < 0 ? -1 : start + 1;
-  if (at < 0) return null;
-  const rest = text.slice(at + REVIEW_HEADING.length);
-  const end = rest.search(/^## /m);
-  return (end < 0 ? rest : rest.slice(0, end)).replace(/<!--[\s\S]*?-->/g, '').trim();
+  const lines = body.replace(/\r\n/g, '\n').split('\n');
+  const start = lines.findIndex((l) => l.trimEnd() === REVIEW_HEADING);
+  if (start < 0) return null;
+  const section: string[] = [];
+  let fence = false;
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    else if (!fence && line.startsWith('## ')) break;
+    section.push(line);
+  }
+  return section
+    .join('\n')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .trim();
 }
 
 /** `Reviewed commit: <sha>` in the review section. */
 export function reviewedCommit(section: string): string | null {
-  return /^Reviewed commit:\s*`?([0-9a-f]{7,40})`?\s*$/im.exec(section)?.[1] ?? null;
+  return /^Reviewed commit:\s*`?([0-9a-fA-F]{7,64})`?\s*$/im.exec(section)?.[1] ?? null;
 }
 
 const isMarkdown = (f: string) => f.toLowerCase().endsWith('.md');
@@ -95,40 +119,54 @@ const sameCommit = (short: string, full: string) =>
 
 const GREEN = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL']);
 
+const firstLine = (e: unknown) => (e instanceof Error ? e.message : String(e)).split('\n')[0]!;
+
 /**
- * Whether a bug review covers `head`: one of its markers names the head, or names a commit after which the branch
+ * Whether the latest bug review covers `head`: it names the head, or a commit after which the branch's own work
  * changed only Markdown (docs/process.md § 6: a delta of docs needs the rules reviewer alone). Null when covered,
  * else the problem. Fails closed: history that can't be read means "not covered".
  */
 function bugReviewGap(
   bugs: readonly string[],
   head: string,
-  changed?: ChangedFiles,
+  base: BaseRef,
+  history?: History,
 ): string | null {
   const short = head.slice(0, 7);
   if (bugs.length === 0)
     return 'The PR has code, but no bug review comment (/code-review) is on it.';
-  if (bugs.some((s) => sameCommit(s, head))) return null;
-  const latest = bugs[bugs.length - 1]!.slice(0, 7);
-  if (!changed)
-    return `The bug review is of ${latest}, not of the head ${short}: review the commits since (/dl-review).`;
-  let firstCode: string | undefined;
-  let error: string | undefined;
-  for (const sha of [...bugs].reverse()) {
-    try {
-      const code = changed(sha, head).find((f) => !isMarkdown(f));
-      if (code === undefined) return null;
-      firstCode ??= `${sha.slice(0, 7)} (${code})`;
-    } catch (e) {
-      error ??= `${sha.slice(0, 7)}: ${(e instanceof Error ? e.message : String(e)).split('\n')[0]}`;
-    }
+  const latest = bugs[bugs.length - 1]!;
+  if (sameCommit(latest, head)) return null;
+  const at = latest.slice(0, 7);
+  if (!history)
+    return `The latest bug review is of ${at}, not of the head ${short}: review the commits since (/dl-review).`;
+  try {
+    const code = history.changedSince(latest, head, base).find((f) => !isMarkdown(f));
+    if (code === undefined) return null;
+    return `Code changed since the bug review of ${at} (${code}): review the commits since (/dl-review).`;
+  } catch (e) {
+    return `Couldn't tell what changed since the bug review of ${at} (${firstLine(e)}). Fetch and try again.`;
   }
-  return firstCode
-    ? `Code changed since the bug review of ${firstCode}: review the commits since (/dl-review).`
-    : `Couldn't tell what changed since the bug review (${error ?? latest}). Fetch and try again.`;
 }
 
-export function evaluateReadiness(pr: PrFacts, changed?: ChangedFiles): Readiness {
+/**
+ * Whether the PR changes only Markdown: GitHub's file list says so, and, when the history is known, so does git
+ * (GitHub lists a renamed file only under its new name). Returns the problem when git can't tell.
+ */
+function docsOnly(pr: PrFacts, history?: History): { docs: boolean; problem?: string } {
+  if (!isDocsOnly(pr.files)) return { docs: false };
+  if (!history) return { docs: true };
+  try {
+    return { docs: history.changedOnBranch(pr.headRefOid, pr.base).every(isMarkdown) };
+  } catch (e) {
+    return {
+      docs: false,
+      problem: `Couldn't confirm from git that the PR changes only Markdown (${firstLine(e)}). Fetch and try again.`,
+    };
+  }
+}
+
+export function evaluateReadiness(pr: PrFacts, history?: History): Readiness {
   const problems: string[] = [];
   const head = pr.headRefOid;
   const short = head.slice(0, 7);
@@ -161,8 +199,10 @@ export function evaluateReadiness(pr: PrFacts, changed?: ChangedFiles): Readines
   const markers = reviewMarkers(pr.comments);
   if (!markers.rules.some((s) => sameCommit(s, head)))
     problems.push(`No rules review comment for ${short} on the PR (run /dl-review).`);
-  if (!isDocsOnly(pr.files)) {
-    const gap = bugReviewGap(markers.bugs, head, changed);
+  const kind = docsOnly(pr, history);
+  if (kind.problem) problems.push(kind.problem);
+  else if (!kind.docs) {
+    const gap = bugReviewGap(markers.bugs, head, pr.base, history);
     if (gap) problems.push(gap);
   }
 
@@ -175,7 +215,8 @@ export function evaluateReadiness(pr: PrFacts, changed?: ChangedFiles): Readines
 /** Runs `gh <args>` and returns its stdout. Throws on failure or timeout. */
 export type GhRunner = (args: string[], timeoutMs: number) => string;
 
-export const PR_FIELDS = 'number,state,isDraft,headRefOid,body,statusCheckRollup,comments,files';
+export const PR_FIELDS =
+  'number,state,isDraft,headRefOid,baseRefName,baseRefOid,body,statusCheckRollup,comments,files';
 
 interface GhCheck {
   __typename?: string;
@@ -209,9 +250,14 @@ export function parsePrJson(json: string): PrFacts {
     !/^[0-9a-f]{40,64}$/i.test(p.headRefOid) ||
     typeof p.state !== 'string' ||
     typeof p.isDraft !== 'boolean' ||
+    typeof p.baseRefName !== 'string' ||
+    typeof p.baseRefOid !== 'string' ||
+    !/^[0-9a-f]{40,64}$/i.test(p.baseRefOid) ||
     !(typeof p.body === 'string' || p.body === null || p.body === undefined)
   )
-    throw new Error("GitHub answered without the PR's number, state, draft flag or head commit");
+    throw new Error(
+      "GitHub answered without the PR's number, state, draft flag, head commit or base branch",
+    );
   return {
     number: p.number,
     state: p.state,
@@ -226,6 +272,7 @@ export function parsePrJson(json: string): PrFacts {
     }),
     comments: listOr(p.comments, 'comments').map((c) => textOf(c, 'body')),
     files: listOr(p.files, 'files').map((f) => textOf(f, 'path')),
+    base: { name: p.baseRefName, oid: p.baseRefOid },
   };
 }
 
@@ -238,11 +285,11 @@ export function lookupReadiness(
   run: GhRunner,
   selector: string | null,
   timeoutMs = 10_000,
-  changed?: ChangedFiles,
+  history?: History,
 ): Readiness {
   try {
     const args = ['pr', 'view', ...(selector === null ? [] : [selector]), '--json', PR_FIELDS];
-    return evaluateReadiness(parsePrJson(run(args, timeoutMs)), changed);
+    return evaluateReadiness(parsePrJson(run(args, timeoutMs)), history);
   } catch (e) {
     const err = e as { code?: string; signal?: string; message?: string; stderr?: unknown };
     const raw = err.stderr;
@@ -271,7 +318,8 @@ export interface MergeArgs {
   repo: string | null;
 }
 
-const MERGE_VALUE_OPTS = new Set([
+/** The options of `gh pr merge` that take a value (gh 2.x). */
+export const MERGE_VALUE_OPTIONS = valueOptions(
   '-t',
   '--subject',
   '-b',
@@ -283,25 +331,18 @@ const MERGE_VALUE_OPTS = new Set([
   '--match-head-commit',
   '-R',
   '--repo',
-]);
+);
 
-/** Reads the arguments of `gh pr merge <args>`, in the forms `--opt value`, `--opt=value` and `-Xvalue`. */
+/** Reads the arguments of `gh pr merge <args>` as gh does (scripts/lib/cli-args.ts), clusters like `-sR` included. */
 export function mergeArgs(args: readonly string[]): MergeArgs {
-  const out: MergeArgs = { selector: null, matchHeadCommit: null, repo: null };
-  const take = (name: string, value: string) => {
-    if (name === '--match-head-commit') out.matchHeadCommit = value;
-    if (name === '-R' || name === '--repo') out.repo = value;
+  const { positionals, options } = readArgs(args, MERGE_VALUE_OPTIONS);
+  const last = (...names: string[]) =>
+    options.filter((o) => names.includes(o.name)).pop()?.value ?? null;
+  return {
+    selector: positionals[0]?.value ?? null,
+    matchHeadCommit: last('--match-head-commit'),
+    repo: last('-R', '--repo'),
   };
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    const eq = a.startsWith('--') ? a.indexOf('=') : -1;
-    if (eq > 0 && MERGE_VALUE_OPTS.has(a.slice(0, eq))) take(a.slice(0, eq), a.slice(eq + 1));
-    else if (MERGE_VALUE_OPTS.has(a)) take(a, args[++i] ?? '');
-    else if (/^-[tbFAR]./.test(a)) take(a.slice(0, 2), a.slice(2));
-    else if (a.startsWith('-')) continue;
-    else out.selector ??= a;
-  }
-  return out;
 }
 
 /** The PR `gh pr merge <args>` names (see mergeArgs). */
