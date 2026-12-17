@@ -29,7 +29,8 @@ Skill: `/dl-help`. Not sure which skill fits? Type `/dl-help` with what you want
 to and starts the right skill with your words.
 
 - `docs/working-with-claude.md` is the guide: which skill for which situation, request templates, what to check at
-  the spec and merge gates, reviewing a PR from the phone, models and parallel sessions, and what never to do.
+  the spec and merge gates, reviewing a PR from the phone, models and parallel sessions (their browser tests take
+  turns: fixed ports), and what never to do.
 - The same guide is a **private page** in Claude that you can bookmark on the phone. Claude republishes it after
   any merge that changes the guide (`/dl-deploy`); the page's address is kept on this Mac only, outside the
   repository (`.git/info/artifact-pages.json`).

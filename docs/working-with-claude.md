@@ -171,6 +171,18 @@ Keep `max` effort for something a `high` attempt couldn't solve.
   are fine when they touch different things (a bug on the player and a docs fix); not when they change the same screen
   or files. Only one PR is merged and deployed at a time. Option-click a session in the sidebar (or right-click ›
   Open in › Split view) to see two side by side.
+- **Browser tests take turns.** They use fixed ports, so only one session at a time can run them (`npm run verify`
+  or `npm run test:e2e`):
+  - `chrome` 4799, `webkit` 4797, `iphone` 4796, `pixel` 4795 (`playwright.config.ts`);
+  - 4798 for the restore test's second server;
+  - 4748 and 5173 for `npm run dev`.
+
+  A run started while another session's run holds the ports stops at once ("… is already used"); the session runs
+  it again once the other has finished. Parallel sessions are fine for writing code, specs and reviews, but their
+  browser-test runs go one after the other, so a session can be ready for "merge" later than you expect.
+
+- **A busy Mac slows every session.** Another project's tests or the iOS Simulator can load the Mac so much that the
+  pre-commit hook's git checks time out. Close what you don't need before starting several sessions.
 
 ## 7. Never
 
