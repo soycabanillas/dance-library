@@ -22,7 +22,7 @@ describe('login item', () => {
     const xml = renderPlist({
       node: '/opt/homebrew/bin/node',
       projectDir: '/Users/someone/Dance & Videos',
-      logDir: '/Users/someone/Movies/Dance Library/logs',
+      logDir: '/Users/someone/Library/Logs/Dance Library',
       path: servicePath('/opt/homebrew/bin'),
     });
     const file = join(dir, `${LABEL}.plist`);
@@ -40,7 +40,8 @@ describe('login item', () => {
       WorkingDirectory: '/Users/someone/Dance & Videos',
       RunAtLoad: true,
       KeepAlive: true,
-      StandardOutPath: '/Users/someone/Movies/Dance Library/logs/service.out.log',
+      StandardOutPath: '/Users/someone/Library/Logs/Dance Library/service.out.log',
+      StandardErrorPath: '/Users/someone/Library/Logs/Dance Library/service.err.log',
       EnvironmentVariables: { NODE_ENV: 'production' },
     });
     const env = json.EnvironmentVariables as { PATH: string };
@@ -49,6 +50,31 @@ describe('login item', () => {
       '/usr/local/bin',
       '/usr/bin',
     ]);
+  });
+
+  it('MAC-1: it starts again after a restart: launchd writes its own output to ~/Library/Logs/Dance Library, never into the library', () => {
+    // launchd opens these two files itself, before the app runs. Files it creates in ~/Movies get a macOS access label
+    // (com.apple.macl), and after a restart it can't open them again: the service fails with exit code 78.
+    dir = mkdtempSync(join(tmpdir(), 'dl-plist-'));
+    const home = join(dir, 'home');
+    const library = join(dir, 'library');
+    const run = spawnSync(process.execPath, ['scripts/launchd/render-plist.ts'], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, DL_LIBRARY_ROOT: library },
+    });
+    expect(run.status, run.stderr).toBe(0);
+    const value = (key: string) =>
+      new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`).exec(run.stdout)?.[1];
+    const logs = join(home, 'Library', 'Logs', 'Dance Library');
+    expect(value('StandardOutPath')).toBe(join(logs, 'service.out.log'));
+    expect(value('StandardErrorPath')).toBe(join(logs, 'service.err.log'));
+    expect(run.stdout).not.toContain(library);
+    // The install script creates the folder those paths name before it loads the service.
+    const install = readFileSync('scripts/launchd/install-login-item.sh', 'utf8');
+    expect(install).toMatch(
+      /LOG_DIR=\$\(dirname "\$\(plutil -extract StandardOutPath raw "\$PLIST"\)"\)/,
+    );
+    expect(install).toMatch(/mkdir -p "\$LOG_DIR"/);
   });
 
   it('MAC-1: the plist points at the Homebrew node symlink so upgrades keep working', () => {

@@ -51,7 +51,8 @@ sh scripts/launchd/uninstall-login-item.sh
 ```
 
 The agent runs `node src/server/main.ts` from this folder with Homebrew on its `PATH`; its own output goes to
-`<library>/logs/service.out.log` and `service.err.log`. In Safari, File › Add to Dock turns
+`~/Library/Logs/Dance Library/service.out.log` and `service.err.log`, outside the library, so that it starts again
+after the Mac restarts (MAC-1). The app's own log is `<library>/logs/app.log`. In Safari, File › Add to Dock turns
 <http://localhost:4747> into a Dock app.
 
 ### Collections (your YouTube and Instagram lists)

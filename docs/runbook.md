@@ -195,8 +195,9 @@ Skill: `/dl-fix-downloads`. YouTube or Instagram downloads, links or collection 
 
 Skill: `/dl-troubleshoot`. Claude looks first and asks before restarting anything.
 
-- **The app doesn't answer:** `npm run health`; the login item's state; `<library>/logs/service.err.log`. With your
-  OK, `sh scripts/launchd/install-login-item.sh` rebuilds and restarts it.
+- **The app doesn't answer:** `npm run health`; the login item's state; `~/Library/Logs/Dance Library/service.err.log`
+  (the login item's own output, outside the library). With your OK, `sh scripts/launchd/install-login-item.sh`
+  rebuilds and restarts it.
 - **Logs:** `<library>/logs/app.log` (moves to `app.1.log` above 5 MB). `info` and `warn` lines are normal; `error`
   lines are not. Diagnostics shows the latest lines.
 - **A phone can't reach the app:** the Mac on and awake, Tailscale connected on both. Settings › Phones shows the
