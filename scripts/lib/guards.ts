@@ -52,7 +52,13 @@ const MERGE_THROUGH_GH_SH =
 const GRAPHQL_UNSEEN =
   "Write the GraphQL query itself on the command line (`-f query='…'`), not from a file, stdin, a variable or `$(…)`, so the guard can see it is not a merge (docs/process.md § 11).";
 const ALIAS_MERGE =
-  "A gh alias that merges, calls the API or runs a shell, or aliases imported from a file the guard can't read, would skip the readiness check on `gh pr merge` (docs/process.md § 11).";
+  "A gh alias the guard can't read (from stdin, a file or a variable), or one that merges, calls the API, runs a shell or stands for `gh pr`, would skip the readiness check on `gh pr merge` (docs/process.md § 11).";
+const NOT_PR_MERGE =
+  'Only `gh pr merge` merges: another `gh <name> merge` is an alias, which would skip the readiness check (docs/process.md § 11).';
+const API_UNSEEN =
+  'Write the endpoint of a `gh api` call that writes on the command line, not in a variable or `$(…)`, so the guard can see it is not a merge (docs/process.md § 11).';
+const PROGRAM_UNSEEN =
+  "The shell fills in the program this command runs (a variable or `$(…)`), so the guard can't check it: write the command itself (docs/process.md § 11).";
 const MERGE_OTHER_REPO =
   "Merge only this repository's PRs, by number from its folder, without a URL, -R/--repo or GH_REPO, so the readiness check reads the PR that gets merged (docs/process.md § 11).";
 const oldBranch = (b: string) =>
@@ -102,18 +108,31 @@ export function splitCommands(line: string): string[] {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
+/** One word of a simple command: its text without quotes, and whether the shell fills in part of it. */
+export interface ShellWord {
+  text: string;
+  /** `$NAME`, `${…}`, `$(…)` or backticks outside single quotes. */
+  expands: boolean;
+}
+
 /** Splits one simple command into words, removing quotes. `$(…)` and backticks are kept as plain text. */
-export function words(cmd: string): string[] {
-  const out: string[] = [];
+export function shellWords(cmd: string): ShellWord[] {
+  const out: ShellWord[] = [];
   let cur = '';
   let has = false;
+  let fills = false;
   let quote: '"' | "'" | null = null;
+  const substitutes = (i: number) =>
+    cmd[i] === '`' || (cmd[i] === '$' && /[A-Za-z_{(0-9@*#?!-]/.test(cmd[i + 1] ?? ''));
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i]!;
     if (quote) {
       if (c === quote) quote = null;
       else if (c === '\\' && quote === '"' && i + 1 < cmd.length) cur += cmd[++i]!;
-      else cur += c;
+      else {
+        if (quote === '"' && substitutes(i)) fills = true;
+        cur += c;
+      }
       continue;
     }
     if (c === '"' || c === "'") {
@@ -127,16 +146,23 @@ export function words(cmd: string): string[] {
       continue;
     }
     if (/\s/.test(c)) {
-      if (has) out.push(cur);
+      if (has) out.push({ text: cur, expands: fills });
       cur = '';
       has = false;
+      fills = false;
       continue;
     }
+    if (substitutes(i)) fills = true;
     cur += c;
     has = true;
   }
-  if (has) out.push(cur);
+  if (has) out.push({ text: cur, expands: fills });
   return out;
+}
+
+/** Splits one simple command into words, removing quotes. `$(…)` and backticks are kept as plain text. */
+export function words(cmd: string): string[] {
+  return shellWords(cmd).map((w) => w.text);
 }
 
 const PREFIX_WORDS = new Set([
@@ -149,26 +175,35 @@ const PREFIX_WORDS = new Set([
   'builtin',
   '(',
   '{',
+  // Shell keywords that a command may follow: `if gh …; then gh …; fi`, `while …; do gh …; done`.
+  'if',
+  'then',
+  'else',
+  'elif',
+  'do',
+  'while',
+  'until',
+  '!',
 ]);
 
 /** What a simple command runs (see program). */
 export interface Program {
   name: string;
   args: string[];
-  /** For `gh.sh`: the script's path as written, to check it is this repository's `scripts/gh.sh`. */
+  /** For `gh.sh`: the script's path as written, to check it is `scripts/gh.sh` of the folder the command runs in. */
   ghSh?: string;
   /** For `sh -c '…'`, `bash -ec '…'` or `eval …`: the command string the shell runs, checked like any command. */
   script?: string;
 }
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
-/** Shell options that take a value (`-o pipefail`, `+O extglob`). */
-const SHELL_VALUE_OPTS = new Set(['-o', '+o', '-O', '+O']);
+/** A shell's long options that take a value (`bash --rcfile <file>`). */
+const SHELL_LONG_VALUE_OPTS = new Set(['--rcfile', '--init-file']);
 
 /**
- * The program a simple command runs, after `VAR=value`, `env`, `sudo` and the like. A shell's own options are
- * skipped (`sh -e scripts/gh.sh …` runs `gh.sh`); `sh -c '…'` and `eval …` hand back the command string to check;
- * `sh scripts/gh.sh` → `gh`.
+ * The program a simple command runs, after `VAR=value`, `env`, `sudo`, `if`, `do` and the like. A shell's own
+ * options are skipped (`bash -euo pipefail scripts/gh.sh …` runs `gh.sh`); `sh -c '…'` and `eval …` hand back the
+ * command string to check; `sh scripts/gh.sh`, `. scripts/gh.sh` and `source scripts/gh.sh` → `gh`.
  */
 export function program(w: string[]): Program | null {
   let i = 0;
@@ -178,15 +213,23 @@ export function program(w: string[]): Program | null {
   let first = v[0]!.replace(/^\(+/, '');
   let args = v.slice(1);
   if (first === 'eval') return { name: 'eval', args, script: args.join(' ') };
-  if (SHELLS.has(first.split('/').pop()!)) {
+  if ((first === '.' || first === 'source') && args[0] !== undefined) {
+    first = args[0];
+    args = args.slice(1);
+  } else if (SHELLS.has(first.split('/').pop()!)) {
     let j = 0;
     let runsString = false;
     while (j < args.length && /^[-+]/.test(args[j]!)) {
       const o = args[j]!;
       j++;
       if (o === '--' || o === '-') break;
-      if (SHELL_VALUE_OPTS.has(o)) j++;
-      else if (/^-[A-Za-z]*c[A-Za-z]*$/.test(o)) runsString = true;
+      if (o.startsWith('--')) {
+        if (SHELL_LONG_VALUE_OPTS.has(o)) j++;
+        continue;
+      }
+      // A cluster such as `-euo pipefail` or `-co pipefail`: each o or O takes the next word as its value.
+      if (o[0] === '-' && o.includes('c')) runsString = true;
+      j += (o.slice(1).match(/[oO]/g) ?? []).length;
     }
     if (runsString) return { name: first, args, script: args[j] ?? '' };
     if (args[j] !== undefined) {
@@ -217,6 +260,40 @@ export function expands(part: string): boolean {
     else if (c === '$' && /[A-Za-z_{(0-9@*#?!-]/.test(part[i + 1] ?? '')) return true;
   }
   return false;
+}
+
+/** The commands inside `$(…)` and backticks of `part`, outside single quotes, so they are checked too. */
+export function substitutions(part: string): string[] {
+  const out: string[] = [];
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < part.length; i++) {
+    const c = part[i]!;
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      continue;
+    }
+    if (c === '\\') {
+      i++;
+      continue;
+    }
+    if (c === '"') quote = quote === '"' ? null : '"';
+    else if (c === "'" && !quote) quote = "'";
+    else if (c === '`') {
+      const end = part.indexOf('`', i + 1);
+      out.push(part.slice(i + 1, end < 0 ? part.length : end));
+      i = end < 0 ? part.length : end;
+    } else if (c === '$' && part[i + 1] === '(' && part[i + 2] !== '(') {
+      let depth = 1;
+      let j = i + 2;
+      for (; j < part.length && depth > 0; j++) {
+        if (part[j] === '(') depth++;
+        else if (part[j] === ')') depth--;
+      }
+      out.push(part.slice(i + 2, depth === 0 ? j - 1 : j));
+      i = j - 1;
+    }
+  }
+  return out;
 }
 
 export interface GitCall {
@@ -286,6 +363,11 @@ export interface BashContext {
    * not throw, and answers "not ready" when GitHub can't be asked in time, so the merge is refused (fail closed).
    */
   prReady: (dir: string, selector: string | null) => Readiness;
+  /**
+   * Set by checkBash for the command string of `sh -c "…"` or `eval …` when the outer shell fills in part of it:
+   * then any word of it may come from a variable or `$(…)`.
+   */
+  outerExpands?: boolean;
 }
 
 const isMainRef = (r: string) => r === MAIN || r === `refs/heads/${MAIN}`;
@@ -444,19 +526,25 @@ const API_VALUE_OPTIONS = valueOptions(
 const API_DATA = new Set(['-f', '--raw-field', '-F', '--field', '--input']);
 
 /**
- * Whether `gh api <args>` merges a PR, or could without the guard seeing it (`dynamic`: the shell substitutes
- * something in the command). Null when it doesn't.
+ * Whether `gh api <args>` merges a PR, or could without the guard seeing it. `fills` says whether the shell fills
+ * in part of a word (a variable, `$(…)`). Null when it doesn't merge.
  */
-function apiMerge(args: readonly string[], dynamic: boolean): string | null {
+function apiMerge(args: readonly string[], fills: (word: string) => boolean): string | null {
   const { positionals, options } = readArgs(args, API_VALUE_OPTIONS);
-  const endpoint = positionals[0]?.value ?? null;
-  if (endpoint === 'graphql') {
+  const endpoint = positionals[0] ?? null;
+  const filled = (value: string) => args.some((a) => fills(a) && a.endsWith(value));
+  if (endpoint?.value === 'graphql') {
     if (args.some((a) => /\b(mergePullRequest|enablePullRequestAutoMerge)\b/.test(a)))
       return MERGE_THROUGH_PR_MERGE;
-    const fromFile = options.some(
-      (o) => (o.name === '-F' || o.name === '--field') && /^query=@/.test(o.value ?? ''),
+    const queries = options.filter(
+      (o) => API_DATA.has(o.name) && o.name !== '--input' && /^query=/.test(o.value ?? ''),
     );
-    const unseen = options.some((o) => o.name === '--input') || fromFile || dynamic;
+    const unseen =
+      options.some((o) => o.name === '--input') ||
+      queries.some((o) => (o.name === '-F' || o.name === '--field') && /^query=@/.test(o.value!)) ||
+      queries.some((o) => filled(o.value!)) ||
+      // No query the guard can read: one may come from a field the shell fills in (`-f "$Q"`).
+      (queries.length === 0 && options.some((o) => API_DATA.has(o.name) && filled(o.value ?? '')));
     return unseen ? GRAPHQL_UNSEEN : null;
   }
   const method =
@@ -464,12 +552,12 @@ function apiMerge(args: readonly string[], dynamic: boolean): string | null {
       .filter((o) => o.name === '-X' || o.name === '--method')
       .pop()
       ?.value?.toUpperCase() ?? (options.some((o) => API_DATA.has(o.name)) ? 'POST' : 'GET');
-  return endpoint !== null &&
-    /(^|\/)pulls\/[^/]+\/merge\/?(\?.*)?$/.test(endpoint) &&
-    method !== 'GET' &&
-    method !== 'HEAD'
-    ? MERGE_THROUGH_PR_MERGE
-    : null;
+  const writes = method !== 'GET' && method !== 'HEAD';
+  // Extra words the shell fills in may split into options (`gh api <endpoint> $FLAGS`).
+  const extra = positionals.slice(1).some((p) => fills(args[p.index]!));
+  if (endpoint === null || !(writes || extra)) return null;
+  if (/(^|\/)pulls\/[^/]+\/merge\/?(\?.*)?$/.test(endpoint.value)) return MERGE_THROUGH_PR_MERGE;
+  return fills(args[endpoint.index]!) ? API_UNSEEN : null;
 }
 
 const isRepoOption = valueOptions('-R', '--repo');
@@ -477,7 +565,7 @@ const isRepoOption = valueOptions('-R', '--repo');
 function checkGh(
   args: string[],
   prReady: (selector: string | null) => Readiness,
-  how: { viaGhSh: boolean; setsRepo: boolean; dynamic: boolean },
+  how: { viaGhSh: boolean; setsRepo: boolean; fills: (word: string) => boolean },
 ): Verdict {
   // gh's own options may come before the subcommand (`gh pr -R o/r merge 3`): find the words that name it.
   const lead = readArgs(args, isRepoOption);
@@ -498,16 +586,26 @@ function checkGh(
   if (group === 'api' && args.some((x) => /\bprivate=false\b|\bvisibility=public\b/.test(x)))
     return deny(PRIVATE);
   if (group === 'api') {
-    const why = apiMerge(args.slice(g!.index + 1), how.dynamic);
+    const why = apiMerge(args.slice(g!.index + 1), how.fills);
     if (why) return deny(why);
   }
-  if (
-    group === 'alias' &&
-    (action === 'import' ||
-      (action === 'set' &&
-        rest.some((x) => /\bmerge\b|\bapi\b|^!/.test(x) || x === '--shell' || x === '-s')))
-  )
-    return deny(ALIAS_MERGE);
+  if (group === 'alias' && action === 'import') return deny(ALIAS_MERGE);
+  if (group === 'alias' && action === 'set') {
+    const set = readArgs(rest, () => false);
+    const expansion = set.positionals[1];
+    const text = expansion?.value ?? '-'; // without one, gh reads it from stdin
+    const runsShell = set.options.some((o) => o.name === '-s' || o.name === '--shell');
+    const stands = readArgs(words(text), isRepoOption).positionals; // `pr` alone: `gh <alias> merge`
+    if (
+      runsShell ||
+      text === '-' ||
+      (expansion !== undefined && how.fills(rest[expansion.index]!)) ||
+      /^!|\bmerge\b|\bapi\b/.test(text) ||
+      (stands[0]?.value === 'pr' && stands.length < 2)
+    )
+      return deny(ALIAS_MERGE);
+  }
+  if (action === 'merge' && group !== 'pr') return deny(NOT_PR_MERGE);
   if (group === 'pr' && action === 'merge') {
     const m = mergeArgs(rest);
     const repoBefore = readArgs(args.slice(0, a!.index), isRepoOption).options.some((o) =>
@@ -561,9 +659,17 @@ function resolveDir(cwd: string, home: string, to: string): string {
 export function checkBash(command: string, ctx: BashContext): Verdict {
   let result: Verdict = ALLOW;
   let cwd = ctx.cwd;
+  const outer = ctx.outerExpands === true;
   for (const part of splitCommands(command)) {
-    const p = program(words(part));
+    for (const sub of substitutions(part)) {
+      const v = checkBash(sub, { ...ctx, cwd, outerExpands: false });
+      if (v.decision === 'deny') return v;
+      if (v.decision === 'ask') result = v;
+    }
+    const ws = shellWords(part);
+    const p = program(ws.map((w) => w.text));
     if (!p) continue;
+    if (/[$`]/.test(p.name)) return deny(PROGRAM_UNSEEN);
     if (p.name === 'cd' || p.name === 'pushd') {
       const to = p.args.find((a) => !a.startsWith('-'));
       cwd = to === undefined ? ctx.home : resolveDir(cwd, ctx.home, to);
@@ -577,14 +683,15 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
         v = checkGit(call, ctx.branchAt(dir), () => ctx.remoteHasMain(dir));
       }
     } else if (p.script !== undefined) {
-      v = checkBash(p.script, { ...ctx, cwd });
+      v = checkBash(p.script, { ...ctx, cwd, outerExpands: outer || expands(part) });
     } else if (p.name === 'gh') {
       const dir = cwd;
       const own = resolveDir(cwd, ctx.home, 'scripts/gh.sh');
+      const filled = new Set(ws.filter((w) => w.expands).map((w) => w.text));
       v = checkGh(p.args, (selector) => ctx.prReady(dir, selector), {
         viaGhSh: p.ghSh !== undefined && resolveDir(cwd, ctx.home, p.ghSh) === own,
         setsRepo: /\bGH_REPO=/.test(command),
-        dynamic: expands(part),
+        fills: (word) => outer || filled.has(word),
       });
     }
     if (v.decision === 'allow' && writesProtected(p.name, p.args, part)) v = deny(PROTECTED_REASON);

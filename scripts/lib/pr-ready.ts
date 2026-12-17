@@ -83,14 +83,20 @@ export function reviewMarkers(comments: readonly string[]): { rules: string[]; b
  * `## ` heading outside a code block, without HTML comments; null when missing.
  */
 export function reviewSection(body: string): string | null {
+  // Code fences as CommonMark reads them: up to 3 spaces of indent; a backtick fence's info string has no
+  // backtick; the closing fence has the same character, at least as many, and nothing after it.
   let fence: string | null = null; // the fence that opened the code block we are in
   let section: string[] | null = null;
   for (const line of body.replace(/\r\n/g, '\n').split('\n')) {
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-    const inCode = fence !== null;
-    if (marker && fence === null) fence = marker;
-    else if (marker && marker[0] === fence![0] && marker.length >= fence!.length) fence = null;
-    if (!inCode && !marker) {
+    const wasCode = fence !== null;
+    if (fence === null) {
+      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (open && !(open[1]![0] === '`' && open[2]!.includes('`'))) fence = open[1]!;
+    } else {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
+    }
+    if (!wasCode && fence === null) {
       if (section === null && line.trimEnd() === REVIEW_HEADING) {
         section = [];
         continue;
@@ -285,7 +291,7 @@ export function parsePrJson(json: string): PrFacts {
 }
 
 /**
- * Asks GitHub about the PR (`selector` is what was given to `gh pr merge`: a number, URL or branch; null means the
+ * Asks GitHub about the PR (`selector` is what was given to `gh pr merge`: a number or branch; null means the
  * current branch's PR) and evaluates it. Never throws: when GitHub can't be asked in time or answers something
  * unexpected, the PR is not ready, so the merge is refused (fail closed).
  */

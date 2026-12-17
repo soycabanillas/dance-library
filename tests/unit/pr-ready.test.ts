@@ -104,6 +104,18 @@ describe('PR readiness: the review section and markers', () => {
     ).toBe('```\n~~~\n## still code\n```\nReviewed commit: abcdef1');
   });
 
+  it('reads code fences as CommonMark does: indent, info strings, closing fences', () => {
+    const real = 'Reviewed commit: abcdef1';
+    // A fence with an info string doesn't close the open block: the heading stays inside it.
+    expect(
+      reviewSection('```\n```ts\n## Independent review\n\nReviewed commit: 1111111\n```\n'),
+    ).toBeNull();
+    // Four spaces of indent make an indented code line, not a fence: the heading after it counts.
+    expect(reviewSection(`    \`\`\`\n## Independent review\n\n${real}`)).toBe(real);
+    // A backtick in a backtick fence's info string makes it plain text, not a fence.
+    expect(reviewSection(`\`\`\` a\`b\n## Independent review\n\n${real}`)).toBe(real);
+  });
+
   it('accepts commit ids in either case, up to 64 characters', () => {
     expect(reviewedCommit('Reviewed commit: ABCDEF1')).toBe('ABCDEF1');
     expect(reviewMarkers([rulesComment('ABCDEF1')]).rules).toEqual(['ABCDEF1']);
@@ -464,17 +476,18 @@ describe('PR readiness: asking GitHub (fails closed)', () => {
     expect(mergeArgs(['-st', 'Title', '3']).selector).toBe('3');
   });
 
-  it('npm run check:pr takes only the PR, no options, like the guard (before asking GitHub)', () => {
+  it('npm run check:pr takes only the PR, by number or branch: no options, no URL (before asking GitHub)', () => {
     for (const args of [
       ['--repo', 'o/r', '5'],
       ['-R', 'o/r'],
       ['5', '6'],
+      ['https://github.com/o/other/pull/5'],
     ]) {
       const r = spawnSync(process.execPath, ['scripts/check-pr-ready.ts', ...args], {
         encoding: 'utf8',
       });
       expect(r.status, args.join(' ')).toBe(2);
-      expect(r.stderr).toContain('Usage: npm run check:pr -- [<PR number, URL or branch>]');
+      expect(r.stderr).toContain('Usage: npm run check:pr -- [<PR number or branch>]');
     }
   });
 

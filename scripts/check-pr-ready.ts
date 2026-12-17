@@ -1,14 +1,16 @@
 // Whether a PR may go to the merge gate and be merged (docs/process.md § 6 item 11, § 11): open, not a draft, CI
 // green on its head, and an independent review (/dl-review) recorded for exactly that head. The Claude Code hook
 // runs the same check before every `gh pr merge` and refuses the merge when it fails.
-// Usage: npm run check:pr -- [<PR number, URL or branch>]   (default: the PR of the current branch)
+// Usage: npm run check:pr -- [<PR number or branch>]   (default: the PR of the current branch)
 import { prReady } from './guards/gh-helpers.ts';
 import { readArgs } from './lib/cli-args.ts';
 
-// Like the merge guard, it checks a PR of the repository in this folder: no options, only the PR.
+// Like the merge guard, it checks a PR of the repository in this folder: no options and no URL, which may name
+// another repository's PR.
 const args = readArgs(process.argv.slice(2), () => false);
-if (args.options.length > 0 || args.positionals.length > 1) {
-  console.error('Usage: npm run check:pr -- [<PR number, URL or branch>] (no options)');
+const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(args.positionals[0]?.value ?? '');
+if (args.options.length > 0 || args.positionals.length > 1 || url) {
+  console.error('Usage: npm run check:pr -- [<PR number or branch>] (no options, no URL)');
   process.exit(2);
 }
 const selector = args.positionals[0]?.value ?? null;
