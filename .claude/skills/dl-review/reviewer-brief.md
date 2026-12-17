@@ -79,5 +79,6 @@ from the repository or the PR into the comment. Then answer with the same text.
   marker and its second the `**Rules review**` / `**Bug review**` header. The latest bug review must cover the head,
   or be followed only by Markdown (renames and merges' own edits count as code).
 - The guard also sees through `sh -e …`, `sh -c '…'` and `eval …`, accepts only this repository's `scripts/gh.sh`,
-  and refuses GraphQL queries the shell fills in and gh aliases that merge (`docs/process.md` § 11, note 5). It is a
+  and refuses merging by URL, GraphQL queries the shell fills in and gh aliases that merge (`docs/process.md` § 11,
+  note 5). It is a
   seatbelt, not a lock: note 5 › Limits says what it can't see.
