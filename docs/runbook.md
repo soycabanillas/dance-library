@@ -1,6 +1,7 @@
 # Runbook
 
-How to get things done with Dance Library, for you. Each procedure names the skill Claude follows for it, and says the
+How to get things done with Dance Library, for you. The short version, with request templates and what to check
+at each gate, is `docs/working-with-claude.md` (also a private page you can bookmark, below). Each procedure names the skill Claude follows for it, and says the
 same thing as that skill (`.claude/skills/dl-*/SKILL.md`; a test checks that the two agree). The rules behind them are
 in `docs/process.md`.
 
@@ -21,6 +22,17 @@ in `docs/process.md`.
 
 From the phone: open an issue in the `dance-library` repository with the **Feature** or **Bug** template; start it
 later from the Mac with its number. Don't put real collection names, usernames or links in issues: describe them.
+
+### Which skill
+
+Skill: `/dl-help`. Not sure which skill fits? Type `/dl-help` with what you want; it asks one question if it needs
+to and starts the right skill with your words.
+
+- `docs/working-with-claude.md` is the guide: which skill for which situation, request templates, what to check at
+  the spec and merge gates, reviewing a PR from the phone, models and parallel sessions, and what never to do.
+- The same guide is a **private page** in Claude that you can bookmark on the phone. Claude republishes it after
+  any merge that changes the guide (`/dl-deploy`); the page's address is kept on this Mac only, outside the
+  repository (`.git/info/artifact-pages.json`).
 
 ## 1. Build
 

@@ -98,6 +98,8 @@ login. The real library is `~/Movies/Dance Library`.
 
 ## Where things are
 
+- `docs/working-with-claude.md`: the user's guide (which skill, request templates, what to check at each gate);
+  also a private Claude page, republished by `/dl-deploy` when it changes; `/dl-help` routes to the right skill
 - `docs/process.md`: the protocol (gates, kinds of change, versions, deploy, compatibility, privacy, enforcement)
 - `docs/runbook.md`: the procedures for the user; `.claude/skills/dl-*`: the same for Claude
 - `docs/requirements.md`: what the app does (source of truth); `docs/specs/*.md`: acceptance criteria per ID

@@ -46,7 +46,20 @@ What `npm run deploy` does (it stops at the first problem, before changing anyth
    the app log since the restart.
 6. **Tag** `vX.Y.Z` with the changelog section, push the tag, close the issues named `Issue: #N`.
 
-## 3. Report
+## 3. The guide's private page
+
+If the merged PR changed `docs/working-with-claude.md` (`git diff --name-only <old main>..HEAD`), republish the page
+from the main checkout. This never blocks or undoes a deploy: if any step fails, or Claude's page tools
+(`claude-artifacts`) aren't available, say so in the report and go on.
+
+1. `node scripts/render-guide.ts --out <scratchpad>/working-with-claude.html`; it prints the source hash, the
+   recorded page (`slug`) and whether it's stale.
+2. `npm run check:privacy -- --file <scratchpad>/working-with-claude.html` must pass; otherwise don't publish.
+3. Publish with `publish_files` (as `index.html`): with `slug` and `base_version` (from `get_artifact`) when a page is
+   recorded; otherwise a new private page titled "Working with Claude on Dance Library", icon `guide`.
+4. `node scripts/render-guide.ts --record <slug>`, and give the user the page's link in the report.
+
+## 4. Report
 
 - Success: tell the user the version and commit now running, the issue closed, and that phones pick it up the next
   time they open the app (Settings › Diagnostics shows the version on each device). Offer `/dl-cleanup` for the
