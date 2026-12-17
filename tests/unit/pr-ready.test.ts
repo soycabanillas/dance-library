@@ -4,13 +4,16 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
   evaluateReadiness,
+  GH_FILES_CAP,
   isDocsOnly,
   lookupReadiness,
+  mergeArgs,
   mergeSelector,
   parsePrJson,
   reviewedCommit,
   reviewMarkers,
   reviewSection,
+  type ChangedFiles,
   type GhRunner,
   type PrFacts,
 } from '../../scripts/lib/pr-ready.ts';
@@ -37,6 +40,12 @@ const BODY = [
   'Nothing.',
 ].join('\n');
 
+/** A reviewer's comment as /dl-review posts it: the marker first, then the header line. */
+const rulesComment = (sha: string, text = 'No findings.') =>
+  `<!-- dl-review:rules:${sha} -->\n**Rules review** (fresh reviewer, model Fable) of ${sha}\n\n${text}`;
+const bugsComment = (sha: string, text = 'No findings.') =>
+  `<!-- dl-review:bugs:${sha} -->\n**Bug review** (/code-review medium, fresh subagent) of ${sha}\n\n${text}`;
+
 const ready = (over: Partial<PrFacts> = {}): PrFacts => ({
   number: 7,
   state: 'OPEN',
@@ -44,15 +53,16 @@ const ready = (over: Partial<PrFacts> = {}): PrFacts => ({
   headRefOid: HEAD,
   body: BODY,
   checks: [{ name: 'Checks and tests (Linux)', status: 'COMPLETED', conclusion: 'SUCCESS' }],
-  comments: [
-    `<!-- dl-review:rules:${HEAD.slice(0, 7)} -->\nRules review: no findings.`,
-    `<!-- dl-review:bugs:${HEAD.slice(0, 12)} -->\nBug review: one finding.`,
-  ],
+  comments: [rulesComment(HEAD.slice(0, 7)), bugsComment(HEAD.slice(0, 12), '1. **nit** x')],
   files: ['scripts/lib/x.ts', 'docs/process.md'],
   ...over,
 });
 
 const problems = (over: Partial<PrFacts>) => evaluateReadiness(ready(over)).problems.join(' | ');
+
+/** The `gh pr view` JSON with other comments. */
+const withComments = (json: string, comments: { body: string }[]) =>
+  JSON.stringify({ ...(JSON.parse(json) as object), comments });
 
 describe('PR readiness: the review section and markers', () => {
   it('reads the "Independent review" section without its HTML comments, up to the next heading', () => {
@@ -74,11 +84,23 @@ describe('PR readiness: the review section and markers', () => {
   it("reads the reviewers' hidden markers from the PR comments", () => {
     expect(
       reviewMarkers([
-        '<!-- dl-review:rules:abcdef1 -->',
-        'text <!--dl-review:bugs:1234567890-->',
-        '<!-- dl-review:other:abcdef1 -->',
+        rulesComment('abcdef1'),
+        '\n<!--dl-review:bugs:1234567890-->\r\n**Bug review** of 1234567890',
+        '<!-- dl-review:other:abcdef1 -->\n**Rules review**',
       ]),
     ).toEqual({ rules: ['abcdef1'], bugs: ['1234567890'] });
+  });
+
+  it('counts a marker only where it starts a comment and the right header follows', () => {
+    expect(
+      reviewMarkers([
+        `> ${rulesComment('abcdef1')}`, // a reply quoting a review
+        `The marker looks like <!-- dl-review:rules:abcdef1 -->\n**Rules review**`,
+        '<!-- dl-review:rules:abcdef1 -->', // a bare marker, no review
+        '<!-- dl-review:rules:abcdef1 -->\n**Bug review** of abcdef1', // the wrong header
+        '<!-- dl-review:bugs:abcdef1 -->\n\n**Bug review** of abcdef1', // not on the next line
+      ]),
+    ).toEqual({ rules: [], bugs: [] });
   });
 
   it('a PR that changes only Markdown is docs-only (rules reviewer alone)', () => {
@@ -86,11 +108,22 @@ describe('PR readiness: the review section and markers', () => {
     expect(isDocsOnly(['docs/process.md', '.claude/skills/dl-x/collect.js'])).toBe(false);
     expect(isDocsOnly([])).toBe(false);
   });
+
+  it("a file list as long as GitHub's cap counts as code, since files past the cap are unknown", () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `docs/n${i}.md`);
+    expect(isDocsOnly(many(GH_FILES_CAP - 1))).toBe(true);
+    expect(isDocsOnly(many(GH_FILES_CAP))).toBe(false);
+  });
 });
 
 describe('PR readiness: what stops a merge', () => {
   it('an open PR with green CI and a review of its head is ready', () => {
-    expect(evaluateReadiness(ready())).toEqual({ ready: true, problems: [], number: 7 });
+    expect(evaluateReadiness(ready())).toEqual({
+      ready: true,
+      problems: [],
+      number: 7,
+      head: HEAD,
+    });
   });
 
   it('refuses drafts and PRs that are not open', () => {
@@ -130,26 +163,57 @@ describe('PR readiness: what stops a merge', () => {
     expect(
       problems({
         headRefOid: moved,
-        comments: [`<!-- dl-review:rules:${moved} -->`, '<!-- dl-review:bugs:abcdef1 -->'],
+        comments: [rulesComment(moved), bugsComment(moved)],
       }),
     ).toContain("The review is of abcdef1, but the PR's head is 1111111");
   });
 
   it("needs the rules reviewer's comment for the head, and a bug review comment when the PR has code", () => {
-    expect(problems({ comments: ['<!-- dl-review:bugs:abcdef1 -->'] })).toContain(
+    expect(problems({ comments: [bugsComment('abcdef1')] })).toContain(
       'No rules review comment for abcdef1',
     );
-    expect(problems({ comments: ['<!-- dl-review:rules:1234567 -->'] })).toContain(
+    expect(problems({ comments: [rulesComment('1234567'), bugsComment(HEAD)] })).toContain(
       'No rules review comment',
     );
-    expect(problems({ comments: [`<!-- dl-review:rules:${HEAD} -->`] })).toContain(
-      'no bug review comment',
-    );
+    expect(problems({ comments: [rulesComment(HEAD)] })).toContain('no bug review comment');
     expect(
-      evaluateReadiness(
-        ready({ files: ['docs/runbook.md'], comments: [`<!-- dl-review:rules:${HEAD} -->`] }),
-      ).ready,
+      evaluateReadiness(ready({ files: ['docs/runbook.md'], comments: [rulesComment(HEAD)] }))
+        .ready,
     ).toBe(true);
+  });
+
+  it('the bug review covers the head, or a commit after which the branch changed only Markdown', () => {
+    const OLD = '2222222222222222222222222222222222222222';
+    const comments = [bugsComment(OLD), rulesComment(HEAD)];
+    const asked: [string, string][] = [];
+    const docsSince: ChangedFiles = (from, to) => {
+      asked.push([from, to]);
+      return ['docs/process.md', '.claude/skills/dl-review/SKILL.md'];
+    };
+    expect(evaluateReadiness(ready({ comments }), docsSince).ready).toBe(true);
+    expect(asked).toEqual([[OLD, HEAD]]);
+    const nothingSince: ChangedFiles = () => []; // only a merge of main since
+    expect(evaluateReadiness(ready({ comments }), nothingSince).ready).toBe(true);
+
+    const codeSince: ChangedFiles = () => ['docs/process.md', 'scripts/lib/pr-ready.ts'];
+    expect(evaluateReadiness(ready({ comments }), codeSince).problems.join(' ')).toContain(
+      'Code changed since the bug review of 2222222 (scripts/lib/pr-ready.ts)',
+    );
+    expect(evaluateReadiness(ready({ comments })).problems.join(' ')).toContain(
+      'The bug review is of 2222222, not of the head abcdef1',
+    );
+  });
+
+  it("fails closed when the history since the bug review can't be read", () => {
+    const comments = [bugsComment('3333333'), rulesComment(HEAD)];
+    const missing: ChangedFiles = () => {
+      throw new Error("3333333 isn't in this clone (git fetch)");
+    };
+    const r = evaluateReadiness(ready({ comments }), missing);
+    expect(r.ready).toBe(false);
+    expect(r.problems.join(' ')).toContain(
+      "Couldn't tell what changed since the bug review (3333333: 3333333 isn't in this clone (git fetch))",
+    );
   });
 });
 
@@ -169,10 +233,7 @@ describe('PR readiness: asking GitHub (fails closed)', () => {
       },
       { __typename: 'StatusContext', context: 'other', state: 'SUCCESS' },
     ],
-    comments: [
-      { body: `<!-- dl-review:rules:${HEAD} -->` },
-      { body: `<!-- dl-review:bugs:${HEAD} -->` },
-    ],
+    comments: [{ body: rulesComment(HEAD) }, { body: bugsComment(HEAD) }],
     files: [{ path: 'scripts/a.ts' }],
   });
 
@@ -209,7 +270,49 @@ describe('PR readiness: asking GitHub (fails closed)', () => {
     expect(r.ready).toBe(false);
     expect(r.problems[0]).toContain('no pull requests found for branch "x"');
     expect(lookupReadiness(() => 'not json', '7').ready).toBe(false);
-    expect(lookupReadiness(() => '{}', '7').problems[0]).toContain('without a PR number');
+    expect(lookupReadiness(() => '{}', '7').problems[0]).toContain("without the PR's number");
+  });
+
+  it('failure: an answer with missing or odd fields means not ready, never an error', () => {
+    const full = JSON.parse(json) as Record<string, unknown>;
+    const without = (key: string) => JSON.stringify({ ...full, [key]: undefined });
+    const odd = (key: string, value: unknown) => JSON.stringify({ ...full, [key]: value });
+    for (const answer of [
+      without('state'),
+      without('isDraft'),
+      odd('headRefOid', 'HEAD'),
+      odd('body', 3),
+      odd('files', 'scripts/a.ts'),
+      odd('comments', [{ text: 'no body' }]),
+      'null',
+    ]) {
+      const r = lookupReadiness(() => answer, '7');
+      expect(r.ready, answer).toBe(false);
+      expect(r.problems[0]).toContain("Couldn't check the PR on GitHub");
+    }
+  });
+
+  it('passes the git history reader on to the bug review check', () => {
+    const answer = withComments(json, [
+      { body: rulesComment(HEAD) },
+      { body: bugsComment('4444444') },
+    ]);
+    expect(
+      lookupReadiness(
+        () => answer,
+        '7',
+        10_000,
+        () => ['docs/a.md'],
+      ).ready,
+    ).toBe(true);
+    expect(
+      lookupReadiness(
+        () => answer,
+        '7',
+        10_000,
+        () => ['src/a.ts'],
+      ).ready,
+    ).toBe(false);
   });
 
   it("timeout: a gh that doesn't answer in time means not ready (real timeout of a child process)", () => {
@@ -223,6 +326,22 @@ describe('PR readiness: asking GitHub (fails closed)', () => {
     expect(Date.now() - started).toBeLessThan(4000);
     expect(r.ready).toBe(false);
     expect(r.problems[0]).toContain("GitHub didn't answer within 300 ms");
+  });
+
+  it('reads the PR, the head commit and the repository that gh pr merge names', () => {
+    expect(mergeArgs(['7', '--squash', '--match-head-commit', HEAD])).toEqual({
+      selector: '7',
+      matchHeadCommit: HEAD,
+      repo: null,
+    });
+    expect(mergeArgs(['--match-head-commit=abc1234', '-R', 'o/r', '7', '8'])).toEqual({
+      selector: '7',
+      matchHeadCommit: 'abc1234',
+      repo: 'o/r',
+    });
+    expect(mergeArgs(['7', '-Ro/r']).repo).toBe('o/r');
+    expect(mergeArgs(['7', '--repo=o/r']).repo).toBe('o/r');
+    expect(mergeArgs(['-tTitle', '7']).selector).toBe('7');
   });
 
   it('finds the PR that gh pr merge names', () => {

@@ -249,8 +249,17 @@ have another account active, so:
 
 ⁵ Before `gh pr merge`, the hook asks GitHub (within 10 s) whether the PR is open, not a draft, green on its head,
 and reviewed at exactly that head (`npm run check:pr -- <N>`, rules in `scripts/lib/pr-ready.ts`). If GitHub can't
-be asked, the merge is refused, never waved through. When the PR is ready it still asks you to allow the merge.
-Merging through `gh api …/pulls/<N>/merge` is refused.
+be asked, or answers something unexpected, the merge is refused, never waved through. When the PR is ready it still
+asks you to allow the merge.
+
+- **The rules review** must name the head. **The bug review** (PRs with code) must name the head, or a commit
+  after which the branch's own commits changed only Markdown (merges of `main` don't count).
+- **The merge names the checked head** (`--match-head-commit <sha>`), so a commit pushed while you approve can't be
+  merged. Merging another repository's PR (`-R/--repo`, `GH_REPO`) and merging through `gh api` (REST
+  `PUT …/pulls/<N>/merge`, GraphQL `mergePullRequest`) are refused.
+- **Limits:** a review counts when a PR comment starts with its marker and header, but the guard can't tell who
+  posted it: `/dl-review` posts them only from the reviewers. The guard reads the command line, not files it names
+  (a GraphQL query in a file isn't seen).
 
 - The git hooks are committed in `.githooks/` and turned on by `npm install` (`prepare` sets
   `core.hooksPath=.githooks`). The rules are in `scripts/lib/guards.ts` (unit-tested in

@@ -9,8 +9,9 @@ const r = prReady(process.cwd(), selector, 30_000);
 const name = r.number ? `PR #${r.number}` : 'The PR';
 if (r.ready) {
   console.log(
-    `${name} is ready for the merge gate: CI is green and the independent review covers its head. ` +
-      'It is merged only after the user says "merge".',
+    `${name} is ready for the merge gate at ${r.head}: CI is green and the independent review covers this head. ` +
+      'It is merged only after the user says "merge", with ' +
+      `\`sh scripts/gh.sh pr merge ${r.number} --squash --match-head-commit ${r.head}\`.`,
   );
 } else {
   console.error(`${name} is not ready:`);
