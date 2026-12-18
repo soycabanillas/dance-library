@@ -27,7 +27,10 @@ this change, and you get nothing from the session that did: judge the change onl
 3. **Architecture** (`CLAUDE.md` › Architecture and Rules; `docs/architecture.md`): domain logic pure; shared code
    without Node or DOM APIs; routes thin, calling services; external tools only through adapters, each with a
    fake; client and server meet only through shared types; Node type stripping (no `enum`, `namespace`, parameter
-   properties; relative imports end in `.ts`).
+   properties; relative imports end in `.ts`). Lint checks the imports (`docs/architecture.md` › Layer rules); you
+   check what it can't: a route doing a service's work, a service bypassing `ctx.adapters`, and that a change to
+   `LAYERS` or `EXCEPTIONS` (`scripts/lib/boundaries.ts`) is written in the guide's Layer rules too, with its reason.
+   A change of the kind a recipe in that guide covers follows the recipe, or the recipe is updated.
 4. **Look and text:** colours and sizes through the CSS variables at the top of `src/client/styles.css`; every
    user-visible string through `t('key')`, in English and Spanish; plain, short wording.
 5. **Compatibility** (`docs/process.md` § 9): migrations only added (never edited), `tests/fixtures/backup-v1/`
@@ -92,3 +95,9 @@ from the repository or the PR into the comment. Then answer with the same text.
   in `.git/info/artifact-pages.json`: never in the repository, a PR or an issue. `docs/working-with-claude.md` names
   every `dl-` skill and stays the README's first link (`tests/unit/runbook-skills.test.ts`). The converter refuses an
   HTML comment outside fenced code, rather than hiding it (`scripts/lib/markdown.ts`).
+- Imports in `src/` follow the layer table (`docs/architecture.md` › Layer rules), checked by `npm run lint`
+  (`dl/layers`, `scripts/lib/boundaries.ts`), with `no-restricted-globals` and `no-restricted-syntax` keeping
+  `src/shared` and `src/server/domain` free of browser and Node APIs, the clock and chance. An exception names one
+  file and one import, with a reason, and lint reports it once unused.
+- `npm run verify` starts with `npm run check:fast`; `tests/unit/checks-in-step.test.ts` makes CI run every check the
+  two run. A new check goes in `check:fast` or `verify`, and in `.github/workflows/ci.yml`.

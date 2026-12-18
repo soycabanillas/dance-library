@@ -3,6 +3,29 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
+import boundaries from './scripts/eslint/boundaries.ts';
+
+// Browser and Node APIs that src/shared (runs in both) and the pure domain logic must not use
+// (docs/architecture.md › Layer rules). Web Crypto (`crypto`) is in both, so it stays allowed.
+const NOT_PURE = [
+  ...[
+    'window',
+    'document',
+    'navigator',
+    'location',
+    'localStorage',
+    'sessionStorage',
+    'indexedDB',
+    'caches',
+    'self',
+  ],
+  ...['process', 'Buffer', 'require', 'module', '__dirname', '__filename', 'global'],
+  ...['fetch', 'XMLHttpRequest', 'WebSocket', 'setTimeout', 'setInterval', 'setImmediate'],
+].map((name) => ({
+  name,
+  message:
+    'src/shared and src/server/domain use no browser or Node API (docs/architecture.md › Layer rules).',
+}));
 
 export default tseslint.config(
   {
@@ -51,6 +74,34 @@ export default tseslint.config(
     files: ['.claude/skills/**/*.js'],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: { sourceType: 'script', globals: { ...globals.browser } },
+  },
+  {
+    // The layer rules (docs/architecture.md › Layer rules; the table is in scripts/lib/boundaries.ts).
+    files: ['src/**/*.{ts,tsx}'],
+    plugins: { dl: boundaries },
+    rules: { 'dl/layers': 'error' },
+  },
+  {
+    files: ['src/shared/**/*.ts', 'src/server/domain/**/*.ts'],
+    rules: { 'no-restricted-globals': ['error', ...NOT_PURE] },
+  },
+  {
+    // Pure: the clock and chance come in as arguments.
+    files: ['src/server/domain/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...[
+          "NewExpression[callee.name='Date'][arguments.length=0]",
+          "CallExpression[callee.object.name='Date'][callee.property.name='now']",
+          "CallExpression[callee.object.name='Math'][callee.property.name='random']",
+        ].map((selector) => ({
+          selector,
+          message:
+            'Domain logic is pure: take the time or the random value as an argument (docs/architecture.md › Layer rules).',
+        })),
+      ],
+    },
   },
   {
     files: ['src/client/**/*.{ts,tsx}'],

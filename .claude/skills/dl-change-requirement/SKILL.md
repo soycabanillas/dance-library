@@ -18,7 +18,8 @@ Runbook: docs/runbook.md › Changing a requirement. Rules: `docs/process.md` §
 
 ## 2. Build
 
-1. Change the tests to the new criteria first (they fail), then the code. A test that goes away because its
+1. Change the tests to the new criteria first (they fail), then the code, following the layer rules and recipes of
+   `docs/architecture.md`. A test that goes away because its
    requirement changed is named in the PR; no other test is weakened, skipped or deleted.
 2. Keep the compatibility rules (§ 9). A change the previous phone app can't handle is done over two releases.
 3. Bump the **minor** version and write the `CHANGELOG.md` section (**Changed** or **Removed**).

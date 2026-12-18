@@ -38,6 +38,47 @@ Shared ── src/shared (API types, source URL parsing, i18n dictionaries, play
 The server builds everything from one `AppContext` (`src/server/context.ts`): config, paths, db, adapters, clock,
 logger and services. Tests and the E2E server build the same context with fakes and temp folders.
 
+## Layer rules
+
+Every file in `src/` belongs to one layer, and a layer imports only the layers its row lists (and itself).
+`npm run lint` checks every import, `import type` and `import('…')` included, so the commit hook, `check:fast`,
+`verify` and CI refuse a wrong one and name the rule it breaks. The table lives in `scripts/lib/boundaries.ts`, the
+ESLint rule (`dl/layers`) in `scripts/eslint/boundaries.ts`, their tests in `tests/unit/boundaries.test.ts`.
+
+| Layer              | Files                                     | May import                                                        | Node modules          | Packages |
+| ------------------ | ----------------------------------------- | ----------------------------------------------------------------- | --------------------- | -------- |
+| shared             | `src/shared/`                             | —                                                                 | none                  | none     |
+| client             | `src/client/` (pages, service worker, …)  | shared                                                            | none                  | yes      |
+| domain             | `src/server/domain/`                      | shared                                                            | `node:path`           | none     |
+| adapter interfaces | `src/server/adapters/types.ts`            | domain, shared                                                    | none                  | none     |
+| adapters           | `src/server/adapters/`                    | adapter interfaces, domain, shared                                | all                   | yes      |
+| fakes              | `src/server/adapters/fakes/`              | adapters, adapter interfaces, domain, shared                      | all                   | yes      |
+| db                 | `src/server/db/`                          | shared                                                            | all but child_process | yes      |
+| services           | `src/server/services/`                    | server root, domain, db, adapter interfaces, shared, package.json | all but child_process | yes      |
+| routes             | `src/server/routes/`                      | server root, services, domain, shared                             | `node:path`           | yes      |
+| server root        | `src/server/*.ts` (app, context, main, …) | every server layer but the fakes, shared, package.json            | all but child_process | yes      |
+
+In words:
+
+1. **Domain logic is pure.** No I/O, no clock, no chance: the time and random values come in as arguments, and lint
+   refuses `new Date()`, `Date.now()`, `Math.random()`, timers and browser or Node globals there.
+2. **`src/shared` runs on both sides** (the Mac and the browser): no Node module, no package, no browser or Node
+   global. Web Crypto (`crypto`) exists in both, so it's allowed.
+3. **Routes are thin:** check the input with zod, call a service through `ctx.services`, answer. They reach files,
+   tools and the database only through services.
+4. **External tools only through adapters.** Only adapters start processes (`run` and `findTool` in
+   `adapters/process.ts`). Services use them as `ctx.adapters.…`, typed by `adapters/types.ts`, so the tests can put
+   the fakes in their place. Nothing in `src/` imports the fakes; the tests and the E2E server do.
+5. **The client and the server meet only in `src/shared`:** the API's shapes in `src/shared/types.ts`, and the
+   client calls the server only through `src/client/api.ts`.
+
+**Exceptions** are listed one by one, with their reason, in `EXCEPTIONS` (`scripts/lib/boundaries.ts`). Today:
+`routes/collections.ts` streams a stored thumbnail (`node:fs`), `routes/system.ts` checks that the Inbox folder typed
+in Settings exists (`node:fs`), and `services/signin.ts` uses the pure cookie helpers kept in `adapters/signin.ts`.
+Lint reports an exception its file no longer needs. A new exception, or a change to a rule, changes this section
+first; the review checks they agree. A new folder in `src/` belongs to no layer until it's added here and to
+`LAYERS`, and lint says so.
+
 ## Data model (SQLite)
 
 | Table                | Purpose                                                                                                                                                                                                                              |
@@ -159,3 +200,131 @@ tailscale serve on the Mac ──► http://127.0.0.1:4747 (same server; adds Ta
   in, so the Claude Code hook (`scripts/guards/gh-helpers.ts`: GitHub within 10 s, git within 12 s in all, refusing
   when either doesn't answer) and `npm run check:pr` share it. `scripts/lib/cli-args.ts` reads gh's arguments as
   gh does.
+
+## Recipes
+
+The usual changes, step by step, in the order that keeps the layer rules. Each follows the protocol
+(`docs/process.md`): requirement and criteria first, a failing test before the code, a version when the app changes.
+The names below are the code's own; search for them rather than for line numbers.
+
+The tests build the app the same way production does, with fakes: `createHarness()` in `tests/helpers/harness.ts`
+(integration: `h.api(method, url, body)`, `h.drain()`), and `tests/e2e/server.ts` for Playwright.
+
+### Add an API endpoint
+
+1. Put the request and response shapes in `src/shared/types.ts` (plain JSON). The phones may run the previous
+   release for a while, so a new request field is optional and a response only gains fields (`docs/process.md` § 9).
+2. Add the route in `src/server/routes/<area>.ts`, inside `register<Area>Routes(app, ctx)`: parse the body or the
+   parameters with zod (`z.object({…}).parse(req.body)`), call a service through `ctx.services`, return a plain
+   object. For errors, throw `notFound`, `badRequest`, `conflict` or `AppError` from `src/server/errors.ts`; `app.ts`
+   turns them, and zod's errors, into JSON with the right status. A new route file is registered in `buildApp`
+   (`src/server/app.ts`).
+3. The work itself goes in a service (next recipe), and the decisions in pure functions in `src/server/domain`.
+4. Add a method to `api` in `src/client/api.ts` with its `get`, `post`, `put`, `patch` or `del` helper.
+5. Test it with an integration test in `tests/integration/` (`h.api(…)`), and the domain functions with unit tests.
+
+### Add a service
+
+1. Create `src/server/services/<name>.ts` exporting `create<Name>Service(ctx: AppContext)`, which returns an object of
+   functions. It gets the whole context: `ctx.db` (the SQL lives in services: `ctx.db.all`, `get`, `run`, `tx`),
+   `ctx.adapters` (tools, and the clock as `ctx.adapters.clock`), `ctx.paths`, `ctx.config` and `ctx.log`. It reaches
+   other services lazily: `const settings = () => ctx.services.settings`.
+2. Register it in `src/server/context.ts`: the import, a field in `interface Services`, and
+   `name: create<Name>Service(ctx)` in the block that ends `satisfies Services`. Timers start and stop in
+   `startBackground` and `stopBackground`; jobs are registered in a `registerJobs()` called at the end of
+   `createContext`.
+3. Add it to the list under "Components" above.
+4. Test it through the harness; test its pure parts in `src/server/domain` with unit tests.
+
+### Add an adapter and its fake
+
+1. Declare the interface in `src/server/adapters/types.ts`, and add a field for it to `interface Adapters`.
+2. Write the real adapter in `src/server/adapters/<name>.ts` as `class … implements <Interface>`. It runs its tool
+   with `run(…)` and `findTool(…)` from `adapters/process.ts`. An adapter that changes something on the Mac (the
+   Trash, Homebrew) refuses to run when `DL_TEST=1`.
+3. Write the fake in `src/server/adapters/fakes/index.ts` as `class Fake… implements <Interface>`, with public fields
+   the tests set and counters they read (see `FakeTailscale`).
+4. Put it in the three places that build `Adapters`: `src/server/main.ts` (the real one), `tests/helpers/harness.ts`
+   (the fake, also exposed on the harness; `live` uses the real one) and `tests/e2e/server.ts` (the fake).
+5. Services use it as `ctx.adapters.<name>` and never import the adapter itself; lint refuses that.
+6. Test the real adapter against a small fake program in `tests/unit` (as `TailscaleCommand` in
+   `phone-access.test.ts`), and the services against the fake. Background: ADR 0004.
+
+### Add a database migration
+
+1. Add `src/server/db/migrations/NNNN_name.sql`, with the next number and a lowercase name. Only add things: new
+   tables, new columns with a default. Dropping or renaming a column takes two releases (`docs/process.md` § 9),
+   because a rollback runs the previous release on the new database.
+2. Run `npm run migrations:lock` to record its checksum in `migrations.lock.json`. The commit hook refuses changes to
+   a migration that's already on `main`.
+3. It runs when the app opens the database (`openDatabase` → `migrate`), one transaction per file. The deploy copies
+   the database first, and the rollback asks what to do with it.
+4. `tests/unit/migrations.test.ts` already checks the lock, an empty database, an upgrade that keeps the data and a
+   rollback. Test the new columns through the services that use them.
+
+### Add a page
+
+1. Create `src/client/pages/<Name>Page.tsx` exporting `<Name>Page()`: `const t = useT()`, data through
+   `useLoad(() => api.…(), [])` from `hooks.ts`, a root element with `data-testid="<name>-page"`, and
+   `t('common.loading')` while it loads.
+2. Show it: add a `case` to the `switch (first)` in `Page()` (`src/client/App.tsx`); the hash router
+   (`src/client/router.ts`) gives `useRoute`, `navigate` and `href`. For a menu entry, add `{ path, key: 'nav.…' }`
+   to `NAV`.
+3. Every string through `t('key')` (see "Add a translation key"). Styles go in `src/client/styles.css`, in a section
+   of their own, phone first.
+4. Test it with an E2E spec in `tests/e2e/` (`page.goto('/#/<path>')`, `getByTestId`). A page the phones use is also
+   added to `PHONE_SPECS` in `playwright.config.ts`, and checked with `expectNoHorizontalScroll`.
+
+### Add a background job
+
+1. Choose the queue: `network` (downloads and listings, spaced out) or `process` (ffmpeg, one job at a time).
+2. Declare its payload next to the handler (like `ClipPayload` in `services/processing.ts`). The handler is
+   `(job, ctl) => Promise<string | void>`: it reads `ctl.payload<…>()`, reports `ctl.progress(fraction)` and stops on
+   `ctl.signal`. Payloads are stored in the database: a job queued before a deploy or a rollback may run on the other
+   release, so new payload fields are optional, and payloads never hold cookies or other secrets (COL-1).
+3. Register it in its service's `registerJobs()`: `q.register(type, queue, handler, onError)`. A job that talks to
+   Instagram also goes in `siteOf` (`services/instagram.ts`), which spaces Instagram work out and stops it after a
+   challenge.
+4. Queue it with `ctx.services.queue.enqueue(type, videoId or null, payload)`. A failed job isn't retried by itself:
+   it shows its error and the user presses Retry. A job that was running when the app stopped runs again at the next
+   start, so a handler must cope with running twice.
+5. Test it with `createHarness({ startQueue: true })` and `await h.drain()`; E2E tests wait with `waitForQueue`.
+
+### Add a setting
+
+1. Add the stored key and its default to `StoredSettings` and `SETTING_DEFAULTS` (`src/server/services/settings.ts`).
+   Settings are JSON values in the `settings` table, so no migration is needed.
+2. Add the field to `interface Settings` (`src/shared/types.ts`).
+3. In `src/server/routes/system.ts`: add it to the `settings()` answer of `GET /api/settings`, add an optional zod
+   field with its limits to the `PATCH /api/settings` schema, and save it.
+4. In the client, add it to the `Pick<Settings, …>` of `api.updateSettings`; the control in `SettingsPage.tsx` saves
+   through `save(…)` and keeps the same limits.
+5. Add its `settings.…` strings. Test the PATCH and the GET with an integration test, including the 400 for a value
+   out of range; an E2E test can set it with `request.patch('/api/settings', …)`.
+
+### Add a translation key
+
+1. Add the key to `src/shared/i18n/en.ts`, with placeholders written `{name}`. `MessageKey` is made from this file.
+2. Add the same key to `src/shared/i18n/es.ts`, which is a `Record<MessageKey, string>`, so a missing key fails the
+   typecheck.
+3. Use it in the client with `const t = useT()` (`src/client/i18n.tsx`) and `t('key', { name })`. Only the client
+   translates; the server uses `src/shared/i18n` only to choose the language (`resolveLocale`).
+4. `tests/unit/i18n.test.ts` checks that both languages have the same keys and placeholders and no empty text.
+
+### Make an API work offline on the phones
+
+1. Add the path's pattern to `QUICK_READS` in `src/client/sw/sw.ts`. The service worker then gives the Mac 6 s to
+   answer. When it doesn't, the page gets a 503 with `OFFLINE_HEADER`, which switches it to offline mode
+   (`src/client/offline/connection.ts`).
+2. To answer from storage instead, the sync must store the response (`OfflineSync` in `src/client/offline/sync.ts`,
+   with every stored URL listed in `copyUrls` in `store.ts`, so removing a copy removes it all), and `quickRead`
+   must answer it from `OFFLINE_CACHE`. Today only `/api/videos/<id>` works this way.
+3. Otherwise, give the page an offline view built from the stored copies (`useOffline().offline`, `listCopies`; see
+   `PracticePage` with `OfflineLibrary`).
+4. Requests that change data are never answered from storage. Cache names and media URLs stay readable by the
+   previous release (`docs/process.md` § 9). What the phones keep is decided on the Mac (`offlineWanted` in
+   `domain/offline.ts`, behind `GET /api/offline`); the pure parts shared by both sides are in `src/shared/offline.ts`
+   (`planOfflineSync`, `parseRange`). The worker's list of app files is made at build time by the `serviceWorker()`
+   plugin in `vite.config.ts`.
+5. Test the pure parts in `tests/unit/offline.test.ts` and the behaviour in `tests/e2e/offline.spec.ts`, the only
+   spec that allows the service worker (`context.setOffline(true)`). Background: ADR 0012.
