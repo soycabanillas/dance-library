@@ -231,20 +231,21 @@ have another account active, so:
 
 ## 11. What enforces this
 
-| Rule                                              | Git hooks (`.githooks/`) | Claude Code hooks (`.claude/settings.json`) | CI (GitHub Actions)  | Deploy script |
-| ------------------------------------------------- | ------------------------ | ------------------------------------------- | -------------------- | ------------- |
-| No commits or pushes to `main`                    | pre-commit, pre-push     | blocks `git commit`/`push` on `main`        | —                    | —             |
-| No force-push                                     | pre-push ⁴               | blocks `--force`, `-f`, `+ref`              | —                    | —             |
-| No bypassing hooks                                | —                        | blocks `--no-verify`, `core.hooksPath`      | —                    | —             |
-| Fast checks green to commit                       | pre-commit (~15 s)       | —                                           | everything           | CI green      |
-| Committed migrations and `backup-v1` never change | pre-commit               | blocks edits to those files                 | migrations lock test | —             |
-| Every requirement ID has spec + tests             | pre-commit (`trace`)     | —                                           | `trace --release`    | —             |
-| Layer rules (`docs/architecture.md`)              | pre-commit (`lint`)      | —                                           | `lint`               | —             |
-| Version + changelog when the app changes          | —                        | —                                           | `check:release`      | preflight     |
-| Privacy patterns                                  | pre-commit               | —                                           | `check:privacy`      | —             |
-| Merge only after your "merge"                     | —                        | `gh pr merge` asks for permission           | —                    | —             |
-| Merge only a reviewed, green head ⁵               | —                        | refuses `gh pr merge` until `check:pr`      | —                    | —             |
-| Repository stays private                          | —                        | blocks `gh repo … --visibility public`      | —                    | —             |
+| Rule                                                  | Git hooks (`.githooks/`) | Claude Code hooks (`.claude/settings.json`) | CI (GitHub Actions)       | Deploy script |
+| ----------------------------------------------------- | ------------------------ | ------------------------------------------- | ------------------------- | ------------- |
+| No commits or pushes to `main`                        | pre-commit, pre-push     | blocks `git commit`/`push` on `main`        | —                         | —             |
+| No force-push                                         | pre-push ⁴               | blocks `--force`, `-f`, `+ref`              | —                         | —             |
+| No bypassing hooks                                    | —                        | blocks `--no-verify`, `core.hooksPath`      | —                         | —             |
+| Fast checks green to commit                           | pre-commit (~15 s)       | —                                           | everything                | CI green      |
+| Committed migrations and `backup-v1` never change     | pre-commit               | blocks edits to those files                 | migrations lock test      | —             |
+| Every requirement ID has spec + tests                 | pre-commit (`trace`)     | —                                           | `trace --release`         | —             |
+| Layer rules (`docs/architecture.md`)                  | pre-commit (`lint`)      | —                                           | `lint`                    | —             |
+| Screens look as in their pictures (`docs/testing.md`) | —                        | —                                           | job "Screenshots (Linux)" | CI green      |
+| Version + changelog when the app changes              | —                        | —                                           | `check:release`           | preflight     |
+| Privacy patterns                                      | pre-commit               | —                                           | `check:privacy`           | —             |
+| Merge only after your "merge"                         | —                        | `gh pr merge` asks for permission           | —                         | —             |
+| Merge only a reviewed, green head ⁵                   | —                        | refuses `gh pr merge` until `check:pr`      | —                         | —             |
+| Repository stays private                              | —                        | blocks `gh repo … --visibility public`      | —                         | —             |
 
 ⁴ A pre-push hook sees a force-push only as a non-fast-forward update; it refuses those to any branch.
 

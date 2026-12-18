@@ -39,6 +39,7 @@ login. The real library is `~/Movies/Dance Library`.
 | `npm test`                | Unit + integration tests (Vitest)                                                                       |
 | `npm run test:e2e`        | Builds the client, then Playwright: `chrome`, `webkit`, `iphone`, `pixel` projects, temp libraries      |
 | `npm run test:live`       | Opt-in network tests against real YouTube via yt-dlp. **Not** part of verify                            |
+| `npm run test:visual`     | Screenshot tests (Linux only: CI's job "Screenshots (Linux)"; `docs/testing.md` › Screenshots)          |
 | `npm run trace`           | Every active requirement ID (phases and § 12) has a spec entry and a test, or is deferred               |
 | `npm run trace:report`    | Writes `docs/traceability.md` (ID → tests matrix)                                                       |
 | `npm run migrations:lock` | Records the checksum of a **new** migration in `src/server/db/migrations.lock.json`                     |

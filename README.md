@@ -156,6 +156,7 @@ tag). [docs/runbook.md](docs/runbook.md) lists every procedure, from a new featu
 | `npm run verify`                       | Everything that must pass before a merge: types, lint, format, privacy, tests, traceability    |
 | `npm test`                             | Unit + integration tests (Vitest)                                                              |
 | `npm run test:e2e`                     | Browser tests (Playwright: Chrome, WebKit, iPhone and Pixel emulation)                         |
+| `npm run test:visual`                  | Screenshot tests (Linux only: CI's job "Screenshots (Linux)" runs them)                        |
 | `npm run test:live`                    | Real yt-dlp against YouTube (network; not part of verify)                                      |
 | `DL_LIVE_ACCOUNTS=1 npm run test:live` | Also your accounts: Liked videos, Instagram Saved (first page), one download (Keychain prompt) |
 | `npm run trace`                        | Check every requirement ID has a test (`trace:report` writes a matrix)                         |

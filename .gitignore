@@ -2,6 +2,7 @@ node_modules/
 dist/
 coverage/
 test-results/
+test-results-new/
 playwright-report/
 blob-report/
 # Development library (never the real ~/Movies/Dance Library)

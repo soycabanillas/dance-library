@@ -29,7 +29,8 @@
     "scripts",
     "vite.config.ts",
     "vitest.config.ts",
-    "playwright.config.ts"
+    "playwright.config.ts",
+    "playwright.visual.config.ts"
   ],
-  "exclude": ["tests/e2e"]
+  "exclude": ["tests/e2e", "tests/visual"]
 }

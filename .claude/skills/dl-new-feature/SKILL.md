@@ -48,11 +48,14 @@ Runbook: docs/runbook.md › A new feature. Rules: `docs/process.md` (§ numbers
    `Issue: none`), and run
    `sh scripts/gh.sh pr create --base main --title "feat: <what, in plain words> (<ID>)" --body-file <file>`.
 3. In Claude Desktop, bind the PR with the ccd_pr tools so the app shows CI. Don't poll CI in a loop.
-4. If CI fails, fix the cause (never weaken, skip or delete a test) and push again.
+4. If CI fails, fix the cause (never weaken, skip or delete a test) and push again. If the job "Screenshots (Linux)"
+   fails because a screen changed on purpose, look at its differences, then ask the user's OK to download the new
+   pictures and commit them (`docs/testing.md` › Screenshots); never for a screen the change wasn't meant to touch.
 5. **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>`. Fix each finding or say why not, until
    `npm run check:pr -- <N>` passes.
 6. **Merge gate:** send the user the PR link and a short summary with the review's counts (found, fixed, not fixed
-   and why), and **stop until they say "merge"**.
+   and why), and **stop until they say "merge"**. When pictures changed or were added, name those screens in the
+   description and show the user the old and new picture of each (of a new screen, its picture).
 
 ## 4. After "merge"
 

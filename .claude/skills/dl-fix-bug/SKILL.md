@@ -36,8 +36,12 @@ Runbook: docs/runbook.md › A bug fix. Rules: `docs/process.md`. A bug is the a
 - `git push -u origin HEAD`, then
   `sh scripts/gh.sh pr create --base main --title "fix: <what was wrong> (<ID>)" --body-file <file>` with the
   template, `Issue: #15` or `Issue: none`, and how you reproduced it.
-- Bind the PR in Claude Desktop (ccd_pr tools); fix CI failures properly.
+- Bind the PR in Claude Desktop (ccd_pr tools); fix CI failures properly. If the job "Screenshots (Linux)" fails because
+  a screen changed on purpose, look at its differences, then ask the user's OK to download the new pictures and commit
+  them (`docs/testing.md` › Screenshots); never for a screen the change wasn't meant to touch.
 - **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>`. Fix each finding or say why not, until
   `npm run check:pr -- <N>` passes. The merge-gate message gives the review's counts (found, fixed, not fixed and
   why).
-- **Merge gate:** send the link and **stop until the user says "merge"**. Then follow `/dl-deploy`.
+- **Merge gate:** send the link and **stop until the user says "merge"**. When pictures changed or were added, name
+  those screens in the description and show the user the old and new picture of each (of a new screen, its picture).
+  Then follow `/dl-deploy`.
