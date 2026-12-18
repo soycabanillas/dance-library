@@ -105,3 +105,8 @@ from the repository or the PR into the comment. Then answer with the same text.
   route doing a service's work) is yours to check.
 - `npm run verify` starts with `npm run check:fast`; `tests/unit/checks-in-step.test.ts` makes CI run every check the
   two run. A new check goes in `check:fast` or `verify`, and in `.github/workflows/ci.yml`.
+- Every main screen has a picture at a desktop and a phone size (`tests/visual`, `docs/testing.md` › Screenshots),
+  compared in CI's job "Screenshots (Linux)" (Linux Chromium in Playwright's image, whose tag follows
+  `@playwright/test`). New or changed pictures in `tests/visual/__screenshots__` come only from that job's
+  `screenshots` artifact, in a change meant to change those screens, and the description shows the old and new
+  picture of each; changed pictures in a change that wasn't meant to change a screen are a finding.

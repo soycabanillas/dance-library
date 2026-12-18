@@ -59,3 +59,50 @@ jobs:
           name: playwright-results
           path: test-results/
           retention-days: 7
+
+  screenshots:
+    # The screenshot tests (docs/testing.md › Screenshots): each main screen at a desktop and a phone size, compared
+    # with the pictures in tests/visual/__screenshots__. Playwright's own image gives the same Chromium and Linux
+    # fonts on every run; its tag follows @playwright/test (tests/unit/screenshots.test.ts). When a screen differs,
+    # the job fails and keeps the differences and the new pictures as artifacts, to accept with the user's OK.
+    name: Screenshots (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # the image has a newer Node; the app runs on 24
+          cache: npm
+
+      - name: Install ffmpeg (the fake downloader makes the seeded videos with it)
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends ffmpeg
+
+      - run: npm ci
+
+      - name: Compare the screens with their pictures
+        run: npm run test:visual
+
+      - name: Keep the differences
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-differences
+          path: test-results/
+          retention-days: 7
+
+      - name: Make the new pictures
+        if: failure()
+        run: npm run test:visual -- --update-snapshots=changed --output test-results-new
+
+      - name: Keep the new pictures
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: tests/visual/__screenshots__/
+          retention-days: 7

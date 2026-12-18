@@ -184,7 +184,8 @@ also ask for it any time.
 Skill: `/dl-update-dependencies`.
 
 1. Claude updates the npm packages on a branch (major versions one at a time, after reading their notes) and the
-   Playwright browsers, and runs everything.
+   Playwright browsers, and runs everything. After a Playwright update the screenshot pictures may change a little:
+   Claude shows you an old and a new picture and asks before downloading the new ones from CI.
 2. A patch version with one changelog line; PR; **your "merge"**; deploy (`npm ci` runs because the lockfile changed).
 3. Node itself (`brew upgrade node`) changes the whole Mac, so Claude only tells you when there's a new one; a new
    Node major is its own PR.

@@ -22,8 +22,12 @@ Runbook: docs/runbook.md › A small change. Rules: `docs/process.md`.
 5. `npm run verify` green; commit through the hook.
 6. `git push -u origin HEAD`;
    `sh scripts/gh.sh pr create --base main --title "change: <what> " --body-file <file>` (`docs:` for docs only),
-   with the template and `Issue: none` or the issue number. Bind the PR in Claude Desktop.
+   with the template and `Issue: none` or the issue number. Bind the PR in Claude Desktop. If the job
+   "Screenshots (Linux)" fails because a screen changed on purpose, look at its differences, then ask the user's OK
+   to download the new pictures and commit them (`docs/testing.md` › Screenshots); never for a screen the change
+   wasn't meant to touch.
 7. **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>` (a PR that changes only Markdown gets the rules
    reviewer alone). Fix each finding or say why not, until `npm run check:pr -- <N>` passes.
-8. **Merge gate:** send the link with the review's counts and **stop until the user says "merge"**. Then
+8. **Merge gate:** send the link with the review's counts and **stop until the user says "merge"**. When pictures
+   changed, show the user the old and new picture of each changed screen. Then
    `/dl-deploy` (it only pulls when there's no new version).

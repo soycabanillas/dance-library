@@ -34,6 +34,7 @@ export default tseslint.config(
       'dist/',
       'coverage/',
       'test-results/',
+      'test-results-new/',
       'playwright-report/',
       'dev-library/',
       'eslint.config.js',

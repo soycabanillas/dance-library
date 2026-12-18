@@ -1,5 +1,7 @@
 // Server for Playwright: real app, temp library, fake yt-dlp / Trash / drives, real ffmpeg.
 // Never touches ~/Movies, ~/Downloads, the Mac Trash or real drives.
+// The screenshot tests (playwright.visual.config.ts) pass --base, a fixed folder in the temp dir, so the paths the
+// pages show stay the same, and --clock, a time the server's clock stays at.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,8 +16,23 @@ const { FfmpegMediaTool } = await import('../../src/server/adapters/ffmpeg.ts');
 const fakes = await import('../../src/server/adapters/fakes/index.ts');
 const { systemClock } = await import('../../src/server/adapters/types.ts');
 
-const { values } = parseArgs({ options: { port: { type: 'string', default: '4799' } } });
-const base = mkdtempSync(join(tmpdir(), 'dl-e2e-'));
+const { values } = parseArgs({
+  options: {
+    port: { type: 'string', default: '4799' },
+    base: { type: 'string' },
+    clock: { type: 'string' },
+  },
+});
+/** A fixed folder must be a direct child of the temp dir; anything left from a run that was killed is removed. */
+function fixedBase(name: string): string {
+  if (!/^[\w-]+$/.test(name))
+    throw new Error(`--base is a folder name in the temp dir, not ${name}`);
+  const dir = join(tmpdir(), name);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir);
+  return dir;
+}
+const base = values.base ? fixedBase(values.base) : mkdtempSync(join(tmpdir(), 'dl-e2e-'));
 const libraryRoot = join(base, 'library');
 const drive = join(base, 'volumes', 'BackupDrive');
 mkdirSync(drive, { recursive: true });
@@ -45,7 +62,7 @@ const ctx = createContext({
     trash: new fakes.FakeTrash(join(base, 'mac-trash')),
     system,
     updater: new fakes.FakeToolUpdater(),
-    clock: systemClock,
+    clock: values.clock ? new fakes.FakeClock(values.clock) : systemClock,
     signIn: new fakes.FakeSignInReader(),
     lister: new fakes.FakeCollectionLister(),
     images: new fakes.FakeImageFetcher(),

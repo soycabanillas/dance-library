@@ -14,7 +14,12 @@ Runbook: docs/runbook.md › npm and Node updates. Rules: `docs/process.md` (a d
 3. **Within the allowed ranges:** `npm update`, then `npm run verify`.
 4. **Major versions,** one package at a time: read its release notes and migration guide, `npm install <pkg>@latest`,
    adapt the code, `npm run verify`, commit. If one needs real work, leave it out and say so in the PR.
-5. **Playwright:** after it updates, `npx playwright install chrome webkit` (CI installs its own browsers).
+5. **Playwright:** after it updates, `npx playwright install chrome webkit` (CI installs its own browsers). Change
+   the Playwright image's tag in `.github/workflows/ci.yml` to the new version (`tests/unit/screenshots.test.ts`
+   fails until they match). Its Chromium may draw a little differently: if the job "Screenshots (Linux)" fails,
+   look at its `screenshot-differences` artifact. When only small rendering differences show (no layout change),
+   ask the user's OK to download the new pictures and commit them (`docs/testing.md` › Screenshots), and say so in
+   the PR with an old and a new picture; anything bigger is a problem to report, not to accept.
 6. **Node:** the app needs Node 24 or newer (`engines` in `package.json`; CI uses 24). Report the installed version
    (`node -v`) and the newest; `brew upgrade node` changes the whole Mac, so only the user decides it. A new Node
    major is its own PR: update `engines`, CI's `node-version`, and the docs.
