@@ -114,7 +114,8 @@ look of every screen, whatever changed it.
   paths the pages show don't change, and its clock stays at `tests/visual/time.ts`. The browser's clock stays at the
   same time, in UTC, in `en-US`. Animations and the text cursor are off. Masked (solid boxes): video frames, the
   build info, and on Diagnostics the log lines, the free disk space and the Node, SQLite and ffmpeg versions, which
-  CI's machine decides.
+  CI's machine decides. In a masked table row the values are hidden too: under the box they would still set the
+  columns' widths, and a build at 12:41 PM, wider than one at 1:25 PM, moved the rows beside them.
 - **Linux only.** The pictures are Linux Chromium with Linux fonts, made in Playwright's Docker image
   (`mcr.microsoft.com/playwright:v<version>-noble`, with Node 24 and ffmpeg added), whose tag follows
   `@playwright/test` (`tests/unit/screenshots.test.ts`). The Mac's fonts differ, so on a Mac `npm run test:visual`

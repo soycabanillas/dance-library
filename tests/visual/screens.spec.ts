@@ -1,7 +1,8 @@
 // Screenshot tests: each main screen at a desktop and a phone size, compared with the pictures in __screenshots__
 // (Linux Chromium with Linux fonts, made by the CI job "Screenshots (Linux)"; docs/testing.md › Screenshots).
 // The library comes from seed.setup.ts; the browser's clock, time zone and language are fixed in the config.
-// Video frames and build info change on every run, so they are masked.
+// Video frames and build info change on every run, so they are masked; a masked table row's values also take no
+// room, so they can't move the columns beside them.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { CollectionsOverview, VideoPage } from '../../src/shared/types.ts';
 import { VISUAL_TIME } from './time.ts';
@@ -27,7 +28,11 @@ interface Screen {
   path: string | ((page: Page) => Promise<string>);
   /** Visible once the page shows its data. */
   ready: (page: Page) => Locator;
-  /** What changes from run to run: video frames, build info, log times, what CI's machine has. */
+  /**
+   * What changes from run to run: video frames, build info, log times, what CI's machine has. Drawn as solid boxes;
+   * in a masked table row (`tr`) the values are hidden as well, because their width would still set the table's
+   * column widths (a build at 12:41 PM is wider than one at 1:25 PM) and move the text in the other rows.
+   */
   mask?: (page: Page) => Locator[];
 }
 
@@ -89,9 +94,14 @@ for (const screen of SCREENS) {
     await page.goto(typeof screen.path === 'string' ? screen.path : await screen.path(page));
     await expect(screen.ready(page).first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    await expect(page).toHaveScreenshot(`${screen.name}.png`, {
-      fullPage: true,
-      mask: screen.mask?.(page) ?? [],
-    });
+    const mask = screen.mask?.(page) ?? [];
+    for (const part of mask) {
+      await part.evaluateAll((elements) => {
+        for (const row of elements)
+          if (row instanceof HTMLTableRowElement)
+            for (const cell of row.cells) if (cell.tagName === 'TD') cell.style.display = 'none';
+      });
+    }
+    await expect(page).toHaveScreenshot(`${screen.name}.png`, { fullPage: true, mask });
   });
 }
