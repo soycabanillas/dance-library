@@ -1,8 +1,8 @@
 // Renders docs/working-with-claude.md as one standalone HTML page, for the private Claude page the user bookmarks
-// (docs/process.md § 10). The page's slug and the hash of the Markdown it was made from are kept outside the
-// repository, in <git common dir>/info/artifact-pages.json, shared by every worktree.
+// (docs/process.md § 10). The page's slug and the hash of what it was made from (the guide, this script and the
+// converter) are kept outside the repository, in <git common dir>/info/artifact-pages.json, shared by every worktree.
 //   node scripts/render-guide.ts --out <file.html>   writes the page; prints the source hash and whether the
-//                                                     published page is stale
+//                                                     published page is stale (its sources changed since)
 //   node scripts/render-guide.ts --record <slug>      records the slug and the current hash after publishing
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -13,7 +13,14 @@ import { escapeHtml, markdownToHtml } from './lib/markdown.ts';
 const root = join(import.meta.dirname, '..');
 const SOURCE = 'docs/working-with-claude.md';
 const md = readFileSync(join(root, SOURCE), 'utf8');
-const sourceHash = createHash('sha256').update(md).digest('hex');
+// A change to the renderer or the converter changes the page too, so it makes the page stale as well.
+const sourceHash = createHash('sha256')
+  .update(
+    [SOURCE, 'scripts/render-guide.ts', 'scripts/lib/markdown.ts']
+      .map((f) => readFileSync(join(root, f), 'utf8'))
+      .join('\0'),
+  )
+  .digest('hex');
 
 const commonDir = resolve(
   root,
@@ -49,7 +56,7 @@ const { html, headings } = markdownToHtml(md.replace(/^# .*\n/, ''));
 const title = /^# (.*)$/m.exec(md)?.[1] ?? 'Working with Claude';
 const toc = headings
   .filter((h) => h.level === 2)
-  .map((h) => `<a href="#${h.id}">${h.text.replace(/^\d+\.\s*/, '')}</a>`)
+  .map((h) => `<a href="#${h.id}">${h.label.replace(/^\d+\.\s*/, '')}</a>`)
   .join('');
 
 const page = `<!DOCTYPE html>

@@ -48,12 +48,13 @@ What `npm run deploy` does (it stops at the first problem, before changing anyth
 
 ## 3. The guide's private page
 
-If the merged PR changed `docs/working-with-claude.md` (`git diff --name-only <old main>..HEAD`), republish the page
-from the main checkout. This never blocks or undoes a deploy: if any step fails, or Claude's page tools
+After every merge, also one whose deploy ended at the preflight, check the page from the main checkout and update it
+when it's stale: the guide, `scripts/render-guide.ts` or `scripts/lib/markdown.ts` changed since it was made, or an
+earlier update failed. This never blocks or undoes a deploy: if any step fails, or Claude's page tools
 (`claude-artifacts`) aren't available, say so in the report and go on.
 
 1. `node scripts/render-guide.ts --out <scratchpad>/working-with-claude.html`; it prints the source hash, the
-   recorded page (`slug`) and whether it's stale.
+   recorded page (`slug`) and `stale`. With `"stale":false`, stop here: the page is up to date.
 2. `npm run check:privacy -- --file <scratchpad>/working-with-claude.html` must pass; otherwise don't publish.
 3. Publish with `publish_files` (as `index.html`): with `slug` and `base_version` (from `get_artifact`) when a page is
    recorded; otherwise a new private page titled "Working with Claude on Dance Library", icon `guide`.

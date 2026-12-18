@@ -1,5 +1,9 @@
 // Personal-data check (docs/process.md § 10). Tooling, so the tests carry no requirement ID.
 // Real-looking values here are made up; this file is allowed to contain them (SELF_FILES).
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DENYLIST_BEGIN,
@@ -8,6 +12,7 @@ import {
   mergeDenylist,
   parseDenylist,
   scanDiff,
+  scanPage,
   scanText,
   SELF_FILES,
 } from '../../scripts/lib/privacy.ts';
@@ -62,6 +67,35 @@ describe('privacy patterns', () => {
     expect(findings).toEqual([
       { file: 'docs/a.md', line: 1, rule: 'private denylist', hint: 'term #1' },
     ]);
+  });
+
+  it('checks a rendered page as the browser shows it: escaping and inline markup hide nothing', () => {
+    const terms = parseDenylist("lindy & friends\nana's studio\n");
+    const page =
+      '<p>Join Lindy &amp; Friends at <strong>Ana</strong>&#39;s Studio</p>\n<p>mail me&#64;gmail.com</p>';
+    expect(scanText('page.html', page, terms)).toEqual([]);
+    expect(scanPage('page.html', page, terms)).toEqual([
+      { file: 'page.html', line: 1, rule: 'private denylist', hint: 'term #1' },
+      { file: 'page.html', line: 1, rule: 'private denylist', hint: 'term #2' },
+      { file: 'page.html', line: 2, rule: 'email address', hint: 'me@…(12)' },
+    ]);
+    expect(scanPage('page.html', '<p>Lindy &amp; Friends</p>', terms)).toHaveLength(1);
+  });
+
+  it('--file checks files outside the repository, and fails on a finding', () => {
+    const d = mkdtempSync(join(tmpdir(), 'dl-privacy-'));
+    try {
+      const run = (name: string, text: string) => {
+        writeFileSync(join(d, name), text);
+        return spawnSync(process.execPath, ['scripts/check-privacy.ts', '--file', join(d, name)], {
+          encoding: 'utf8',
+        }).status;
+      };
+      expect(run('clean.html', '<p>Nothing personal here.</p>\n')).toBe(0);
+      expect(run('mail.html', '<p>mail someone.real&#64;gmail.com</p>\n')).toBe(1);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
   });
 
   it('never prints a match in full', () => {

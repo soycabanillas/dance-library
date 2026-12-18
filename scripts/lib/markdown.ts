@@ -1,6 +1,7 @@
-// A small Markdown → HTML converter for the project's own docs (scripts/render-guide.ts, scripts/mockup.ts): the
-// subset they use (headings, paragraphs, nested lists, tables, fenced code, quotes, inline code, bold, italics,
-// links). Everything is escaped first, so a doc can't inject markup. Pure; tests in tests/unit/markdown.test.ts.
+// A small Markdown → HTML converter for the guide's private page (scripts/render-guide.ts): the subset it uses
+// (headings, paragraphs, nested lists, tables, fenced code, quotes, inline code, bold, `_italics_`, links). Anything
+// else comes out as plain text, never dropped. Everything is escaped first, so a doc can't inject markup. Pure;
+// tests in tests/unit/markdown.test.ts.
 
 export function escapeHtml(s: string): string {
   return s
@@ -11,14 +12,14 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** Heading text → an id: lower case, letters, digits and hyphens. */
+/** Heading text → an id, as GitHub makes them: lower case, letters (any language), digits and hyphens. */
 export function slugify(text: string): string {
   return (
     text
       .toLowerCase()
       .replace(/<[^>]+>/g, '')
       .replace(/&[a-z#0-9]+;/g, '')
-      .replace(/[^a-z0-9\s-]/g, '')
+      .replace(/[^\p{L}\p{N}\s-]/gu, '')
       .trim()
       .replace(/\s+/g, '-')
       .replace(/-+/g, '-') || 'section'
@@ -37,6 +38,7 @@ export function inline(src: string): string {
   });
   s = escapeHtml(s);
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text: string, href: string) => {
+    if (href.includes('\uE000')) return text; // code in an address: not a link this page can follow
     if (href.startsWith('#')) return `<a href="#${slugify(href.slice(1))}">${text}</a>`;
     if (/^https:\/\//.test(href)) return `<a href="${href}" rel="noreferrer">${text}</a>`;
     return text;
@@ -49,13 +51,15 @@ export function inline(src: string): string {
 
 interface Item {
   indent: number;
-  ordered: boolean;
+  /** The number of an ordered item (`3.`), else undefined. */
+  number?: number;
   text: string[];
 }
 
 function renderList(items: Item[], start: number, indent: number): [string, number] {
-  const ordered = items[start]!.ordered;
-  let html = ordered ? '<ol>' : '<ul>';
+  const first = items[start]!.number;
+  const ordered = first !== undefined;
+  let html = !ordered ? '<ul>' : first === 1 ? '<ol>' : `<ol start="${first}">`;
   let i = start;
   while (i < items.length && items[i]!.indent >= indent) {
     const it = items[i]!;
@@ -95,7 +99,10 @@ function renderTable(rows: string[]): string {
 
 export interface Heading {
   level: number;
+  /** The heading as HTML. */
   text: string;
+  /** The same without its links, to put inside another link (a table of contents). */
+  label: string;
   id: string;
 }
 
@@ -133,10 +140,11 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
     if (h) {
       const level = h[1]!.length;
       const text = inline(h[2]!);
-      let id = slugify(h[2]!.replace(/`/g, ''));
-      for (let n = 2; used.has(id); n++) id = `${slugify(h[2]!)}-${n}`;
+      const base = slugify(h[2]!.replace(/`/g, ''));
+      let id = base;
+      for (let n = 1; used.has(id); n++) id = `${base}-${n}`;
       used.add(id);
-      headings.push({ level, text, id });
+      headings.push({ level, text, label: text.replace(/<\/?a\b[^>]*>/g, ''), id });
       out.push(`<h${level} id="${id}">${text}</h${level}>`);
       i++;
       continue;
@@ -160,21 +168,28 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
         const l = lines[i]!;
         const m = /^(\s*)([-*]|\d+\.)\s+(.*)$/.exec(l);
         if (m) {
-          items.push({ indent: m[1]!.length, ordered: /\d/.test(m[2]!), text: [m[3]!] });
+          const number = /\d/.test(m[2]!) ? Number.parseInt(m[2]!, 10) : undefined;
+          items.push({ indent: m[1]!.length, number, text: [m[3]!] });
           i++;
         } else if (/^\s+\S/.test(l) && items.length && !/^\s*```/.test(l)) {
           items[items.length - 1]!.text.push(l.trim());
           i++;
         } else break;
       }
-      out.push(renderList(items, 0, items[0]!.indent)[0]);
+      // A later item less indented than the first starts another list, so nothing is dropped.
+      for (let k = 0; k < items.length;) {
+        const [html, next] = renderList(items, k, items[k]!.indent);
+        out.push(html);
+        k = next;
+      }
       continue;
     }
-    const para: string[] = [];
+    // A paragraph takes at least its first line (a `|` line that isn't a table, say), so the loop always moves on.
+    const para: string[] = [lines[i++]!.trim()];
     while (
       i < lines.length &&
       !/^\s*$/.test(lines[i]!) &&
-      !/^(#{1,4}\s|```|\||>|\s*([-*]|\d+\.)\s)/.test(lines[i]!)
+      !/^(#{1,4}\s|\s*```|\||>|\s*([-*]|\d+\.)\s)/.test(lines[i]!)
     )
       para.push(lines[i++]!.trim());
     out.push(`<p>${inline(para.join(' '))}</p>`);

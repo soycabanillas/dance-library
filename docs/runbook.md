@@ -31,9 +31,9 @@ to and starts the right skill with your words.
 - `docs/working-with-claude.md` is the guide: which skill for which situation, request templates, what to check at
   the spec and merge gates, reviewing a PR from the phone, models and parallel sessions (their browser tests take
   turns: fixed ports), and what never to do.
-- The same guide is a **private page** in Claude that you can bookmark on the phone. Claude republishes it after
-  any merge that changes the guide (`/dl-deploy`); the page's address is kept on this Mac only, outside the
-  repository (`.git/info/artifact-pages.json`).
+- The same guide is a **private page** in Claude that you can bookmark on the phone. After a merge that changes the
+  guide or the script that makes the page, Claude updates it (`/dl-deploy`); the page's address is kept on this Mac
+  only, outside the repository (`.git/info/artifact-pages.json`).
 
 ## 1. Build
 
@@ -123,9 +123,12 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
    - **health checks:** the app answers, shows the new version and commit, the phone files load, no errors in the
      log;
    - the version is **tagged** (`v1.2.0`) and the issue closed.
-3. What you see: Claude reports the version now running. On the phones, the new version arrives the next time you
-   open the app; Settings › Diagnostics shows the version on each device.
-4. If a health check fails, nothing is tagged and Claude offers to roll back. If the preflight fails (CI red, a
+3. **The guide's private page:** if the guide or the script that makes its page changed, Claude checks the page for
+   personal data and updates it. A problem there is reported and never undoes the deploy.
+4. What you see: Claude reports the version now running, and the guide page's link when it was updated. On the
+   phones, the new version arrives the next time you open the app; Settings › Diagnostics shows the version on each
+   device.
+5. If a health check fails, nothing is tagged and Claude offers to roll back. If the preflight fails (CI red, a
    change not on GitHub), Claude fixes the cause; it never skips a check.
 
 If Claude's session can't leave its worktree to run the deploy, it asks you to run `npm run deploy` in Terminal in

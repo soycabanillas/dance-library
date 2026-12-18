@@ -24,11 +24,42 @@ describe('Markdown for the private pages', () => {
     expect(inline('[x](javascript:alert(1))')).not.toContain('href');
   });
 
-  it('makes heading ids from the text, unique within the page', () => {
+  it('makes heading ids from the text as GitHub does, unique within the page', () => {
     expect(slugify('2. Which skill')).toBe('2-which-skill');
-    const { html, headings } = markdownToHtml('## A `b`\n\n## A b\n');
-    expect(headings.map((h) => h.id)).toEqual(['a-b', 'a-b-2']);
+    expect(slugify('Qué ver, año 2')).toBe('qué-ver-año-2');
+    const { html, headings } = markdownToHtml('## A `b`\n\n## A b\n\n## A b\n');
+    expect(headings.map((h) => h.id)).toEqual(['a-b', 'a-b-1', 'a-b-2']);
     expect(html).toContain('<h2 id="a-b">A <code>b</code></h2>');
+  });
+
+  it('gives each heading a label without links, for the table of contents', () => {
+    const [h] = markdownToHtml('## See [the list](#2-which-skill) and `x`\n').headings;
+    expect(h!.text).toContain('<a href="#2-which-skill">the list</a>');
+    expect(h!.label).toBe('See the list and <code>x</code>');
+  });
+
+  it('renders italics, and a link whose address holds code as text', () => {
+    expect(inline('an _italic_ word, not snake_case_name')).toBe(
+      'an <em>italic</em> word, not snake_case_name',
+    );
+    expect(inline('[x](https://example.test/`b`)')).toBe('x');
+  });
+
+  it('never stops or drops text on what it does not know', () => {
+    expect(markdownToHtml('text\n| not a table\n').html).toBe('<p>text</p>\n<p>| not a table</p>');
+    expect(markdownToHtml('| A | B |\nno separator\n').html).toBe('<p>| A | B | no separator</p>');
+    const lists = markdownToHtml('- a\n\n  - b\n- c\n').html;
+    expect(lists).toContain('<li>b</li>');
+    expect(lists).toContain('<li>c</li>');
+    expect(markdownToHtml('text\n  ```\n  code\n  ```\n').html).toBe(
+      '<p>text</p>\n<div class="code"><pre><code>code</code></pre><button type="button" class="copy">Copy</button></div>',
+    );
+  });
+
+  it('keeps the number an ordered list starts at', () => {
+    expect(markdownToHtml('3. three\n4. four\n').html).toBe(
+      '<ol start="3"><li>three</li><li>four</li></ol>',
+    );
   });
 
   it('renders nested lists, tables, fenced code with a copy button, and quotes', () => {

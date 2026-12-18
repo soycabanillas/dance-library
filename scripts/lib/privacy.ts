@@ -126,6 +126,44 @@ export function scanText(file: string, text: string, denylist: readonly string[]
   );
 }
 
+const ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+
+/** One line of HTML as the browser shows it: tags removed, character references decoded. */
+function shownText(html: string): string {
+  return html.replace(/<[^>]*>/g, '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] !== '#') return ENTITIES[e.toLowerCase()] ?? m;
+    const code =
+      e[1] === 'x' || e[1] === 'X' ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1));
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+  });
+}
+
+/**
+ * Scans a rendered HTML page (`check:privacy --file`) twice: as written, and as the browser shows it, so a term
+ * split by escaping (`&amp;`, `&#39;`) or inline markup (`<strong>`) is still found.
+ */
+export function scanPage(file: string, html: string, denylist: readonly string[] = []): Finding[] {
+  const seen = new Set<string>();
+  return scanLines(
+    file,
+    html.split('\n').flatMap((t, i) => [
+      { n: i + 1, text: t },
+      { n: i + 1, text: shownText(t) },
+    ]),
+    denylist,
+  ).filter((f) => {
+    const key = `${f.line}\0${f.rule}\0${f.hint}`;
+    return !seen.has(key) && Boolean(seen.add(key));
+  });
+}
+
 /**
  * Scans the added lines of a unified diff (`git diff -U0`, `git log -p`). Lines of files in `SELF_FILES` are skipped.
  * `label` prefixes the file name, for example with the commit it came from.

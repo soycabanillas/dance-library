@@ -2,12 +2,20 @@
 //   npm run check:privacy                 every tracked file (CI runs this)
 //   npm run check:privacy -- --staged     only the lines being committed (the pre-commit hook)
 //   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
-//   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published)
+//   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
+//                                         also as a browser shows them (tags removed, `&amp;` decoded)
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { formatFindings, parseDenylist, scanDiff, scanText, type Finding } from './lib/privacy.ts';
+import {
+  formatFindings,
+  parseDenylist,
+  scanDiff,
+  scanPage,
+  scanText,
+  type Finding,
+} from './lib/privacy.ts';
 
 const git = (args: string[]) =>
   execFileSync('git', args, {
@@ -65,7 +73,7 @@ if (mode === 'staged') {
     console.error('Usage: npm run check:privacy -- --file <file>…');
     process.exit(2);
   }
-  for (const f of refs) findings.push(...scanText(f, readFileSync(f, 'utf8'), denylist));
+  for (const f of refs) findings.push(...scanPage(f, readFileSync(f, 'utf8'), denylist));
   scanned = refs.join(', ');
 } else {
   const files = git(['ls-files', '-z']).split('\0').filter(Boolean);
