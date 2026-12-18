@@ -23,7 +23,8 @@ export interface Layer {
   packages: boolean;
 }
 
-const PROCESSES = ['node:child_process'];
+/** What starts processes or loads modules by name: only adapters may (`process.getBuiltinModule` is in eslint.config.js). */
+const PROCESSES = ['node:child_process', 'node:module', 'node:worker_threads'];
 
 /** Most specific first: a file belongs to the first layer whose path contains it. */
 export const LAYERS: readonly Layer[] = [
@@ -100,19 +101,18 @@ export const LAYERS: readonly Layer[] = [
     packages: true,
   },
   {
-    name: 'entry',
-    paths: ['src/server/main.ts', 'src/server/app.ts'],
-    rule: 'the entry points (main.ts with the real adapters, app.ts with the routes) put the server together, and nothing in src/ but main.ts imports them',
-    mayImport: [
-      'server',
-      'routes',
-      'services',
-      'domain',
-      'adapter-types',
-      'adapters',
-      'db',
-      'shared',
-    ],
+    name: 'main',
+    paths: ['src/server/main.ts'],
+    rule: 'main.ts starts the app with the real adapters, and nothing in src/ imports it',
+    mayImport: ['app', 'server', 'services', 'domain', 'adapter-types', 'adapters', 'db', 'shared'],
+    node: { allow: '*', deny: PROCESSES },
+    packages: true,
+  },
+  {
+    name: 'app',
+    paths: ['src/server/app.ts'],
+    rule: 'app.ts builds the HTTP app from the context and the routes: no concrete adapter, and only main.ts imports it',
+    mayImport: ['server', 'routes', 'services', 'domain', 'adapter-types', 'shared'],
     node: { allow: '*', deny: PROCESSES },
     packages: true,
   },
@@ -158,10 +158,14 @@ export const EXCEPTIONS: readonly { file: string; uses: string; why: string }[] 
   },
 ];
 
-/** What routes may not reach through the context: they go through `ctx.services`. */
-export const ROUTE_CONTEXT_REFUSED: readonly string[] = ['adapters', 'db', 'paths'];
+/** What routes may use of the context: the services, and nothing else. */
+export const ROUTE_CONTEXT_ALLOWED: readonly string[] = ['services'];
 
 type Exception = (typeof EXCEPTIONS)[number];
+
+/** The extensions a relative import may end in: Node runs .ts directly; Vite also builds .tsx and .css. */
+const SERVER_EXTENSIONS = ['.ts', '.json'];
+const CLIENT_EXTENSIONS = ['.ts', '.tsx', '.css', '.json'];
 type Result = { message: string } | { exception: Exception } | null;
 
 const BUILTINS = new Set(builtinModules.filter((m) => !m.startsWith('_')));
@@ -253,9 +257,11 @@ export function checkImport(
   }
 
   const target = posix.join(posix.dirname(file), specifier);
-  if (!posix.extname(target)) {
+  const ext = posix.extname(target);
+  if (!(from.name === 'client' ? CLIENT_EXTENSIONS : SERVER_EXTENSIONS).includes(ext)) {
+    const allowed = (from.name === 'client' ? CLIENT_EXTENSIONS : SERVER_EXTENSIONS).join(', ');
     return {
-      message: `${file} imports ${specifier}, a folder or a file without its extension: a relative import names the file, ending in .ts (CLAUDE.md › Architecture).`,
+      message: `${file} imports ${specifier}: a relative import names its file with one of ${allowed}, never a folder or .js (CLAUDE.md › Architecture).`,
     };
   }
   if (target === 'package.json')
@@ -270,15 +276,27 @@ export function checkImport(
   return refuse(target, target);
 }
 
-/** Whether a route (or any file) may use `ctx.<property>`: routes reach adapters, the database and paths through services. */
+/**
+ * Whether a route may use `ctx.<property>` (`property` null: the context passed on whole, aliased, spread or read
+ * with a computed key). Routes use the context only as `ctx.services`; other files aren't checked.
+ */
 export function checkContextUse(
   file: string,
-  property: string,
+  property: string | null,
   exceptions: readonly Exception[] = EXCEPTIONS,
 ): Result {
   const from = layerOf(file);
-  if (from?.name !== 'routes' || !ROUTE_CONTEXT_REFUSED.includes(property)) return null;
-  return refusal(file, from, `ctx.${property}`, `uses ctx.${property}`, exceptions);
+  if (from?.name !== 'routes' || (property !== null && ROUTE_CONTEXT_ALLOWED.includes(property)))
+    return null;
+  return property === null
+    ? refusal(
+        file,
+        from,
+        'ctx',
+        'passes ctx on whole (an alias, an argument, a spread or a computed key)',
+        exceptions,
+      )
+    : refusal(file, from, `ctx.${property}`, `uses ctx.${property}`, exceptions);
 }
 
 /** A path with its links resolved, or as it is when it doesn't exist (the tests lint made-up files). */

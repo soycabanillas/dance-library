@@ -1,9 +1,10 @@
 /**
  * ESLint rule `dl/layers`: every import in src/ follows the layer rules of docs/architecture.md (the table and the
- * check are in scripts/lib/boundaries.ts). Static imports, `import type`, re-exports, `import('…')` with a literal
- * (also a template without placeholders) and type imports (`import('…').T`) all count, and in routes the uses of
- * `ctx.adapters`, `ctx.db` and `ctx.paths`. It also reports a file in src/ that is in no layer, and an entry of
- * EXCEPTIONS that no longer matches anything in its file.
+ * check are in scripts/lib/boundaries.ts). Static imports, `import type`, re-exports, `import('…')` and types written
+ * `import('…').T` all count; an `import()` whose path is computed is refused, since it can't be checked. In routes it
+ * follows every function parameter called `ctx`: `ctx.services` is the only use allowed. It also reports a file in
+ * src/ that is in no layer or outside the repository, and an entry of EXCEPTIONS that no longer matches anything in
+ * its file.
  */
 import type { Rule } from 'eslint';
 import {
@@ -18,7 +19,7 @@ import {
 
 /** typescript-eslint's node for a type written `import('…').T`, as far as this rule reads it. */
 interface TSImportType {
-  argument?: { type: string; literal?: { type: string; value?: unknown } };
+  source?: { type: string; value?: unknown };
 }
 
 const layers: Rule.RuleModule = {
@@ -38,6 +39,41 @@ const layers: Rule.RuleModule = {
     const check = (node: Rule.Node, source: unknown) => {
       if (typeof source === 'string') report(node, checkImport(file, source));
     };
+
+    /** Every read of a parameter called `ctx`: `ctx.x`, `ctx['x']`, `const { x } = ctx`, or anything else. */
+    const checkContextParams = (fn: Rule.Node) => {
+      for (const variable of context.sourceCode.getDeclaredVariables(fn)) {
+        if (variable.name !== 'ctx' || variable.defs[0]?.type !== 'Parameter') continue;
+        for (const ref of variable.references) {
+          const id = ref.identifier as Rule.Node;
+          const parent: Rule.Node | null = id.parent;
+          if (parent?.type === 'MemberExpression' && parent.object === id) {
+            const p = parent.property;
+            const name = !parent.computed && p.type === 'Identifier' ? p.name : null;
+            const key =
+              parent.computed && p.type === 'Literal' && typeof p.value === 'string'
+                ? p.value
+                : null;
+            report(parent, checkContextUse(file, name ?? key));
+          } else if (
+            parent?.type === 'VariableDeclarator' &&
+            parent.init === id &&
+            parent.id.type === 'ObjectPattern'
+          ) {
+            for (const prop of parent.id.properties) {
+              const name =
+                prop.type === 'Property' && !prop.computed && prop.key.type === 'Identifier'
+                  ? prop.key.name
+                  : null;
+              report(prop as Rule.Node, checkContextUse(file, name));
+            }
+          } else {
+            report(id, checkContextUse(file, null));
+          }
+        }
+      }
+    };
+
     return {
       Program: (node) => {
         const message = checkFile(file);
@@ -51,18 +87,18 @@ const layers: Rule.RuleModule = {
         if (s.type === 'Literal') check(node, s.value);
         else if (s.type === 'TemplateLiteral' && s.expressions.length === 0)
           check(node, s.quasis[0]?.value.cooked);
-      },
-      TSImportType: (node: Rule.Node) => {
-        const arg = (node as unknown as TSImportType).argument;
-        if (arg?.type === 'TSLiteralType' && arg.literal?.type === 'Literal')
-          check(node, arg.literal.value);
-      },
-      MemberExpression: (node) => {
-        if (node.object.type === 'Identifier' && node.object.name === 'ctx' && !node.computed) {
-          if (node.property.type === 'Identifier')
-            report(node, checkContextUse(file, node.property.name));
+        else if (file.startsWith('src/')) {
+          context.report({
+            node,
+            message: `${file} imports a path it computes, which lint can't check: write the path out (docs/architecture.md › Layer rules).`,
+          });
         }
       },
+      TSImportType: (node: Rule.Node) => {
+        const source = (node as unknown as TSImportType).source;
+        if (source?.type === 'Literal') check(node, source.value);
+      },
+      'FunctionDeclaration, FunctionExpression, ArrowFunctionExpression': checkContextParams,
       'Program:exit': (node) => {
         for (const e of EXCEPTIONS) {
           if (e.file === file && !used.has(e)) {

@@ -18,16 +18,39 @@ const runs = (name: string) =>
   [...(scripts[name] ?? '').matchAll(/npm run ([\w:-]+)/g)].map((m) => m[1] ?? '');
 
 /**
- * The scripts CI runs on every PR and push: steps `run: npm run x` (with or without arguments). A step with an
- * `if:` doesn't count, since it may skip PRs.
+ * The scripts CI runs on every PR and push: `npm run x` in a step's `run` (one line, or a `|` or `>` block). A step
+ * with an `if:` doesn't count, since it may skip PRs, nor one with `continue-on-error`, whose failure passes.
  */
 function ciSteps(yaml: string): Set<string> {
-  const steps = yaml.split(/^ {6}- /m).slice(1);
-  return new Set(
-    steps
-      .filter((step) => !/^\s*if:/m.test(step))
-      .flatMap((step) => [...step.matchAll(/^\s*run: npm run ([\w:-]+)/gm)].map((m) => m[1] ?? '')),
-  );
+  const lines = yaml.split('\n');
+  const found = new Set<string>();
+  // A step starts with "- " at the indentation of the first item under a `steps:` key.
+  let indent = -1;
+  let step: string[] = [];
+  const flush = () => {
+    const keys = step.map((l) => l.trim().replace(/^- /, ''));
+    if (!keys.some((k) => /^if:/.test(k) || /^continue-on-error:\s*true/.test(k))) {
+      for (const m of step.join('\n').matchAll(/npm run ([\w:-]+)/g)) found.add(m[1] ?? '');
+    }
+    step = [];
+  };
+  for (const line of lines) {
+    const dash = /^(\s*)- /.exec(line);
+    if (/^\s*steps:\s*$/.test(line)) {
+      flush();
+      indent = -1;
+    } else if (dash && (indent === -1 || dash[1]?.length === indent)) {
+      flush();
+      indent = dash[1]?.length ?? 0;
+      step.push(line);
+    } else if (indent >= 0 && line.trim() && line.search(/\S/) <= indent) {
+      // Back at or above the steps' indentation: the list ended.
+      flush();
+      indent = -1;
+    } else if (indent >= 0) step.push(line);
+  }
+  flush();
+  return found;
 }
 
 describe('the checks stay in step', () => {
@@ -43,13 +66,24 @@ describe('the checks stay in step', () => {
     expect(checks.filter((s) => !ciSteps(ci).has(s))).toEqual([]);
   });
 
-  it('a step behind an if: does not count', () => {
+  it('reads one-line and block runs at any indentation, and skips steps with if: or continue-on-error', () => {
     const yaml = [
+      'jobs:',
+      '  ci:',
       '    steps:',
       '      - run: npm run lint',
+      '      - name: Tests',
+      '        run: |',
+      '          npm run test:unit',
+      '          npm run trace -- --release',
       "      - if: github.event_name == 'push'",
       '        run: npm run test:integration',
+      '      - run: npm run test:e2e',
+      '        continue-on-error: true',
+      '  other:',
+      '      steps:',
+      '        - run: npm run typecheck',
     ].join('\n');
-    expect([...ciSteps(yaml)]).toEqual(['lint']);
+    expect([...ciSteps(yaml)].sort()).toEqual(['lint', 'test:unit', 'trace', 'typecheck']);
   });
 });

@@ -96,9 +96,12 @@ from the repository or the PR into the comment. Then answer with the same text.
   every `dl-` skill and stays the README's first link (`tests/unit/runbook-skills.test.ts`). The converter refuses an
   HTML comment outside fenced code, rather than hiding it (`scripts/lib/markdown.ts`).
 - Imports in `src/` follow the layer table (`docs/architecture.md` › Layer rules), checked by `npm run lint`
-  (`dl/layers`, `scripts/lib/boundaries.ts`): every import form, folders refused, `main.ts` and `app.ts` imported by
-  nothing else, routes using the context only as `ctx.services`. `no-restricted-globals` and `no-restricted-syntax`
-  keep `src/shared` and `src/server/domain` free of browser and Node APIs, and domain free of the clock and chance.
-  An exception names one file and one import or `ctx.` use, with a reason, and lint reports it once unused.
+  (`dl/layers`, `scripts/lib/boundaries.ts`): every import form (a computed `import()` path is refused), files named
+  with their extension, `main.ts` alone importing the real adapters and `app.ts`, nothing importing `main.ts`, and
+  routes using their `ctx` parameter only as `ctx.services`. `no-restricted-globals`, `no-restricted-syntax` and
+  `no-restricted-properties` keep `src/shared` and `src/server/domain` free of browser and Node APIs, domain free of
+  the clock and chance, and module loading by name in the adapters. An exception names one file and one import or
+  `ctx` use, with a reason, and lint reports it once unused. What lint can't see (a context under another name, a
+  route doing a service's work) is yours to check.
 - `npm run verify` starts with `npm run check:fast`; `tests/unit/checks-in-step.test.ts` makes CI run every check the
   two run. A new check goes in `check:fast` or `verify`, and in `.github/workflows/ci.yml`.

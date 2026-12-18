@@ -1,5 +1,6 @@
 // Layer rules (docs/architecture.md › Layer rules): the table, the check of one import and the ESLint rule that
 // applies it to src/. Tooling, so the tests carry no requirement ID.
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Linter } from 'eslint';
@@ -26,8 +27,8 @@ describe('the layer table', () => {
     expect(layerOf('src/server/adapters/fakes/index.ts')?.name).toBe('fakes');
     expect(layerOf('src/server/adapters/ytdlp.ts')?.name).toBe('adapters');
     expect(layerOf('src/server/context.ts')?.name).toBe('server');
-    expect(layerOf('src/server/main.ts')?.name).toBe('entry');
-    expect(layerOf('src/server/app.ts')?.name).toBe('entry');
+    expect(layerOf('src/server/main.ts')?.name).toBe('main');
+    expect(layerOf('src/server/app.ts')?.name).toBe('app');
     expect(layerOf('src/client/sw/sw.ts')?.name).toBe('client');
     expect(layerOf('src/server/jobs/x.ts')).toBeNull();
     expect(checkFile('src/server/jobs/x.ts')).toMatch(/is in no layer/);
@@ -121,6 +122,10 @@ describe('checkImport', () => {
 
   it('only adapters (and their fakes) run child processes; services use the adapter interfaces', () => {
     expect(allowed('src/server/adapters/ytdlp.ts', 'node:child_process')).toBe(true);
+    // Loading modules by name (createRequire, worker threads) is a way around it: adapters only.
+    for (const m of ['node:module', 'node:worker_threads', 'module'])
+      expect(allowed('src/server/services/adding.ts', m), m).toBe(false);
+    expect(allowed('src/server/adapters/ytdlp.ts', 'node:module')).toBe(true);
     expect(allowed('src/server/adapters/fakes/test-media.ts', '../process.ts')).toBe(true);
     for (const f of [
       'src/server/services/adding.ts',
@@ -157,9 +162,12 @@ describe('checkImport', () => {
     ).toBeNull();
   });
 
-  it('the entry points (main.ts, app.ts) put the server together, and nothing but main.ts imports them', () => {
+  it('main.ts alone builds the real adapters; nothing imports it, and only main.ts imports app.ts', () => {
     expect(allowed('src/server/main.ts', './app.ts')).toBe(true);
+    expect(allowed('src/server/main.ts', './adapters/ytdlp.ts')).toBe(true);
     expect(allowed('src/server/app.ts', './routes/videos.ts')).toBe(true);
+    expect(allowed('src/server/app.ts', './adapters/ytdlp.ts')).toBe(false);
+    expect(allowed('src/server/app.ts', './main.ts')).toBe(false);
     expect(allowed('src/server/services/adding.ts', '../main.ts')).toBe(false);
     expect(allowed('src/server/routes/videos.ts', '../app.ts')).toBe(false);
     expect(allowed('src/server/context.ts', './main.ts')).toBe(false);
@@ -176,21 +184,32 @@ describe('checkImport', () => {
     expect(allowed('src/server/app.ts', '/etc/x.ts')).toBe(false);
   });
 
-  it('a relative import names a file: a folder or a name without its extension is refused, not let through', () => {
+  it('a relative import names its file with a known extension: a folder, .js or a dotted name is refused', () => {
     expect(allowed('src/server/services/adding.ts', '../adapters')).toBe(false);
     expect(allowed('src/server/context.ts', './adapters/fakes')).toBe(false);
     expect(allowed('src/server/services/adding.ts', '../domain/text')).toBe(false);
+    expect(allowed('src/server/services/adding.ts', '../domain/text.js')).toBe(false);
+    expect(allowed('src/server/services/adding.ts', '../domain/v1.2')).toBe(false);
+    expect(allowed('src/server/services/adding.ts', './sidecars.tsx')).toBe(false);
     expect(checkImport('src/server/services/adding.ts', '../adapters', EXCEPTIONS)).toEqual({
-      message: expect.stringMatching(/a folder or a file without its extension/) as unknown,
+      message: expect.stringMatching(
+        /names its file with one of \.ts, \.json, never a folder or \.js/,
+      ) as unknown,
     });
     expect(allowed('src/client/main.tsx', './styles.css')).toBe(true);
+    expect(allowed('src/client/main.tsx', './App.tsx')).toBe(true);
+    expect(allowed('src/client/main.tsx', './api.js')).toBe(false);
   });
 
-  it('routes reach adapters, the database and paths through services, not through the context', () => {
-    for (const p of ['adapters', 'db', 'paths'])
-      expect(checkContextUse('src/server/routes/videos.ts', p, []), p).toHaveProperty('message');
+  it('routes use the context only as ctx.services', () => {
+    for (const p of ['adapters', 'db', 'paths', 'config', 'log', 'close', null])
+      expect(checkContextUse('src/server/routes/videos.ts', p, []), String(p)).toHaveProperty(
+        'message',
+      );
     expect(checkContextUse('src/server/routes/videos.ts', 'services', [])).toBeNull();
-    expect(checkContextUse('src/server/routes/videos.ts', 'config', [])).toBeNull();
+    expect(checkContextUse('src/server/routes/videos.ts', null, [])).toEqual({
+      message: expect.stringMatching(/passes ctx on whole/) as unknown,
+    });
     expect(checkContextUse('src/server/services/videos.ts', 'adapters', [])).toBeNull();
     expect(checkContextUse('src/server/routes/videos.ts', 'adapters', [])).toEqual({
       message: expect.stringMatching(
@@ -266,17 +285,52 @@ describe('the ESLint rule dl/layers', () => {
         "type H = import('../../shared/types.ts').Settings;",
       ].join('\n'),
     );
-    expect(out.map((l) => l.split(':')[0])).toEqual(['2', '3', '4', '5', '7', '8']);
+    expect(out.map((l) => l.split(':')[0])).toEqual(['2', '3', '4', '5', '6', '7', '8', '9']);
+    expect(out[4]).toMatch(/^6: .* imports a path it computes, which lint can't check/);
+    expect(out[7]).toMatch(/^9: .* imports a path it computes/);
   });
 
-  it('in routes, reports ctx.adapters, ctx.db and ctx.paths, and nothing elsewhere', () => {
-    const code =
-      'export const f = (ctx: any) => [ctx.services, ctx.adapters, ctx.db, ctx.paths, ctx.config];';
+  it('reads type imports without the deprecated argument property (no warning on every lint run)', () => {
+    // Node prints a deprecation once per process, so this runs in a process of its own.
+    const script = [
+      "import { Linter } from 'eslint';",
+      "import tseslint from 'typescript-eslint';",
+      `import plugin from ${JSON.stringify(join(REPO_ROOT, 'scripts/eslint/boundaries.ts'))};`,
+      "const config = [{ files: ['**/*.ts'], languageOptions: { parser: tseslint.parser }, plugins: { dl: plugin }, rules: { 'dl/layers': 'error' } }];",
+      `const out = new Linter({ configType: 'flat' }).verify("type F = import('../client/api.ts').Api;", config, { filename: ${JSON.stringify(join(REPO_ROOT, 'src/shared/x.ts'))} });`,
+      'console.log(out.length);',
+    ].join('\n');
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    expect(r.stdout.trim()).toBe('1');
+    expect(r.stderr).not.toMatch(/deprecated/i);
+  });
+
+  it('in routes, follows every parameter called ctx: only ctx.services passes, and nothing is checked elsewhere', () => {
+    const code = [
+      'export function r(app: any, ctx: any) {',
+      '  const s = () => ctx.services;',
+      "  const a = [ctx.adapters, ctx['db'], ctx.config];",
+      '  const { services, paths } = ctx;',
+      '  const { ...rest } = ctx;',
+      '  const alias = ctx;',
+      '  use(ctx);',
+      '  const k = ctx[key];',
+      '  return [s, a, services, paths, rest, alias, k, app];',
+      '}',
+    ].join('\n');
     expect(lint('src/server/routes/videos.ts', code).map((l) => l.replace(/, but .*/, ''))).toEqual(
       [
-        '1: src/server/routes/videos.ts uses ctx.adapters',
-        '1: src/server/routes/videos.ts uses ctx.db',
-        '1: src/server/routes/videos.ts uses ctx.paths',
+        '3: src/server/routes/videos.ts uses ctx.adapters',
+        '3: src/server/routes/videos.ts uses ctx.db',
+        '3: src/server/routes/videos.ts uses ctx.config',
+        '4: src/server/routes/videos.ts uses ctx.paths',
+        '5: src/server/routes/videos.ts passes ctx on whole (an alias, an argument, a spread or a computed key)',
+        '6: src/server/routes/videos.ts passes ctx on whole (an alias, an argument, a spread or a computed key)',
+        '7: src/server/routes/videos.ts passes ctx on whole (an alias, an argument, a spread or a computed key)',
+        '8: src/server/routes/videos.ts passes ctx on whole (an alias, an argument, a spread or a computed key)',
       ],
     );
     expect(lint('src/server/services/videos.ts', code)).toEqual([]);

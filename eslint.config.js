@@ -19,7 +19,7 @@ const NOT_PURE = [
     'caches',
     'self',
   ],
-  ...['process', 'Buffer', 'require', 'module', '__dirname', '__filename', 'global'],
+  ...['process', 'Buffer', 'require', 'module', '__dirname', '__filename', 'global', 'globalThis'],
   ...['fetch', 'XMLHttpRequest', 'WebSocket', 'setTimeout', 'setInterval', 'setImmediate'],
 ].map((name) => ({
   name,
@@ -82,6 +82,21 @@ export default tseslint.config(
     rules: { 'dl/layers': 'error' },
   },
   {
+    // Only adapters start processes or load modules by name (docs/architecture.md › Layer rules).
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/server/adapters/**'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'process',
+          property: 'getBuiltinModule',
+          message: 'Only adapters load Node modules by name (docs/architecture.md › Layer rules).',
+        },
+      ],
+    },
+  },
+  {
     files: ['src/shared/**/*.ts', 'src/server/domain/**/*.ts'],
     rules: { 'no-restricted-globals': ['error', ...NOT_PURE] },
   },
@@ -92,7 +107,7 @@ export default tseslint.config(
       'no-restricted-globals': [
         'error',
         ...NOT_PURE,
-        ...['crypto', 'performance', 'globalThis'].map((name) => ({
+        ...['crypto', 'performance'].map((name) => ({
           name,
           message:
             'Domain logic is pure: take the time, the random value or the id as an argument (docs/architecture.md › Layer rules).',
@@ -103,8 +118,8 @@ export default tseslint.config(
         ...[
           "NewExpression[callee.name='Date'][arguments.length=0]",
           "CallExpression[callee.name='Date']",
-          "CallExpression[callee.object.name='Date'][callee.property.name='now']",
-          "CallExpression[callee.object.name='Math'][callee.property.name='random']",
+          "MemberExpression[object.name='Date'][property.name='now']",
+          "MemberExpression[object.name='Math'][property.name='random']",
         ].map((selector) => ({
           selector,
           message:
