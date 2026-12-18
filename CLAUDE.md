@@ -110,6 +110,7 @@ login. The real library is `~/Movies/Dance Library`.
 - `docs/runbook.md`: the procedures for the user; `.claude/skills/dl-*`: the same for Claude
 - `docs/requirements.md`: what the app does (source of truth); `docs/specs/*.md`: acceptance criteria per ID
 - `docs/plan.md`: task checklist mapped to IDs, plus deferred items
-- `docs/architecture.md` (layers, their rules and the recipes), `docs/testing.md` (what CI runs, what only the Mac runs), `docs/decisions/`
+- `docs/architecture.md` (layers, their rules and the recipes), `docs/testing.md` (what CI runs, what only the Mac
+  runs), `docs/decisions/`
 - `CHANGELOG.md`: one section per release; tags `vX.Y.Z`
 - `docs/history/progress-log-phases-1-3.md`: the build phases' dated log

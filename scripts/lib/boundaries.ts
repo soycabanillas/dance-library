@@ -3,6 +3,7 @@
  * `npm run lint` applies it to every import in src/ (scripts/eslint/boundaries.ts); the tests are in
  * tests/unit/boundaries.test.ts. To change a rule, change the guide first, then this table.
  */
+import { realpathSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { posix, relative, resolve, sep } from 'node:path';
 
@@ -11,8 +12,8 @@ export type NodePolicy = { allow: '*'; deny?: readonly string[] } | { allow: rea
 
 export interface Layer {
   name: string;
-  /** A folder (ending in `/`) or one file, relative to the repository root. */
-  path: string;
+  /** Folders (ending in `/`) or files, relative to the repository root. */
+  paths: readonly string[];
   /** The rule in one sentence, shown in the lint message. */
   rule: string;
   /** Layers (by name) whose files it may import. A layer always may import itself. */
@@ -28,7 +29,7 @@ const PROCESSES = ['node:child_process'];
 export const LAYERS: readonly Layer[] = [
   {
     name: 'shared',
-    path: 'src/shared/',
+    paths: ['src/shared/'],
     rule: 'src/shared runs on the Mac and in the browser: it imports only src/shared, no Node module and no package',
     mayImport: [],
     node: { allow: [] },
@@ -36,7 +37,7 @@ export const LAYERS: readonly Layer[] = [
   },
   {
     name: 'client',
-    path: 'src/client/',
+    paths: ['src/client/'],
     rule: 'the client meets the server only through src/shared: it never imports src/server or a Node module',
     mayImport: ['shared'],
     node: { allow: [] },
@@ -44,7 +45,7 @@ export const LAYERS: readonly Layer[] = [
   },
   {
     name: 'domain',
-    path: 'src/server/domain/',
+    paths: ['src/server/domain/'],
     rule: 'domain logic is pure (no I/O): it imports only src/server/domain, src/shared and node:path',
     mayImport: ['shared'],
     node: { allow: ['node:path'] },
@@ -52,7 +53,7 @@ export const LAYERS: readonly Layer[] = [
   },
   {
     name: 'fakes',
-    path: 'src/server/adapters/fakes/',
+    paths: ['src/server/adapters/fakes/'],
     rule: 'the fakes stand in for the adapters in tests: they import adapters, domain and src/shared',
     mayImport: ['adapter-types', 'adapters', 'domain', 'shared'],
     node: { allow: '*' },
@@ -60,7 +61,7 @@ export const LAYERS: readonly Layer[] = [
   },
   {
     name: 'adapter-types',
-    path: 'src/server/adapters/types.ts',
+    paths: ['src/server/adapters/types.ts'],
     rule: 'the adapter interfaces import only types from domain and src/shared',
     mayImport: ['domain', 'shared'],
     node: { allow: [] },
@@ -68,7 +69,7 @@ export const LAYERS: readonly Layer[] = [
   },
   {
     name: 'adapters',
-    path: 'src/server/adapters/',
+    paths: ['src/server/adapters/'],
     rule: 'an adapter wraps an external tool: it imports adapters, domain and src/shared, never services, routes or the database',
     mayImport: ['adapter-types', 'domain', 'shared'],
     node: { allow: '*' },
@@ -76,7 +77,7 @@ export const LAYERS: readonly Layer[] = [
   },
   {
     name: 'db',
-    path: 'src/server/db/',
+    paths: ['src/server/db/'],
     rule: 'the database layer imports only itself and src/shared, and runs no external tool',
     mayImport: ['shared'],
     node: { allow: '*', deny: PROCESSES },
@@ -84,7 +85,7 @@ export const LAYERS: readonly Layer[] = [
   },
   {
     name: 'services',
-    path: 'src/server/services/',
+    paths: ['src/server/services/'],
     rule: 'services reach tools only through the context (adapters/types.ts): no concrete adapter, route or child process',
     mayImport: ['server', 'domain', 'db', 'adapter-types', 'shared', 'package.json'],
     node: { allow: '*', deny: PROCESSES },
@@ -92,17 +93,18 @@ export const LAYERS: readonly Layer[] = [
   },
   {
     name: 'routes',
-    path: 'src/server/routes/',
+    paths: ['src/server/routes/'],
     rule: 'routes are thin (validate, call a service, answer): they reach files, tools and the database only through services',
     mayImport: ['server', 'services', 'domain', 'shared'],
     node: { allow: ['node:path'] },
     packages: true,
   },
   {
-    name: 'server',
-    path: 'src/server/',
-    rule: 'the server root (app.ts, context.ts, …) puts the server layers together: no fakes, client code or child process',
+    name: 'entry',
+    paths: ['src/server/main.ts', 'src/server/app.ts'],
+    rule: 'the entry points (main.ts with the real adapters, app.ts with the routes) put the server together, and nothing in src/ but main.ts imports them',
     mayImport: [
+      'server',
       'routes',
       'services',
       'domain',
@@ -110,50 +112,80 @@ export const LAYERS: readonly Layer[] = [
       'adapters',
       'db',
       'shared',
-      'package.json',
     ],
+    node: { allow: '*', deny: PROCESSES },
+    packages: true,
+  },
+  {
+    name: 'server',
+    paths: ['src/server/'],
+    rule: 'the server root (context.ts, config.ts, errors.ts, …) builds the context from services and interfaces: no route, concrete adapter, fake or child process',
+    mayImport: ['services', 'domain', 'adapter-types', 'db', 'shared'],
     node: { allow: '*', deny: PROCESSES },
     packages: true,
   },
 ];
 
-/** Imports the rules would refuse, allowed one by one. Lint reports an entry that no longer matches anything. */
-export const EXCEPTIONS: readonly { file: string; imports: string; why: string }[] = [
+/**
+ * Imports (a Node module, a package or a repository path) and route uses of the context (`ctx.adapters`) the rules
+ * would refuse, allowed one by one. Lint reports an entry that no longer matches anything in its file.
+ */
+export const EXCEPTIONS: readonly { file: string; uses: string; why: string }[] = [
   {
     file: 'src/server/routes/collections.ts',
-    imports: 'node:fs',
+    uses: 'node:fs',
     why: 'streams a stored collection thumbnail into the reply',
   },
   {
     file: 'src/server/routes/system.ts',
-    imports: 'node:fs',
+    uses: 'node:fs',
     why: 'checks that the Inbox folder typed in Settings exists before saving it',
   },
   {
+    file: 'src/server/routes/system.ts',
+    uses: 'ctx.adapters',
+    why: "asks the system adapter for the Mac's languages while building the settings answer",
+  },
+  {
+    file: 'src/server/routes/system.ts',
+    uses: 'ctx.paths',
+    why: 'puts the library and Inbox folders in the settings answer, and checks the Inbox folder against them',
+  },
+  {
     file: 'src/server/services/signin.ts',
-    imports: 'src/server/adapters/signin.ts',
+    uses: 'src/server/adapters/signin.ts',
     why: 'uses the pure cookie helpers (domainMatches, toNetscape) that live next to the Chrome reader',
   },
 ];
 
+/** What routes may not reach through the context: they go through `ctx.services`. */
+export const ROUTE_CONTEXT_REFUSED: readonly string[] = ['adapters', 'db', 'paths'];
+
+type Exception = (typeof EXCEPTIONS)[number];
+type Result = { message: string } | { exception: Exception } | null;
+
 const BUILTINS = new Set(builtinModules.filter((m) => !m.startsWith('_')));
 
-/** `fs`, `node:fs`, `node:fs/promises` → `node:fs`; anything else → null. */
-export function nodeModule(specifier: string): string | null {
+/**
+ * `fs`, `node:fs`, `node:fs/promises` → `node:fs`; anything else → null. With `bare` false only `node:…` counts:
+ * in the client a bare `events` or `buffer` is the npm package Vite bundles.
+ */
+export function nodeModule(specifier: string, bare = true): string | null {
   const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
   const base = name.split('/')[0] ?? '';
-  return specifier.startsWith('node:') || BUILTINS.has(name) || BUILTINS.has(base)
-    ? `node:${base}`
-    : null;
+  const isNode =
+    specifier.startsWith('node:') || (bare && (BUILTINS.has(name) || BUILTINS.has(base)));
+  return isNode ? `node:${base}` : null;
 }
 
 /** The layer of a repository path (`src/server/domain/x.ts`), or null outside src/. */
 export function layerOf(path: string): Layer | null {
   if (!path.startsWith('src/')) return null;
   for (const layer of LAYERS) {
-    if (layer.path.endsWith('/') ? path.startsWith(layer.path) : path === layer.path) {
+    for (const p of layer.paths) {
+      if (p.endsWith('/') ? !path.startsWith(p) : path !== p) continue;
       // The server root is only the files directly in src/server.
-      if (layer.name === 'server' && path.slice(layer.path.length).includes('/')) continue;
+      if (layer.name === 'server' && path.slice(p.length).includes('/')) continue;
       return layer;
     }
   }
@@ -167,11 +199,29 @@ export function repoPath(root: string, file: string): string {
 
 const GUIDE = 'docs/architecture.md › Layer rules';
 
-/** A file in src/ that belongs to no layer (a new folder in src/server, say) gets this message. */
+/**
+ * A file in src/ that belongs to no layer (a new folder in src/server, say) gets this message, and so does a file
+ * the rule can't place in the repository (a path through a link the root doesn't share): it checks nothing then.
+ */
 export function checkFile(file: string): string | null {
+  if (file.startsWith('../') || posix.isAbsolute(file)) {
+    return `${file} isn't inside the repository at ${REPO_ROOT}, so its imports can't be checked: lint it from the repository's own folder.`;
+  }
   return file.startsWith('src/') && !layerOf(file)
     ? `${file} is in no layer: add its folder to docs/architecture.md › Layer rules and to LAYERS in scripts/lib/boundaries.ts.`
     : null;
+}
+
+/** `{ exception }` when an entry of `exceptions` allows `file` to use `used`, else the message. */
+function refusal(
+  file: string,
+  layer: Layer,
+  used: string,
+  what: string,
+  exceptions: readonly Exception[],
+): Result {
+  const exception = exceptions.find((e) => e.file === file && e.uses === used);
+  return exception ? { exception } : { message: `${file} ${what}, but ${layer.rule} (${GUIDE}).` };
 }
 
 /**
@@ -181,20 +231,14 @@ export function checkFile(file: string): string | null {
 export function checkImport(
   file: string,
   specifier: string,
-  exceptions: typeof EXCEPTIONS = EXCEPTIONS,
-): { message: string } | { exception: (typeof EXCEPTIONS)[number] } | null {
+  exceptions: readonly Exception[] = EXCEPTIONS,
+): Result {
   const from = layerOf(file);
   if (!from) return null;
-  const allowedBy = (target: string) =>
-    exceptions.find((e) => e.file === file && e.imports === target);
-  const refuse = (target: string, what: string) => {
-    const exception = allowedBy(target);
-    return exception
-      ? { exception }
-      : { message: `${file} imports ${what}, but ${from.rule} (${GUIDE}).` };
-  };
+  const refuse = (target: string, what: string) =>
+    refusal(file, from, target, `imports ${what}`, exceptions);
 
-  const builtin = nodeModule(specifier);
+  const builtin = nodeModule(specifier, from.name !== 'client');
   if (builtin) {
     const policy = from.node;
     const ok =
@@ -209,6 +253,11 @@ export function checkImport(
   }
 
   const target = posix.join(posix.dirname(file), specifier);
+  if (!posix.extname(target)) {
+    return {
+      message: `${file} imports ${specifier}, a folder or a file without its extension: a relative import names the file, ending in .ts (CLAUDE.md › Architecture).`,
+    };
+  }
   if (target === 'package.json')
     return from.mayImport.includes('package.json') ? null : refuse(target, target);
   const to = layerOf(target);
@@ -221,5 +270,25 @@ export function checkImport(
   return refuse(target, target);
 }
 
-/** The repository root, for the ESLint rule. */
-export const REPO_ROOT = resolve(import.meta.dirname, '../..');
+/** Whether a route (or any file) may use `ctx.<property>`: routes reach adapters, the database and paths through services. */
+export function checkContextUse(
+  file: string,
+  property: string,
+  exceptions: readonly Exception[] = EXCEPTIONS,
+): Result {
+  const from = layerOf(file);
+  if (from?.name !== 'routes' || !ROUTE_CONTEXT_REFUSED.includes(property)) return null;
+  return refusal(file, from, `ctx.${property}`, `uses ctx.${property}`, exceptions);
+}
+
+/** A path with its links resolved, or as it is when it doesn't exist (the tests lint made-up files). */
+export function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** The repository root, links resolved, for the ESLint rule. */
+export const REPO_ROOT = realPath(resolve(import.meta.dirname, '../..'));

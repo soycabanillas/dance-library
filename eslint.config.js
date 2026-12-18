@@ -89,10 +89,20 @@ export default tseslint.config(
     // Pure: the clock and chance come in as arguments.
     files: ['src/server/domain/**/*.ts'],
     rules: {
+      'no-restricted-globals': [
+        'error',
+        ...NOT_PURE,
+        ...['crypto', 'performance', 'globalThis'].map((name) => ({
+          name,
+          message:
+            'Domain logic is pure: take the time, the random value or the id as an argument (docs/architecture.md › Layer rules).',
+        })),
+      ],
       'no-restricted-syntax': [
         'error',
         ...[
           "NewExpression[callee.name='Date'][arguments.length=0]",
+          "CallExpression[callee.name='Date']",
           "CallExpression[callee.object.name='Date'][callee.property.name='now']",
           "CallExpression[callee.object.name='Math'][callee.property.name='random']",
         ].map((selector) => ({

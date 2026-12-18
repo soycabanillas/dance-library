@@ -7,12 +7,14 @@ import tseslint from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
 import plugin from '../../scripts/eslint/boundaries.ts';
 import {
+  checkContextUse,
   checkFile,
   checkImport,
   EXCEPTIONS,
   LAYERS,
   layerOf,
   nodeModule,
+  realPath,
   REPO_ROOT,
 } from '../../scripts/lib/boundaries.ts';
 
@@ -24,12 +26,18 @@ describe('the layer table', () => {
     expect(layerOf('src/server/adapters/fakes/index.ts')?.name).toBe('fakes');
     expect(layerOf('src/server/adapters/ytdlp.ts')?.name).toBe('adapters');
     expect(layerOf('src/server/context.ts')?.name).toBe('server');
+    expect(layerOf('src/server/main.ts')?.name).toBe('entry');
+    expect(layerOf('src/server/app.ts')?.name).toBe('entry');
     expect(layerOf('src/client/sw/sw.ts')?.name).toBe('client');
     expect(layerOf('src/server/jobs/x.ts')).toBeNull();
     expect(checkFile('src/server/jobs/x.ts')).toMatch(/is in no layer/);
     expect(checkFile('src/server/domain/text.ts')).toBeNull();
     expect(layerOf('scripts/deploy.ts')).toBeNull();
     expect(checkFile('scripts/deploy.ts')).toBeNull();
+    // A file the rule can't place in the repository (a linked folder) is reported, never skipped.
+    expect(checkFile('../elsewhere/src/server/a.ts')).toMatch(/isn't inside the repository/);
+    expect(checkFile('/elsewhere/src/server/a.ts')).toMatch(/isn't inside the repository/);
+    expect(realPath('/no/such/file.ts')).toBe('/no/such/file.ts');
   });
 
   it('names only layers that exist, and every exception names an existing file and a reason', () => {
@@ -48,6 +56,12 @@ describe('the layer table', () => {
     expect(nodeModule('child_process')).toBe('node:child_process');
     expect(nodeModule('path')).toBe('node:path');
     expect(nodeModule('react')).toBeNull();
+    // In the client a bare name is the npm package Vite bundles (events, buffer); node: is still Node.
+    expect(nodeModule('events', false)).toBeNull();
+    expect(nodeModule('node:events', false)).toBe('node:events');
+    expect(allowed('src/client/offline/sync.ts', 'events')).toBe(true);
+    expect(allowed('src/client/offline/sync.ts', 'node:events')).toBe(false);
+    expect(allowed('src/shared/types.ts', 'events')).toBe(false);
     expect(nodeModule('@fastify/static')).toBeNull();
   });
 });
@@ -118,7 +132,9 @@ describe('checkImport', () => {
     expect(allowed('src/server/services/adding.ts', '../adapters/ytdlp.ts')).toBe(false);
     expect(allowed('src/server/services/adding.ts', '../routes/videos.ts')).toBe(false);
     expect(allowed('src/server/adapters/ytdlp.ts', '../services/adding.ts')).toBe(false);
-    expect(allowed('src/server/context.ts', './adapters/ytdlp.ts')).toBe(true);
+    expect(allowed('src/server/main.ts', './adapters/ytdlp.ts')).toBe(true);
+    expect(allowed('src/server/context.ts', './adapters/ytdlp.ts')).toBe(false);
+    expect(allowed('src/server/context.ts', './adapters/types.ts')).toBe(true);
   });
 
   it('nothing in src/ imports the fakes; tests do', () => {
@@ -141,19 +157,61 @@ describe('checkImport', () => {
     ).toBeNull();
   });
 
-  it('src/ imports nothing outside src/ but package.json, and only in services and the server root', () => {
+  it('the entry points (main.ts, app.ts) put the server together, and nothing but main.ts imports them', () => {
+    expect(allowed('src/server/main.ts', './app.ts')).toBe(true);
+    expect(allowed('src/server/app.ts', './routes/videos.ts')).toBe(true);
+    expect(allowed('src/server/services/adding.ts', '../main.ts')).toBe(false);
+    expect(allowed('src/server/routes/videos.ts', '../app.ts')).toBe(false);
+    expect(allowed('src/server/context.ts', './main.ts')).toBe(false);
+    expect(allowed('src/server/context.ts', './routes/videos.ts')).toBe(false);
+    expect(allowed('src/server/services/adding.ts', '../context.ts')).toBe(true);
+    expect(allowed('src/server/routes/videos.ts', '../errors.ts')).toBe(true);
+  });
+
+  it('src/ imports nothing outside src/ but package.json, and only in services', () => {
     expect(allowed('src/server/services/backup.ts', '../../../package.json')).toBe(true);
     expect(allowed('src/server/routes/system.ts', '../../../package.json')).toBe(false);
+    expect(allowed('src/server/context.ts', '../../package.json')).toBe(false);
     expect(allowed('src/server/app.ts', '../../vite.config.ts')).toBe(false);
     expect(allowed('src/server/app.ts', '/etc/x.ts')).toBe(false);
+  });
+
+  it('a relative import names a file: a folder or a name without its extension is refused, not let through', () => {
+    expect(allowed('src/server/services/adding.ts', '../adapters')).toBe(false);
+    expect(allowed('src/server/context.ts', './adapters/fakes')).toBe(false);
+    expect(allowed('src/server/services/adding.ts', '../domain/text')).toBe(false);
+    expect(checkImport('src/server/services/adding.ts', '../adapters', EXCEPTIONS)).toEqual({
+      message: expect.stringMatching(/a folder or a file without its extension/) as unknown,
+    });
+    expect(allowed('src/client/main.tsx', './styles.css')).toBe(true);
+  });
+
+  it('routes reach adapters, the database and paths through services, not through the context', () => {
+    for (const p of ['adapters', 'db', 'paths'])
+      expect(checkContextUse('src/server/routes/videos.ts', p, []), p).toHaveProperty('message');
+    expect(checkContextUse('src/server/routes/videos.ts', 'services', [])).toBeNull();
+    expect(checkContextUse('src/server/routes/videos.ts', 'config', [])).toBeNull();
+    expect(checkContextUse('src/server/services/videos.ts', 'adapters', [])).toBeNull();
+    expect(checkContextUse('src/server/routes/videos.ts', 'adapters', [])).toEqual({
+      message: expect.stringMatching(
+        /^src\/server\/routes\/videos\.ts uses ctx\.adapters, but routes are thin/,
+      ) as unknown,
+    });
   });
 
   it('an exception allows exactly its file and import, and says which entry did', () => {
     const e = {
       file: 'src/server/routes/system.ts',
-      imports: 'node:fs',
+      uses: 'node:fs',
       why: 'a reason long enough',
     };
+    const c = {
+      file: 'src/server/routes/system.ts',
+      uses: 'ctx.paths',
+      why: 'a reason long enough',
+    };
+    expect(checkContextUse('src/server/routes/system.ts', 'paths', [c])).toEqual({ exception: c });
+    expect(checkContextUse('src/server/routes/system.ts', 'db', [c])).toHaveProperty('message');
     expect(checkImport('src/server/routes/system.ts', 'node:fs', [e])).toEqual({ exception: e });
     expect(checkImport('src/server/routes/system.ts', 'node:fs/promises', [e])).toEqual({
       exception: e,
@@ -202,9 +260,26 @@ describe('the ESLint rule dl/layers', () => {
         "export * from 'node:fs';",
         "const c = await import('../../server/app.ts');",
         'const d = await import(name);',
+        'const e = await import(`../../server/main.ts`);',
+        "type F = import('../../server/context.ts').AppContext;",
+        'const g = await import(`../../server/${name}.ts`);',
+        "type H = import('../../shared/types.ts').Settings;",
       ].join('\n'),
     );
-    expect(out.map((l) => l.split(':')[0])).toEqual(['2', '3', '4', '5']);
+    expect(out.map((l) => l.split(':')[0])).toEqual(['2', '3', '4', '5', '7', '8']);
+  });
+
+  it('in routes, reports ctx.adapters, ctx.db and ctx.paths, and nothing elsewhere', () => {
+    const code =
+      'export const f = (ctx: any) => [ctx.services, ctx.adapters, ctx.db, ctx.paths, ctx.config];';
+    expect(lint('src/server/routes/videos.ts', code).map((l) => l.replace(/, but .*/, ''))).toEqual(
+      [
+        '1: src/server/routes/videos.ts uses ctx.adapters',
+        '1: src/server/routes/videos.ts uses ctx.db',
+        '1: src/server/routes/videos.ts uses ctx.paths',
+      ],
+    );
+    expect(lint('src/server/services/videos.ts', code)).toEqual([]);
   });
 
   it('reports a file in no layer', () => {
@@ -214,11 +289,14 @@ describe('the ESLint rule dl/layers', () => {
   });
 
   it('accepts a used exception and reports one its file no longer needs', () => {
-    expect(lint('src/server/routes/system.ts', "import { existsSync } from 'node:fs';")).toEqual(
-      [],
-    );
-    expect(lint('src/server/routes/system.ts', "import { isAbsolute } from 'node:path';")).toEqual([
-      '1: src/server/routes/system.ts no longer imports node:fs: remove its entry from EXCEPTIONS in scripts/lib/boundaries.ts.',
+    const uses = 'export const f = (ctx: any) => [ctx.adapters, ctx.paths];';
+    expect(
+      lint('src/server/routes/system.ts', `import { existsSync } from 'node:fs';\n${uses}`),
+    ).toEqual([]);
+    expect(
+      lint('src/server/routes/system.ts', `import { isAbsolute } from 'node:path';\n${uses}`),
+    ).toEqual([
+      '1: src/server/routes/system.ts no longer uses node:fs: remove its entry from EXCEPTIONS in scripts/lib/boundaries.ts.',
     ]);
   });
 });

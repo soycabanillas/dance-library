@@ -41,43 +41,57 @@ logger and services. Tests and the E2E server build the same context with fakes 
 ## Layer rules
 
 Every file in `src/` belongs to one layer, and a layer imports only the layers its row lists (and itself).
-`npm run lint` checks every import, `import type` and `import('…')` included, so the commit hook, `check:fast`,
-`verify` and CI refuse a wrong one and name the rule it breaks. The table lives in `scripts/lib/boundaries.ts`, the
-ESLint rule (`dl/layers`) in `scripts/eslint/boundaries.ts`, their tests in `tests/unit/boundaries.test.ts`.
+`npm run lint` checks every import, so the commit hook, `check:fast`, `verify` and CI refuse a wrong one and name the
+rule it breaks: `import`, `import type`, re-exports, `import('…')` with quotes or with backticks and no `${…}`, and
+types written `import('…').T`. A relative import names its file, extension included; a folder is refused. The table
+lives in `scripts/lib/boundaries.ts`, the ESLint rule (`dl/layers`) in `scripts/eslint/boundaries.ts`, their tests in
+`tests/unit/boundaries.test.ts`.
 
-| Layer              | Files                                     | May import                                                        | Node modules          | Packages |
-| ------------------ | ----------------------------------------- | ----------------------------------------------------------------- | --------------------- | -------- |
-| shared             | `src/shared/`                             | —                                                                 | none                  | none     |
-| client             | `src/client/` (pages, service worker, …)  | shared                                                            | none                  | yes      |
-| domain             | `src/server/domain/`                      | shared                                                            | `node:path`           | none     |
-| adapter interfaces | `src/server/adapters/types.ts`            | domain, shared                                                    | none                  | none     |
-| adapters           | `src/server/adapters/`                    | adapter interfaces, domain, shared                                | all                   | yes      |
-| fakes              | `src/server/adapters/fakes/`              | adapters, adapter interfaces, domain, shared                      | all                   | yes      |
-| db                 | `src/server/db/`                          | shared                                                            | all but child_process | yes      |
-| services           | `src/server/services/`                    | server root, domain, db, adapter interfaces, shared, package.json | all but child_process | yes      |
-| routes             | `src/server/routes/`                      | server root, services, domain, shared                             | `node:path`           | yes      |
-| server root        | `src/server/*.ts` (app, context, main, …) | every server layer but the fakes, shared, package.json            | all but child_process | yes      |
+| Layer              | Files                                                                    | May import                                                          | Node modules          | Packages |
+| ------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------- | --------------------- | -------- |
+| shared             | `src/shared/`                                                            | —                                                                   | none                  | none     |
+| client             | `src/client/` (pages, service worker, …)                                 | shared                                                              | none ¹                | yes      |
+| domain             | `src/server/domain/`                                                     | shared                                                              | `node:path`           | none     |
+| adapter interfaces | `src/server/adapters/types.ts`                                           | domain, shared                                                      | none                  | none     |
+| adapters           | `src/server/adapters/`                                                   | adapter interfaces, domain, shared                                  | all                   | yes      |
+| fakes              | `src/server/adapters/fakes/`                                             | adapters, adapter interfaces, domain, shared                        | all                   | yes      |
+| db                 | `src/server/db/`                                                         | shared                                                              | all but child_process | yes      |
+| services           | `src/server/services/`                                                   | server root, domain, db, adapter interfaces, shared, `package.json` | all but child_process | yes      |
+| routes             | `src/server/routes/`                                                     | server root, services, domain, shared                               | `node:path`           | yes      |
+| server root        | the other files in `src/server` (context, config, errors, logger, paths) | services, domain, db, adapter interfaces, shared                    | all but child_process | yes      |
+| entry points       | `src/server/main.ts`, `src/server/app.ts`                                | every server layer but the fakes, and shared                        | all but child_process | yes      |
+
+¹ In the client, only `node:…` counts as Node: a bare `events` or `buffer` is the npm package Vite bundles.
 
 In words:
 
-1. **Domain logic is pure.** No I/O, no clock, no chance: the time and random values come in as arguments, and lint
-   refuses `new Date()`, `Date.now()`, `Math.random()`, timers and browser or Node globals there.
+1. **Domain logic is pure.** No I/O, no clock, no chance: the time, random values and ids come in as arguments. Lint
+   refuses `new Date()` and `Date()` without arguments, `Date.now()`, `Math.random()`, `crypto`, `performance`,
+   `globalThis`, timers, and browser or Node globals there.
 2. **`src/shared` runs on both sides** (the Mac and the browser): no Node module, no package, no browser or Node
    global. Web Crypto (`crypto`) exists in both, so it's allowed.
-3. **Routes are thin:** check the input with zod, call a service through `ctx.services`, answer. They reach files,
-   tools and the database only through services.
+3. **Routes are thin:** check the input with zod, call a service, answer. They use the context only as
+   `ctx.services` (lint refuses `ctx.adapters`, `ctx.db` and `ctx.paths` in a route) and reach files, tools and the
+   database only through services.
 4. **External tools only through adapters.** Only adapters start processes (`run` and `findTool` in
    `adapters/process.ts`). Services use them as `ctx.adapters.…`, typed by `adapters/types.ts`, so the tests can put
-   the fakes in their place. Nothing in `src/` imports the fakes; the tests and the E2E server do.
-5. **The client and the server meet only in `src/shared`:** the API's shapes in `src/shared/types.ts`, and the
-   client calls the server only through `src/client/api.ts`.
+   the fakes in their place. Only `main.ts` builds the real adapters, and nothing in `src/` but `main.ts` imports
+   the entry points. Nothing in `src/` imports the fakes; the tests and the E2E server do.
+5. **The client and the server meet only in `src/shared`:** the API's shapes in `src/shared/types.ts`. The pages
+   call the server through `src/client/api.ts`; only the offline sync (`src/client/offline/`) and the service worker
+   fetch on their own, because they store or answer the responses themselves.
 
 **Exceptions** are listed one by one, with their reason, in `EXCEPTIONS` (`scripts/lib/boundaries.ts`). Today:
-`routes/collections.ts` streams a stored thumbnail (`node:fs`), `routes/system.ts` checks that the Inbox folder typed
-in Settings exists (`node:fs`), and `services/signin.ts` uses the pure cookie helpers kept in `adapters/signin.ts`.
-Lint reports an exception its file no longer needs. A new exception, or a change to a rule, changes this section
-first; the review checks they agree. A new folder in `src/` belongs to no layer until it's added here and to
-`LAYERS`, and lint says so.
+
+- `routes/collections.ts` streams a stored thumbnail (`node:fs`);
+- `routes/system.ts` checks that the Inbox folder typed in Settings exists (`node:fs`), asks the system adapter for
+  the Mac's languages (`ctx.adapters`) and puts the library and Inbox folders in the settings answer (`ctx.paths`);
+- `services/signin.ts` uses the pure cookie helpers kept in `adapters/signin.ts`.
+
+Lint reports an exception its file no longer needs, a file in `src/` that belongs to no layer (a new folder: add it
+here and to `LAYERS`), and a file it can't place in the repository (run through a linked folder), so it never checks
+nothing in silence. A new exception, or a change to a rule, changes this section first; the review checks they
+agree, and what lint can't see (a route doing a service's work by other means).
 
 ## Data model (SQLite)
 
