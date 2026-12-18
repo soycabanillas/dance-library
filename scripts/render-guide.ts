@@ -52,7 +52,15 @@ if (!out) {
   process.exit(2);
 }
 
-const { html, headings } = markdownToHtml(md.replace(/^# .*\n/, ''));
+let converted: ReturnType<typeof markdownToHtml>;
+try {
+  // The title becomes the page's header; a blank line in its place keeps the guide's line numbers in errors.
+  converted = markdownToHtml(md.replace(/^# .*\n/, '\n'));
+} catch (e) {
+  console.error(`The guide can't be made into a page: ${(e as Error).message}`);
+  process.exit(1);
+}
+const { html, headings } = converted;
 const title = /^# (.*)$/m.exec(md)?.[1] ?? 'Working with Claude';
 const toc = headings
   .filter((h) => h.level === 2)

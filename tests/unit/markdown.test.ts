@@ -66,13 +66,17 @@ describe('Markdown for the private pages', () => {
     expect(markdownToHtml('- a\n1. b\n').html).toBe('<ul><li>a</li></ul>\n<ol><li>b</li></ol>');
   });
 
-  it('hides comments, and only comments', () => {
-    expect(markdownToHtml('<!-- c --> visible text\n').html).toBe('<p>visible text</p>');
-    expect(markdownToHtml('<!-- a\nlong note -->\nafter\n').html).toBe('<p>after</p>');
-    const html = markdownToHtml('para\n<!-- secret note -->\nmore <!-- aside --> text\n').html;
-    expect(html).not.toMatch(/secret|aside/);
-    expect(html).toContain('para');
-    expect(html).toContain('more  text');
+  it('refuses an HTML comment outside fenced code, naming its line, so a hidden note never reaches the page', () => {
+    expect(() => markdownToHtml('para\n<!-- secret note -->\n')).toThrow(
+      /^Line 2 has an HTML comment/,
+    );
+    expect(() => markdownToHtml("a <!-- don't ` tick --> b `c`\n")).toThrow(/^Line 1 /);
+    expect(() => markdownToHtml('- a\n  <!-- n\nsecret -->\n')).toThrow(/^Line 2 /);
+    expect(() => markdownToHtml('ok\n\n<!--> shown\n')).toThrow(/^Line 3 /);
+    expect(() => markdownToHtml('see `<!-- x -->`\n')).toThrow(/^Line 1 /);
+    expect(markdownToHtml('```html\n<!-- shown as code -->\n```\n').html).toContain(
+      '<pre><code>&lt;!-- shown as code --&gt;</code></pre>',
+    );
     expect(inline('`<!-- shown -->`')).toBe('<code>&lt;!-- shown --&gt;</code>');
   });
 
@@ -109,8 +113,6 @@ describe('Markdown for the private pages', () => {
       '```',
       '',
       '> a note',
-      '',
-      '<!-- hidden -->',
     ].join('\n');
     const { html } = markdownToHtml(md);
     expect(html).toContain('<ul><li>one continued<ul><li>inner</li></ul></li><li>two</li></ul>');
@@ -119,6 +121,5 @@ describe('Markdown for the private pages', () => {
     expect(html).toContain('<pre><code>/dl-fix-bug\nWhere: &lt;screen&gt;</code></pre>');
     expect(html).toContain('<button type="button" class="copy">Copy</button>');
     expect(html).toContain('<blockquote><p>a note</p></blockquote>');
-    expect(html).not.toContain('hidden');
   });
 });

@@ -31,8 +31,9 @@ to and starts the right skill with your words.
 - `docs/working-with-claude.md` is the guide: which skill for which situation, request templates, what to check at
   the spec and merge gates, reviewing a PR from the phone, models and parallel sessions (their browser tests take
   turns: fixed ports), and what never to do.
-- The same guide is a **private page** in Claude that you can bookmark on the phone. After a merge that changes the
-  guide or the script that makes the page, Claude updates it (`/dl-deploy`); the page's address is kept on this Mac
+- The same guide is a **private page** in Claude that you can bookmark on the phone. After every merge, Claude
+  updates it when it's out of date (`/dl-deploy`): the guide, the script that makes the page or its Markdown
+  converter changed since the page was made, or an earlier update failed. The page's address is kept on this Mac
   only, outside the repository (`.git/info/artifact-pages.json`).
 
 ## 1. Build
@@ -123,8 +124,9 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
    - **health checks:** the app answers, shows the new version and commit, the phone files load, no errors in the
      log;
    - the version is **tagged** (`v1.2.0`) and the issue closed.
-3. **The guide's private page:** if the guide or the script that makes its page changed, Claude checks the page for
-   personal data and updates it. A problem there is reported and never undoes the deploy.
+3. **The guide's private page:** if it's out of date (the guide, the script that makes the page or its converter
+   changed, or an earlier update failed), Claude checks the page for personal data and updates it. A problem there,
+   such as an HTML comment in the guide, which the page refuses, is reported and never undoes the deploy.
 4. What you see: Claude reports the version now running, and the guide page's link when it was updated. On the
    phones, the new version arrives the next time you open the app; Settings › Diagnostics shows the version on each
    device.

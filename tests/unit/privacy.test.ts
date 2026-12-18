@@ -106,6 +106,17 @@ describe('privacy patterns', () => {
       expect(withArgs(`--file=${join(d, 'mail.html')}`)).toBe(1);
       expect(withArgs(`--file=${join(d, 'clean.html')}`)).toBe(0);
       expect(withArgs('--fil', join(d, 'mail.html'))).toBe(2);
+      // One mode at a time, and file names only after --file: otherwise it would check something else and pass.
+      expect(withArgs(join(d, 'mail.html'))).toBe(2);
+      expect(withArgs('--file', join(d, 'mail.html'), '--staged')).toBe(2);
+      // A relative name is read from the folder `npm run` was typed in (INIT_CWD), not the project's.
+      const fromD = (name: string) =>
+        spawnSync(process.execPath, ['scripts/check-privacy.ts', '--file', name], {
+          encoding: 'utf8',
+          env: { ...process.env, INIT_CWD: d },
+        }).status;
+      expect(fromD('clean.html')).toBe(0);
+      expect(fromD('mail.html')).toBe(1);
     } finally {
       rmSync(d, { recursive: true, force: true });
     }

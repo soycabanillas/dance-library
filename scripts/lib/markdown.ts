@@ -1,7 +1,8 @@
 // A small Markdown → HTML converter for the guide's private page (scripts/render-guide.ts): the subset it uses
-// (headings, paragraphs, nested lists, tables, fenced code, quotes, inline code, bold, `_italics_`, links, hidden
-// comments). Anything else comes out as plain text, never dropped. Everything is escaped first, so a doc can't inject
-// markup. Pure; tests in tests/unit/markdown.test.ts.
+// (headings, paragraphs, nested lists, tables, fenced code, quotes, inline code, bold, `_italics_`, links). Anything
+// else comes out as plain text, never dropped. An HTML comment outside fenced code is refused (an error naming its
+// line): hiding one safely takes a full parser, and a note shown by mistake would be published. Everything is escaped
+// first, so a doc can't inject markup. Pure; tests in tests/unit/markdown.test.ts.
 
 export function escapeHtml(s: string): string {
   return s
@@ -36,8 +37,7 @@ function plainText(html: string): string {
 
 /**
  * Inline Markdown of one already-joined paragraph. Links to `#anchors` and `https://` stay links; any other address
- * (a repository file: the page lives outside the repository) is named as code after the link's text. Comments are
- * hidden, except inside code.
+ * (a repository file: the page lives outside the repository) is named as code after the link's text.
  */
 export function inline(src: string): string {
   const codes: string[] = [];
@@ -45,7 +45,7 @@ export function inline(src: string): string {
     codes.push(`<code>${escapeHtml(c)}</code>`);
     return `\uE000${codes.length - 1}\uE000`;
   });
-  s = escapeHtml(s.replace(/<!--[\s\S]*?-->/g, ''));
+  s = escapeHtml(s);
   // The address may hold one level of brackets: `https://e.test/a_(b)`.
   s = s.replace(
     /\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g,
@@ -125,6 +125,16 @@ export interface Heading {
 export function markdownToHtml(md: string): { html: string; headings: Heading[] } {
   // Every kind of line end becomes `\n`, so no line holds a break the patterns below can't see.
   const lines = md.replace(/\r\n?|[\u2028\u2029]/g, '\n').split('\n');
+  // A fence line opens or closes code everywhere below (the parser treats every such line as one), so this sees
+  // exactly the lines that aren't code.
+  let inFence = false;
+  lines.forEach((l, n) => {
+    if (/^\s*```/.test(l)) inFence = !inFence;
+    else if (!inFence && l.includes('<!--'))
+      throw new Error(
+        `Line ${n + 1} has an HTML comment. The page can't hide one safely: remove it, or show it in a fenced code block.`,
+      );
+  });
   const out: string[] = [];
   const headings: Heading[] = [];
   const used = new Set<string>();
@@ -133,16 +143,6 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
     const line = lines[i]!;
     if (/^\s*$/.test(line)) {
       i++;
-      continue;
-    }
-    if (line.startsWith('<!--')) {
-      // A comment is hidden; whatever follows its end on the same line is read as usual.
-      let j = i;
-      let end = line.indexOf('-->', 4);
-      while (end < 0 && ++j < lines.length) end = lines[j]!.indexOf('-->');
-      if (end < 0) break; // never closed: the rest is inside it, as in a browser
-      lines[j] = lines[j]!.slice(end + 3);
-      i = j;
       continue;
     }
     const fence = /^(\s*)```(\w*)/.exec(line);
@@ -213,7 +213,7 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
     while (
       i < lines.length &&
       !/^\s*$/.test(lines[i]!) &&
-      !/^(#{1,4}\s|\s*```|\||>|<!--|\s*([-*]|\d+\.)\s)/.test(lines[i]!)
+      !/^(#{1,4}\s|\s*```|\||>|\s*([-*]|\d+\.)\s)/.test(lines[i]!)
     )
       para.push(lines[i++]!.trim());
     out.push(`<p>${inline(para.join(' '))}</p>`);

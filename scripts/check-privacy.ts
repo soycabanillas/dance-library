@@ -4,7 +4,8 @@
 //   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
 //   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
 //                                         also as a browser shows them (tags removed, `&amp;` decoded);
-//                                         `--file=<f>` works too. Any other option stops it (exit 2).
+//                                         `--file=<f>` works too. Another option, two modes, or a file name
+//                                         without --file stops it (exit 2).
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -30,21 +31,27 @@ const OPTIONS = ['--staged', '--history', '--file'];
 const args = process.argv
   .slice(2)
   .flatMap((a) => (a.startsWith('--file=') ? ['--file', a.slice('--file='.length)] : [a]));
-const unknown = args.filter((a) => a.startsWith('-') && !OPTIONS.includes(a));
-if (unknown.length) {
-  console.error(
-    `Unknown option ${unknown.join(' ')}. Use: npm run check:privacy [-- --staged | --history [<ref>…] | --file <f>…]`,
-  );
+const USAGE = 'Use: npm run check:privacy [-- --staged | --history [<ref>…] | --file <f>…]';
+const refuse = (why: string) => {
+  console.error(`${why}. ${USAGE}`);
   process.exit(2);
-}
-const mode = args.includes('--staged')
-  ? 'staged'
-  : args.includes('--history')
-    ? 'history'
-    : args.includes('--file')
-      ? 'file'
-      : 'tree';
+};
+const unknown = args.filter((a) => a.startsWith('-') && !OPTIONS.includes(a));
+if (unknown.length) refuse(`Unknown option ${unknown.join(' ')}`);
+const given = OPTIONS.filter((o) => args.includes(o));
+if (given.length > 1) refuse(`Give one of ${given.join(', ')}, not both`);
+const mode =
+  given[0] === '--staged'
+    ? 'staged'
+    : given[0] === '--history'
+      ? 'history'
+      : given[0] === '--file'
+        ? 'file'
+        : 'tree';
 const refs = args.filter((a) => !a.startsWith('--'));
+// A file name without --file would otherwise be ignored while the tracked files pass.
+if (refs.length && (mode === 'tree' || mode === 'staged'))
+  refuse(`${refs.join(' ')}: file names go after --file`);
 
 const denylistFile = join(
   resolve(git(['rev-parse', '--git-common-dir']).trim()),
@@ -85,7 +92,10 @@ if (mode === 'staged') {
     console.error('Usage: npm run check:privacy -- --file <file>…');
     process.exit(2);
   }
-  for (const f of refs) findings.push(...scanPage(f, readFileSync(f, 'utf8'), denylist));
+  // `npm run` starts scripts in the project folder; a relative name is read from where it was typed (INIT_CWD).
+  const from = process.env.INIT_CWD ?? process.cwd();
+  for (const f of refs)
+    findings.push(...scanPage(f, readFileSync(resolve(from, f), 'utf8'), denylist));
   scanned = refs.join(', ');
 } else {
   const files = git(['ls-files', '-z']).split('\0').filter(Boolean);
