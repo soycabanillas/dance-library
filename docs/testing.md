@@ -112,9 +112,9 @@ look of every screen, whatever changed it.
   playlist followed as a collection, categories, tags, a practice list, a video in the Trash). The server
   (`tests/e2e/server.ts --base dl-visual --clock …`) keeps its library in a fixed folder of the temp dir, so the
   paths the pages show don't change, and its clock stays at `tests/visual/time.ts`. The browser's clock stays at the
-  same time, in UTC, in `en-US`. Animations and the text cursor are off. Video frames, the build info, and on Diagnostics the log lines,
-  the free disk space and the Node, SQLite and ffmpeg versions (which CI's machine decides) are masked (solid
-  boxes).
+  same time, in UTC, in `en-US`. Animations and the text cursor are off. Masked (solid boxes): video frames, the
+  build info, and on Diagnostics the log lines, the free disk space and the Node, SQLite and ffmpeg versions, which
+  CI's machine decides.
 - **Linux only.** The pictures are Linux Chromium with Linux fonts, made in Playwright's Docker image
   (`mcr.microsoft.com/playwright:v<version>-noble`, with Node 24 and ffmpeg added), whose tag follows
   `@playwright/test` (`tests/unit/screenshots.test.ts`). The Mac's fonts differ, so on a Mac `npm run test:visual`
