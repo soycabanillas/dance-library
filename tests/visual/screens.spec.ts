@@ -27,7 +27,7 @@ interface Screen {
   path: string | ((page: Page) => Promise<string>);
   /** Visible once the page shows its data. */
   ready: (page: Page) => Locator;
-  /** What changes on every run: video frames, build info, log times. */
+  /** What changes from run to run: video frames, build info, log times, what CI's machine has. */
   mask?: (page: Page) => Locator[];
 }
 
@@ -68,10 +68,14 @@ const SCREENS: Screen[] = [
     name: 'diagnostics',
     path: '/#/diagnostics',
     ready: (p) => p.getByTestId('diagnostics-page'),
+    // Also what CI's machine decides: the free disk space, and Node, SQLite and ffmpeg's versions.
     mask: (p) => [
       p.getByTestId('version-mac'),
       p.getByTestId('version-device'),
       p.getByTestId('diag-log'),
+      ...['Node.js', 'SQLite', 'ffmpeg', 'ffprobe', 'Free disk space'].map((label) =>
+        p.locator('tr', { has: p.getByText(label, { exact: true }) }),
+      ),
     ],
   },
 ];
