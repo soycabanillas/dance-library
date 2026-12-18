@@ -68,6 +68,10 @@ login. The real library is `~/Movies/Dance Library`.
 - **Library on disk**: `<root>/library.sqlite`, `<root>/videos/<id>/{video.mp4,video.json,thumb.jpg,preview.mp4}`,
   `<root>/Inbox`, `<root>/Originals`, `<root>/.trash`, `<root>/.work`, `<root>/logs`, `<root>/.deploy-backups`. See
   `docs/architecture.md`.
+- **Layer rules** (`docs/architecture.md` › Layer rules): which part of `src/` may import which. `npm run lint`
+  checks every import (`dl/layers`, table in `scripts/lib/boundaries.ts`); exceptions are listed there with a
+  reason. The same guide has recipes for the usual changes: an endpoint, a service, an adapter and its fake, a
+  migration, a page, a job, a setting, a translation key, an API the phones keep offline.
 - **Tooling** (`scripts/`): guards for the hooks (`scripts/lib/guards.ts`, `scripts/guards/`), privacy, release,
   deploy, rollback and health scripts, the login item (`scripts/launchd/`).
 
@@ -93,7 +97,8 @@ login. The real library is `~/Movies/Dance Library`.
    fields, nothing the previous release uses is removed in the same release.
 9. **i18n:** every user-visible string goes through `t('key')`, and `en` and `es` have the same keys (tested).
 10. **External tools only through adapters**, so they can be faked. No `child_process` in `src/` outside
-    `src/server/adapters` (scripts and test helpers may run tools directly).
+    `src/server/adapters` (scripts and test helpers may run tools directly); lint refuses it, and the other layer
+    rules (`docs/architecture.md`).
 11. **Notes:** each change's story goes in its PR description (it becomes the squash commit). Lasting decisions get
     an ADR in `docs/decisions/`. The phases' diary (`docs/history/`) is closed.
 
@@ -105,6 +110,7 @@ login. The real library is `~/Movies/Dance Library`.
 - `docs/runbook.md`: the procedures for the user; `.claude/skills/dl-*`: the same for Claude
 - `docs/requirements.md`: what the app does (source of truth); `docs/specs/*.md`: acceptance criteria per ID
 - `docs/plan.md`: task checklist mapped to IDs, plus deferred items
-- `docs/architecture.md`, `docs/testing.md` (what CI runs, what only the Mac runs), `docs/decisions/`
+- `docs/architecture.md` (layers, their rules and the recipes), `docs/testing.md` (what CI runs, what only the Mac
+  runs), `docs/decisions/`
 - `CHANGELOG.md`: one section per release; tags `vX.Y.Z`
 - `docs/history/progress-log-phases-1-3.md`: the build phases' dated log

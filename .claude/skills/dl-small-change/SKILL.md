@@ -12,7 +12,8 @@ Runbook: docs/runbook.md › A small change. Rules: `docs/process.md`.
 1. Worktree and branch (§ 3): keep the session's branch, or create `change/<slug>` (`docs/<slug>` for docs only).
 2. Check it really is small: if any requirement or acceptance criterion would read differently afterwards, stop and
    use `/dl-change-requirement` (spec gate) instead.
-3. Make the change. Wording changes update both `en` and `es`. A refactor keeps every test as it is.
+3. Make the change. Wording changes update both `en` and `es`. A refactor keeps every test as it is, and the layer
+   rules of `docs/architecture.md` (lint checks them).
 4. **Does it change what the app runs?** (`src/`, `package-lock.json`, `vite.config.ts`, `scripts/launchd/`,
    `scripts/restore.ts`, or `package.json` beyond its scripts.)
    - Yes: bump the **patch** version and write its `CHANGELOG.md` section (§ 7). It will be deployed.

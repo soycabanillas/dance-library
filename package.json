@@ -32,7 +32,7 @@
     "deploy": "node scripts/deploy.ts",
     "rollback": "node scripts/rollback.ts",
     "health": "node scripts/health-report.ts",
-    "verify": "npm run typecheck && npm run lint && npm run format:check && npm run check:privacy && npm run test && npm run test:e2e && npm run trace",
+    "verify": "npm run check:fast && npm run check:privacy && npm run test:integration && npm run test:e2e",
     "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
   },
   "dependencies": {

@@ -26,7 +26,8 @@ Runbook: docs/runbook.md › A bug fix. Rules: `docs/process.md`. A bug is the a
 
 ## 2. Fix
 
-1. Fix the code until the new test and all others pass. Never weaken, skip or delete a test.
+1. Fix the code until the new test and all others pass, keeping the layer rules of `docs/architecture.md` (lint
+   checks them). Never weaken, skip or delete a test.
 2. Bump the **patch** version and add a `### Fixed` line to its `CHANGELOG.md` section, in plain words (§ 7).
 3. `npm run verify` green; commit through the hook.
 

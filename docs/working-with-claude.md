@@ -201,5 +201,5 @@ Keep `max` effort for something a `high` attempt couldn't solve.
 - `docs/runbook.md`: every procedure, step by step.
 - `docs/process.md`: the rules (gates, versions, deploy, compatibility, privacy).
 - `docs/requirements.md` and `docs/specs/`: what the app does, and how each piece is checked.
-- `docs/architecture.md`: how the code is built.
+- `docs/architecture.md`: how the code is built, the layer rules lint checks, and recipes for the usual changes.
 - `CHANGELOG.md`: what changed in each version.

@@ -75,6 +75,8 @@
 `.github/workflows/ci.yml` runs on every PR and every push to `main`, on Ubuntu with Node 24, ffmpeg from apt and
 Playwright's Google Chrome and WebKit: typecheck, lint, format, `check:privacy`, unit, integration, E2E (all four
 Playwright projects), `trace -- --release` and, on PRs, `check:release`. The deploy waits for it to be green.
+`npm run verify` starts with `npm run check:fast`, so a check added to the fast checks runs in both, and
+`checks-in-step.test.ts` fails if CI doesn't run every check those two run.
 
 What CI doesn't cover, and where it is checked instead:
 
@@ -98,15 +100,19 @@ itself. So an E2E test that pauses a video right after playing it first calls `e
 
 These cover the protocol's own scripts and carry no requirement ID: `guards.test.ts` (git and Claude Code hooks,
 including the hooks run on a temp repository), `pr-ready.test.ts` (whether a PR may be merged: CI, the independent
-review of its head, and GitHub failing or timing out, which refuses the merge), `privacy.test.ts` (also `--file` on a rendered page), `markdown.test.ts` (the converter behind the guide's private page), `release.test.ts` (versions, changelog, deploy
-copies, rollback), `health.test.ts`, `runbook-skills.test.ts` (the runbook and the `dl-` skills agree; the npm
-scripts and files they name exist) and the rollback test in `migrations.test.ts` (an older release starts on a
-database a newer one migrated). `tests/setup/safety.ts` removes git's `GIT_*` variables, so tests that create git
-repositories in temp folders never reach this one, even when the pre-commit hook runs them.
+review of its head, and GitHub failing or timing out, which refuses the merge), `privacy.test.ts` (also `--file` on
+a rendered page), `markdown.test.ts` (the converter behind the guide's private page), `boundaries.test.ts` (the
+layer rules and their lint rule), `checks-in-step.test.ts` (CI runs what `check:fast` and `verify` run),
+`release.test.ts` (versions, changelog, deploy copies, rollback), `health.test.ts`, `runbook-skills.test.ts` (the
+runbook and the `dl-` skills agree; the npm scripts and files they name exist) and the rollback test in
+`migrations.test.ts` (an older release starts on a database a newer one migrated). `tests/setup/safety.ts` removes
+git's `GIT_*` variables, so tests that create git repositories in temp folders never reach this one, even when the
+pre-commit hook runs them.
 
 ## Adding a feature
 
 1. Add or modify the requirement (`docs/requirements.md`) and its acceptance criteria (`docs/specs/<area>.md`).
 2. Write the failing test(s), titled with the ID.
-3. Implement. Keep logic pure in `domain/` when possible.
+3. Implement, following the layer rules and the matching recipe in `docs/architecture.md`. Keep logic pure in
+   `domain/` when possible.
 4. `npm run verify`, then commit. The whole procedure, with its two gates, is `/dl-new-feature` (`docs/runbook.md`).
