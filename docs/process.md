@@ -209,6 +209,14 @@ Tests use synthetic data (`tests/fixtures/`, `src/server/adapters/fakes/world.ts
 names, emails) and against a private list of your own terms kept outside the repository
 (`.git/info/privacy-denylist`, rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI runs the generic patterns on the whole tree.
 
+**Private Claude pages** (artifacts) are another copy outside the Mac: for now the guide
+`docs/working-with-claude.md`. They follow the same rules. Before a page is created or updated, its rendered HTML
+passes `npm run check:privacy -- --file <page.html>`, which reads it as written and as the browser shows it (tags
+removed, `&amp;` decoded). Pages stay private to you (Claude can't share them; you can, from claude.ai). Their
+addresses aren't committed: they are kept in `.git/info/artifact-pages.json` with the hash of what each page was made
+from, so `/dl-deploy` can tell when one is out of date. If Claude's page tools aren't available, the update is
+skipped and reported; it never blocks a deploy.
+
 **Your GitHub account.** The repository is `dance-library` under your personal GitHub account. `gh` on this Mac may
 have another account active, so:
 

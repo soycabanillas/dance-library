@@ -1,0 +1,205 @@
+# Working with Claude on Dance Library
+
+How to ask Claude for a change and what to check at each stop. Open it before you start a session. The rules behind
+it are in `docs/process.md`; the step-by-step procedures in `docs/runbook.md`.
+
+## 1. Start a session
+
+Every change happens on its own branch in its own copy of the project (a git worktree), never on `main`. A saved
+environment does that for you, so a new session is one click.
+
+- **Start:** in Claude Desktop › **Code**, open the environment selector and pick **DanceVideos**. Type your request
+  (§ 2). `Cmd+N` starts another session.
+- **Check it once:** hover **DanceVideos** in the environment selector, click the gear, **Edit environment**: the
+  folder is `~/Developer/DanceVideos` and **Worktree** is on.
+- **If it's gone:** environment selector › **New environment** › **Local**, add the folder
+  `~/Developer/DanceVideos`, turn on **Worktree**, **Create environment**.
+- **From the phone:** turn on **Remote Control** for the session (or by default in Settings › Code, "Use Remote
+  Control from your phone and other devices"). In the Claude app, tap **Code** and pick the session: you can read,
+  answer Claude's questions and say "merge" from there. The Mac must be on, with Claude Desktop open.
+
+The labels can move between app versions; the steps stay the same.
+
+## 2. Which skill
+
+Start every request with a skill. Typing `/dl-` lists them all. Not sure? Type `/dl-help` and say what you want: it
+asks one question if it needs to and starts the right skill.
+
+| You want to…                                              | Type                                     | Stops for you                     |
+| --------------------------------------------------------- | ---------------------------------------- | --------------------------------- |
+| add something new the app should do                       | `/dl-new-feature …` or `… 12`            | spec gate, then merge gate        |
+| fix something that doesn't work as it should              | `/dl-fix-bug …` or `… 15`                | merge gate                        |
+| change wording, layout, docs, a test or tooling           | `/dl-small-change …`                     | merge gate                        |
+| make something work differently, or remove it             | `/dl-change-requirement …`               | spec gate, then merge gate        |
+| ship a PR you approved                                    | say **merge** (Claude runs `/dl-deploy`) | —                                 |
+| go back to the previous version                           | `/dl-rollback`                           | asks before touching the database |
+| find out why the app or a phone misbehaves                | `/dl-troubleshoot …`                     | asks before restarting anything   |
+| downloads or collection refreshes fail                    | `/dl-fix-downloads`                      | merge gate if code must change    |
+| back up, restore, or set up a new Mac                     | `/dl-restore-library`                    | asks before replacing anything    |
+| sync your Instagram saved collections                     | `/dl-sync-instagram-collections`         | stops at any Instagram check      |
+| update npm packages and Playwright                        | `/dl-update-dependencies`                | merge gate                        |
+| a health check now (it also runs on the 1st of the month) | `/dl-maintenance`                        | reports only                      |
+| tidy old worktrees and branches                           | `/dl-cleanup`                            | asks which to remove              |
+| not sure                                                  | `/dl-help`                               | —                                 |
+
+`/dl-review` runs by itself before every merge gate; you can also type `/dl-review 12` for any PR.
+
+## 3. A good request
+
+Claude does better with a few facts than with a long story. Include:
+
+- **The issue number**, if there is one (`/dl-fix-bug 15`). Ideas from the phone go in a GitHub issue first.
+- **What you see**, and **what you expected** instead.
+- **Where:** the screen (Library, a video, Practice, Collections, Settings › …) and the steps to get there.
+- **Which device and browser:** the Mac in Safari or Chrome, the iPhone, the Android phone; installed app or browser
+  tab.
+- **How often:** every time, sometimes, since a version (Settings › Diagnostics shows it).
+- **Nothing personal:** describe collections, accounts and videos ("a saved collection with 40 posts") instead of
+  pasting names, links or screenshots that show them.
+
+### Templates
+
+A bug:
+
+```text
+/dl-fix-bug
+Where: <screen>, on <device and browser>, version <from Diagnostics>.
+Steps: 1. … 2. … 3. …
+I see: …
+I expected: …
+How often: every time / sometimes / since <version>.
+```
+
+A new feature:
+
+```text
+/dl-new-feature
+I want to: <what you'd do in the app, in your words>.
+Because: <why it matters when you practise>.
+On: the Mac / the phones / both.
+Done when: <what you'd check to say it works>.
+Not needed: <anything you don't want>.
+```
+
+A small change:
+
+```text
+/dl-small-change
+On <screen>, change <what> to <what>. Both languages.
+```
+
+Changing how something works:
+
+```text
+/dl-change-requirement
+Now: <what the app does today>.
+Instead: <what it should do>.
+Why: <reason>.
+```
+
+Something broke on a phone or the Mac:
+
+```text
+/dl-troubleshoot
+On <device>: <what happens>, since <when>. The Mac is <on/asleep>, Tailscale is <on/off>.
+```
+
+## 4. The gates
+
+### Spec gate (new features and requirement changes)
+
+Claude stops and shows the requirement and its acceptance criteria. Check:
+
+- it says what you want, in words you'd use;
+- each criterion is something you could check yourself in the app;
+- nothing you need is missing, and nothing you don't want is in it.
+
+Answer **OK** to build it, or say what to change.
+
+### Merge gate (every change)
+
+Claude sends the pull request (PR) link and a short summary. Check:
+
+- **What changes and why**, in plain words, and the version (only app changes get one);
+- **How it was tested**: `npm run verify` on the Mac, CI green, the phones if they're affected;
+- **Independent review**: the reviewers' comments on the PR, and that each finding was fixed or has a reason you
+  accept;
+- **Decisions you should know about** and **Left for later**.
+
+Say **merge** to ship it. Anything else ("change X first", a question) keeps it open. The merge takes exactly the
+commit that CI and the reviewers saw: Claude Code refuses it while the review doesn't cover the PR's last commit, and
+GitHub refuses it if a commit was pushed after the check.
+
+### After "merge"
+
+Claude merges, deploys, tags the version, checks the app's health and closes the issue, then tells you the version
+now running. Phones pick it up the next time you open the app (Settings › Diagnostics shows the version on each
+device). If something is wrong, `/dl-rollback`.
+
+## 5. Reviewing a PR from the phone
+
+In the GitHub app (repository `dance-library`, tab **Pull requests**):
+
+1. **The description** (first tab): what changed, how it was tested, the review section and what's left.
+2. **Checks:** a green tick next to the last commit. A red cross means don't merge yet.
+3. **Comments:** the independent reviewers' findings, as they wrote them.
+4. **Files changed:** skim it.
+
+Then go back to Claude and say **merge**. Merging from the GitHub app skips the deploy: always say it to Claude.
+
+## 6. Plan mode, models and parallel sessions
+
+- **Plan mode** (the mode selector under the prompt box, or `Cmd+Shift+M`): Claude reads and proposes a plan but
+  doesn't edit files until you accept it. The skills already stop at the spec gate, so you rarely need it. Use it for
+  a big refactor, a bug nobody understands yet, or "explain how this works before we change it".
+- **Model and effort** (the model picker at the right of the row under the prompt box; `Cmd+Shift+I` for the model,
+  `Cmd+Shift+E` for the effort):
+
+| Kind of task                                            | Model  | Effort                                              |
+| ------------------------------------------------------- | ------ | --------------------------------------------------- |
+| New feature, requirement change, anything architectural | Opus   | high                                                |
+| Bug fix                                                 | Opus   | high (medium if it's obvious)                       |
+| Small change, wording, docs                             | Sonnet | medium                                              |
+| Dependency update                                       | Sonnet | medium (Opus if a major version needs code changes) |
+| Troubleshooting, health check, a question about the app | Sonnet | medium                                              |
+| A quick lookup ("which version runs on the Mac?")       | Haiku  | low                                                 |
+
+`/dl-review` picks its own reviewers: the rules reviewer always runs on Fable, a different model from the builder.
+Keep `max` effort for something a `high` attempt couldn't solve.
+
+- **Parallel sessions:** one session per change, each in its own worktree (the environment does that). Two sessions
+  are fine when they touch different things (a bug on the player and a docs fix); not when they change the same screen
+  or files. Only one PR is merged and deployed at a time. Option-click a session in the sidebar (or right-click ›
+  Open in › Split view) to see two side by side.
+- **Browser tests take turns.** They use fixed ports, so only one session at a time can run them (`npm run verify`
+  or `npm run test:e2e`):
+  - `chrome` 4799, `webkit` 4797, `iphone` 4796, `pixel` 4795 (`playwright.config.ts`);
+  - 4798 for the restore test's second server;
+  - 4748 and 5173 for `npm run dev`.
+
+  A run started while another session's run holds the ports stops at once ("… is already used"); the session runs
+  it again once the other has finished. Parallel sessions are fine for writing code, specs and reviews, but their
+  browser-test runs go one after the other, so a session can be ready for "merge" later than you expect.
+
+- **A busy Mac slows every session.** Another project's tests or the iOS Simulator can load the Mac so much that the
+  pre-commit hook's git checks time out. Close what you don't need before starting several sessions.
+
+## 7. Never
+
+- **Never skip a skill.** "Just change this quickly" without one skips the branch, the tests and the review.
+- **Never say "merge" without looking** at the PR: the checks, the review comments, what's left.
+- **Never merge on GitHub yourself:** Claude's deploy does the merge, the version tag and the health check.
+- **Never put personal data** in issues, prompts or screenshots: collection names, usernames, links to your saved
+  posts, Tailscale names, emails.
+- **Never ask Claude to bypass a check:** no `--no-verify`, no force-push, no editing `main`, no deleting tests.
+  When a check fails, the fix is the cause, not the check.
+- **Never allow a "merge" prompt you didn't ask for:** if Claude Code asks to allow `gh pr merge` and you didn't say
+  "merge" for that PR, deny it.
+
+## 8. Where things are
+
+- `docs/runbook.md`: every procedure, step by step.
+- `docs/process.md`: the rules (gates, versions, deploy, compatibility, privacy).
+- `docs/requirements.md` and `docs/specs/`: what the app does, and how each piece is checked.
+- `docs/architecture.md`: how the code is built.
+- `CHANGELOG.md`: what changed in each version.

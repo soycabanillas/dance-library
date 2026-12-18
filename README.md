@@ -1,5 +1,8 @@
 # Dance Library
 
+**Working on the app with Claude? Start with [docs/working-with-claude.md](docs/working-with-claude.md)**: which
+skill to use, what to write, and what to check before you say "merge".
+
 A personal web app for swing dance videos: download or link videos from YouTube, Instagram and other sites, import
 phone videos from an Inbox folder, organize them with categories and tags, and practice with a mirror, slow motion,
 A/B loops and markers. Phase 2 adds **Collections**: browse your YouTube and Instagram lists inside the app and

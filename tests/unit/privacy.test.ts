@@ -1,5 +1,9 @@
 // Personal-data check (docs/process.md § 10). Tooling, so the tests carry no requirement ID.
 // Real-looking values here are made up; this file is allowed to contain them (SELF_FILES).
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DENYLIST_BEGIN,
@@ -8,6 +12,7 @@ import {
   mergeDenylist,
   parseDenylist,
   scanDiff,
+  scanPage,
   scanText,
   SELF_FILES,
 } from '../../scripts/lib/privacy.ts';
@@ -62,6 +67,59 @@ describe('privacy patterns', () => {
     expect(findings).toEqual([
       { file: 'docs/a.md', line: 1, rule: 'private denylist', hint: 'term #1' },
     ]);
+  });
+
+  it('checks a rendered page as the browser shows it: escaping and inline markup hide nothing', () => {
+    const terms = parseDenylist("lindy & friends\nana's studio\n");
+    const page =
+      '<p>Join Lindy &amp; Friends at <strong>Ana</strong>&#39;s Studio</p>\n<p>mail me&#64;gmail.com</p>';
+    expect(scanText('page.html', page, terms)).toEqual([]);
+    expect(scanPage('page.html', page, terms)).toEqual([
+      { file: 'page.html', line: 1, rule: 'private denylist', hint: 'term #1' },
+      { file: 'page.html', line: 1, rule: 'private denylist', hint: 'term #2' },
+      { file: 'page.html', line: 2, rule: 'email address', hint: 'me@…(12)' },
+    ]);
+    expect(scanPage('page.html', '<p>Lindy &amp; Friends</p>', terms)).toHaveLength(1);
+    expect(scanPage('page.html', '<p>mail me&#64gmail.com</p>').map((f) => f.rule)).toEqual([
+      'email address',
+    ]);
+    // Cells and paragraphs stay apart, so neighbours don't make a false match.
+    expect(scanPage('page.html', '<tr><td>tail</td><td>abcdef1</td></tr>')).toEqual([]);
+  });
+
+  it('--file checks files outside the repository, and fails on a finding', () => {
+    const d = mkdtempSync(join(tmpdir(), 'dl-privacy-'));
+    try {
+      const run = (name: string, text: string) => {
+        writeFileSync(join(d, name), text);
+        return spawnSync(process.execPath, ['scripts/check-privacy.ts', '--file', join(d, name)], {
+          encoding: 'utf8',
+        }).status;
+      };
+      const withArgs = (...a: string[]) =>
+        spawnSync(process.execPath, ['scripts/check-privacy.ts', ...a], { encoding: 'utf8' })
+          .status;
+      // Made-up words, so this Mac's private list (read when it exists) can't hold them.
+      expect(run('clean.html', '<p>Qzx vlorp 7310.</p>\n')).toBe(0);
+      expect(run('mail.html', '<p>mail someone.real&#64;gmail.com</p>\n')).toBe(1);
+      // `--file=<f>` checks that file; an option it doesn't know stops it instead of checking something else.
+      expect(withArgs(`--file=${join(d, 'mail.html')}`)).toBe(1);
+      expect(withArgs(`--file=${join(d, 'clean.html')}`)).toBe(0);
+      expect(withArgs('--fil', join(d, 'mail.html'))).toBe(2);
+      // One mode at a time, and file names only after --file: otherwise it would check something else and pass.
+      expect(withArgs(join(d, 'mail.html'))).toBe(2);
+      expect(withArgs('--file', join(d, 'mail.html'), '--staged')).toBe(2);
+      // A relative name is read from the folder `npm run` was typed in (INIT_CWD), not the project's.
+      const fromD = (name: string) =>
+        spawnSync(process.execPath, ['scripts/check-privacy.ts', '--file', name], {
+          encoding: 'utf8',
+          env: { ...process.env, INIT_CWD: d },
+        }).status;
+      expect(fromD('clean.html')).toBe(0);
+      expect(fromD('mail.html')).toBe(1);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
   });
 
   it('never prints a match in full', () => {

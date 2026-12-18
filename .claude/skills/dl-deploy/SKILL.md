@@ -46,7 +46,23 @@ What `npm run deploy` does (it stops at the first problem, before changing anyth
    the app log since the restart.
 6. **Tag** `vX.Y.Z` with the changelog section, push the tag, close the issues named `Issue: #N`.
 
-## 3. Report
+## 3. The guide's private page
+
+After every merge, also one whose deploy ended at the preflight, check the page from the main checkout and update it
+when it's stale: the guide, `scripts/render-guide.ts` or `scripts/lib/markdown.ts` changed since it was made, or an
+earlier update failed. This never blocks or undoes a deploy: if any step fails, or Claude's page tools
+(`claude-artifacts`) aren't available, say so in the report and go on.
+
+1. `node scripts/render-guide.ts --out <scratchpad>/working-with-claude.html`; it prints the source hash, the
+   recorded page (`slug`) and `stale`. With `"stale":false`, stop here: the page is up to date. If it stops on an
+   HTML comment in the guide, report the line it names; the page stays as it was.
+2. `npm run check:privacy -- --file <scratchpad>/working-with-claude.html` must pass; otherwise don't publish.
+3. Publish with `publish_files` (as `index.html`). When a page is recorded: `get_artifact` for its `base_version`
+   and `list_files` first (the tool asks for it before changing an existing page), then `publish_files` with `slug`
+   and `base_version`. Otherwise a new private page titled "Working with Claude on Dance Library", icon `guide`.
+4. `node scripts/render-guide.ts --record <slug>`, and give the user the page's link in the report.
+
+## 4. Report
 
 - Success: tell the user the version and commit now running, the issue closed, and that phones pick it up the next
   time they open the app (Settings › Diagnostics shows the version on each device). Offer `/dl-cleanup` for the

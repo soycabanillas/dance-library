@@ -42,7 +42,7 @@ login. The real library is `~/Movies/Dance Library`.
 | `npm run trace`           | Every active requirement ID (phases and § 12) has a spec entry and a test, or is deferred               |
 | `npm run trace:report`    | Writes `docs/traceability.md` (ID → tests matrix)                                                       |
 | `npm run migrations:lock` | Records the checksum of a **new** migration in `src/server/db/migrations.lock.json`                     |
-| `npm run check:privacy`   | Personal-data patterns in the tracked files (`--staged`, `--history` also exist)                        |
+| `npm run check:privacy`   | Personal-data patterns in the tracked files (`--staged`, `--history`, `--file <f>` also exist)          |
 | `npm run privacy:refresh` | Rebuilds the private denylist (`.git/info/privacy-denylist`) from the running app and Tailscale         |
 | `npm run check:release`   | The app changed → higher version and a changelog section (CI runs it on PRs)                            |
 | `npm run check:pr -- <N>` | Open, CI green and reviewed at its head: ready for "merge" (the merge guard runs it)                    |
@@ -99,6 +99,8 @@ login. The real library is `~/Movies/Dance Library`.
 
 ## Where things are
 
+- `docs/working-with-claude.md`: the user's guide (which skill, request templates, what to check at each gate);
+  also a private Claude page, updated by `/dl-deploy` when it's stale; `/dl-help` routes to the right skill
 - `docs/process.md`: the protocol (gates, kinds of change, versions, deploy, compatibility, privacy, enforcement)
 - `docs/runbook.md`: the procedures for the user; `.claude/skills/dl-*`: the same for Claude
 - `docs/requirements.md`: what the app does (source of truth); `docs/specs/*.md`: acceptance criteria per ID

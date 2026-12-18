@@ -21,6 +21,7 @@ const docs: Record<string, string> = {
   'docs/process.md': readFileSync('docs/process.md', 'utf8'),
   'CLAUDE.md': readFileSync('CLAUDE.md', 'utf8'),
   'README.md': readFileSync('README.md', 'utf8'),
+  'docs/working-with-claude.md': readFileSync('docs/working-with-claude.md', 'utf8'),
   ...Object.fromEntries(skillDirs.map((d) => [`${SKILLS}/${d}/SKILL.md`, skill(d)])),
 };
 
@@ -63,6 +64,13 @@ describe('project skills and the runbook', () => {
     for (const [file, text] of Object.entries(docs))
       for (const m of text.matchAll(/\/(dl-[a-z0-9-]*[a-z0-9])\b/g))
         expect(skillDirs, `${file} names /${m[1]}`).toContain(m[1]);
+  });
+
+  it('the guide for the user (docs/working-with-claude.md) names every skill, and README links it first', () => {
+    const guide = docs['docs/working-with-claude.md']!;
+    for (const d of skillDirs) expect(guide, d).toContain(`\`/${d}`);
+    const firstLink = /\]\(([^)]+)\)/.exec(docs['README.md']!)?.[1];
+    expect(firstLink).toBe('docs/working-with-claude.md');
   });
 
   it('every npm script the documents mention exists', () => {
