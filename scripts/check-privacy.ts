@@ -3,7 +3,8 @@
 //   npm run check:privacy -- --staged     only the lines being committed (the pre-commit hook)
 //   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
 //   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
-//                                         also as a browser shows them (tags removed, `&amp;` decoded)
+//                                         also as a browser shows them (tags removed, `&amp;` decoded);
+//                                         `--file=<f>` works too. Any other option stops it (exit 2).
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -24,7 +25,18 @@ const git = (args: string[]) =>
     stdio: ['ignore', 'pipe', 'inherit'],
   });
 
-const args = process.argv.slice(2);
+const OPTIONS = ['--staged', '--history', '--file'];
+// `--file=<f>` is `--file <f>`. An option it doesn't know stops it, rather than checking something else and passing.
+const args = process.argv
+  .slice(2)
+  .flatMap((a) => (a.startsWith('--file=') ? ['--file', a.slice('--file='.length)] : [a]));
+const unknown = args.filter((a) => a.startsWith('-') && !OPTIONS.includes(a));
+if (unknown.length) {
+  console.error(
+    `Unknown option ${unknown.join(' ')}. Use: npm run check:privacy [-- --staged | --history [<ref>…] | --file <f>…]`,
+  );
+  process.exit(2);
+}
 const mode = args.includes('--staged')
   ? 'staged'
   : args.includes('--history')

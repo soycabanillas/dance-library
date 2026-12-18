@@ -15,20 +15,26 @@ describe('Markdown for the private pages', () => {
     );
   });
 
-  it('keeps https and in-page links, and turns links to repository files into plain text', () => {
+  it('keeps https and in-page links, and names links to repository files as code', () => {
     expect(
       inline('[docs](https://example.test/a) [up](#2-which-skill) [run](docs/runbook.md)'),
     ).toBe(
-      '<a href="https://example.test/a" rel="noreferrer">docs</a> <a href="#2-which-skill">up</a> run',
+      '<a href="https://example.test/a" rel="noreferrer">docs</a> <a href="#2-which-skill">up</a> run (<code>docs/runbook.md</code>)',
     );
     expect(inline('[x](javascript:alert(1))')).not.toContain('href');
+    expect(inline('[x](https://example.test/a_(b))')).toBe(
+      '<a href="https://example.test/a_(b)" rel="noreferrer">x</a>',
+    );
   });
 
   it('makes heading ids from the text as GitHub does, unique within the page', () => {
     expect(slugify('2. Which skill')).toBe('2-which-skill');
     expect(slugify('Qué ver, año 2')).toBe('qué-ver-año-2');
-    const { html, headings } = markdownToHtml('## A `b`\n\n## A b\n\n## A b\n');
-    expect(headings.map((h) => h.id)).toEqual(['a-b', 'a-b-1', 'a-b-2']);
+    expect(slugify('A & B, snake_case')).toBe('a--b-snake_case');
+    const { html, headings } = markdownToHtml(
+      '## A `b`\n\n## A b\n\n## A b\n\n## See [the list](#2-which-skill)\n',
+    );
+    expect(headings.map((h) => h.id)).toEqual(['a-b', 'a-b-1', 'a-b-2', 'see-the-list']);
     expect(html).toContain('<h2 id="a-b">A <code>b</code></h2>');
   });
 
@@ -53,6 +59,27 @@ describe('Markdown for the private pages', () => {
     expect(lists).toContain('<li>c</li>');
     expect(markdownToHtml('text\n  ```\n  code\n  ```\n').html).toBe(
       '<p>text</p>\n<div class="code"><pre><code>code</code></pre><button type="button" class="copy">Copy</button></div>',
+    );
+    expect(markdownToHtml('- a\n  ```\nxyz\n  ```\n').html).toContain(
+      '<pre><code>xyz</code></pre>',
+    );
+    expect(markdownToHtml('- a\n1. b\n').html).toBe('<ul><li>a</li></ul>\n<ol><li>b</li></ol>');
+  });
+
+  it('hides comments, and only comments', () => {
+    expect(markdownToHtml('<!-- c --> visible text\n').html).toBe('<p>visible text</p>');
+    expect(markdownToHtml('<!-- a\nlong note -->\nafter\n').html).toBe('<p>after</p>');
+    const html = markdownToHtml('para\n<!-- secret note -->\nmore <!-- aside --> text\n').html;
+    expect(html).not.toMatch(/secret|aside/);
+    expect(html).toContain('para');
+    expect(html).toContain('more  text');
+    expect(inline('`<!-- shown -->`')).toBe('<code>&lt;!-- shown --&gt;</code>');
+  });
+
+  it('never hangs on a lone carriage return or a Unicode line separator', () => {
+    expect(markdownToHtml('- a\rb\n').html).toBe('<ul><li>a</li></ul>\n<p>b</p>');
+    expect(markdownToHtml('- a\u2028b\u2029## c\n').html).toBe(
+      '<ul><li>a</li></ul>\n<p>b</p>\n<h2 id="c">c</h2>',
     );
   });
 

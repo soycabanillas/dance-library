@@ -1,7 +1,7 @@
 // A small Markdown → HTML converter for the guide's private page (scripts/render-guide.ts): the subset it uses
-// (headings, paragraphs, nested lists, tables, fenced code, quotes, inline code, bold, `_italics_`, links). Anything
-// else comes out as plain text, never dropped. Everything is escaped first, so a doc can't inject markup. Pure;
-// tests in tests/unit/markdown.test.ts.
+// (headings, paragraphs, nested lists, tables, fenced code, quotes, inline code, bold, `_italics_`, links, hidden
+// comments). Anything else comes out as plain text, never dropped. Everything is escaped first, so a doc can't inject
+// markup. Pure; tests in tests/unit/markdown.test.ts.
 
 export function escapeHtml(s: string): string {
   return s
@@ -12,23 +12,32 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** Heading text → an id, as GitHub makes them: lower case, letters (any language), digits and hyphens. */
+/**
+ * A heading's text → its id, as GitHub makes them: lower case; letters (any language), digits, `_`, `-` and spaces
+ * kept, everything else removed; each space becomes `-` (`A & B` → `a--b`).
+ */
 export function slugify(text: string): string {
   return (
     text
       .toLowerCase()
-      .replace(/<[^>]+>/g, '')
-      .replace(/&[a-z#0-9]+;/g, '')
-      .replace(/[^\p{L}\p{N}\s-]/gu, '')
-      .trim()
-      .replace(/\s+/g, '-')
-      .replace(/-+/g, '-') || 'section'
+      .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, '')
+      .replace(/ /g, '-') || 'section'
   );
 }
 
+const UNESCAPE: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+
+/** HTML made by `inline` → the text it shows: tags removed, escapes undone. */
+function plainText(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(amp|lt|gt|quot|#39);/g, (_m, e: string) => UNESCAPE[e]!);
+}
+
 /**
- * Inline Markdown of one already-joined paragraph. Links to other repository files become plain code (the page
- * lives outside the repository); links to `#anchors` and `https://` stay links.
+ * Inline Markdown of one already-joined paragraph. Links to `#anchors` and `https://` stay links; any other address
+ * (a repository file: the page lives outside the repository) is named as code after the link's text. Comments are
+ * hidden, except inside code.
  */
 export function inline(src: string): string {
   const codes: string[] = [];
@@ -36,13 +45,17 @@ export function inline(src: string): string {
     codes.push(`<code>${escapeHtml(c)}</code>`);
     return `\uE000${codes.length - 1}\uE000`;
   });
-  s = escapeHtml(s);
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text: string, href: string) => {
-    if (href.includes('\uE000')) return text; // code in an address: not a link this page can follow
-    if (href.startsWith('#')) return `<a href="#${slugify(href.slice(1))}">${text}</a>`;
-    if (/^https:\/\//.test(href)) return `<a href="${href}" rel="noreferrer">${text}</a>`;
-    return text;
-  });
+  s = escapeHtml(s.replace(/<!--[\s\S]*?-->/g, ''));
+  // The address may hold one level of brackets: `https://e.test/a_(b)`.
+  s = s.replace(
+    /\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g,
+    (_m, text: string, href: string) => {
+      if (href.includes('\uE000')) return text; // code in an address: not a link this page can follow
+      if (href.startsWith('#')) return `<a href="#${slugify(href.slice(1))}">${text}</a>`;
+      if (/^https:\/\//.test(href)) return `<a href="${href}" rel="noreferrer">${text}</a>`;
+      return text === href ? `<code>${href}</code>` : `${text} (<code>${href}</code>)`;
+    },
+  );
   s = s
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])_([^_]+)_(?=[\s).,;:!?]|$)/g, '$1<em>$2</em>');
@@ -63,6 +76,8 @@ function renderList(items: Item[], start: number, indent: number): [string, numb
   let i = start;
   while (i < items.length && items[i]!.indent >= indent) {
     const it = items[i]!;
+    // `-` followed by `1.` at the same depth starts another list, of the other kind.
+    if (it.indent === indent && (it.number !== undefined) !== ordered) break;
     if (it.indent > indent) {
       const [sub, next] = renderList(items, i, it.indent);
       html = html.replace(/<\/li>$/, `${sub}</li>`);
@@ -108,28 +123,37 @@ export interface Heading {
 
 /** Converts a Markdown document. Returns the HTML and its headings (for a table of contents). */
 export function markdownToHtml(md: string): { html: string; headings: Heading[] } {
-  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  // Every kind of line end becomes `\n`, so no line holds a break the patterns below can't see.
+  const lines = md.replace(/\r\n?|[\u2028\u2029]/g, '\n').split('\n');
   const out: string[] = [];
   const headings: Heading[] = [];
   const used = new Set<string>();
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;
-    if (/^\s*$/.test(line) || /^<!--.*-->\s*$/.test(line)) {
+    if (/^\s*$/.test(line)) {
       i++;
       continue;
     }
-    if (/^<!--/.test(line)) {
-      while (i < lines.length && !lines[i]!.includes('-->')) i++;
-      i++;
+    if (line.startsWith('<!--')) {
+      // A comment is hidden; whatever follows its end on the same line is read as usual.
+      let j = i;
+      let end = line.indexOf('-->', 4);
+      while (end < 0 && ++j < lines.length) end = lines[j]!.indexOf('-->');
+      if (end < 0) break; // never closed: the rest is inside it, as in a browser
+      lines[j] = lines[j]!.slice(end + 3);
+      i = j;
       continue;
     }
     const fence = /^(\s*)```(\w*)/.exec(line);
     if (fence) {
       const body: string[] = [];
       i++;
-      while (i < lines.length && !/^\s*```/.test(lines[i]!))
-        body.push(lines[i++]!.slice(fence[1]!.length));
+      const pad = fence[1]!.length;
+      while (i < lines.length && !/^\s*```/.test(lines[i]!)) {
+        const l = lines[i++]!;
+        body.push(l.slice(Math.min(pad, /^\s*/.exec(l)![0].length))); // only the fence's own indent
+      }
       i++;
       out.push(
         `<div class="code"><pre><code>${escapeHtml(body.join('\n'))}</code></pre><button type="button" class="copy">Copy</button></div>`,
@@ -140,7 +164,7 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
     if (h) {
       const level = h[1]!.length;
       const text = inline(h[2]!);
-      const base = slugify(h[2]!.replace(/`/g, ''));
+      const base = slugify(plainText(text).trim());
       let id = base;
       for (let n = 1; used.has(id); n++) id = `${base}-${n}`;
       used.add(id);
@@ -166,7 +190,7 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
       const items: Item[] = [];
       while (i < lines.length) {
         const l = lines[i]!;
-        const m = /^(\s*)([-*]|\d+\.)\s+(.*)$/.exec(l);
+        const m = /^(\s*)([-*]|\d+\.)\s+(.*)$/s.exec(l);
         if (m) {
           const number = /\d/.test(m[2]!) ? Number.parseInt(m[2]!, 10) : undefined;
           items.push({ indent: m[1]!.length, number, text: [m[3]!] });
@@ -189,7 +213,7 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
     while (
       i < lines.length &&
       !/^\s*$/.test(lines[i]!) &&
-      !/^(#{1,4}\s|\s*```|\||>|\s*([-*]|\d+\.)\s)/.test(lines[i]!)
+      !/^(#{1,4}\s|\s*```|\||>|<!--|\s*([-*]|\d+\.)\s)/.test(lines[i]!)
     )
       para.push(lines[i++]!.trim());
     out.push(`<p>${inline(para.join(' '))}</p>`);

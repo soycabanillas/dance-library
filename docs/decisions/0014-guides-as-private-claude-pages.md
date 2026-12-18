@@ -13,8 +13,8 @@ Markdown on GitHub is readable in the GitHub app; a page in Claude is one tap fr
 - **One source:** `docs/working-with-claude.md`, linked first in `README.md`. A test checks that it names every
   `dl-` skill and that the README links it first.
 - **A private page made from it:** `scripts/render-guide.ts` turns it into one standalone HTML page (no network, no
-  libraries; a small Markdown converter in `scripts/lib/markdown.ts` that escapes everything, and drops links to
-  repository files since the page lives outside the repository). After every merge, `/dl-deploy` updates it when
+  libraries; a small Markdown converter in `scripts/lib/markdown.ts` that escapes everything, and names links to
+  repository files as code since the page lives outside the repository). After every merge, `/dl-deploy` updates it when
   it's stale (the guide, the script or the converter changed since it was made, or an earlier update failed), once
   `npm run check:privacy -- --file` passes on the rendered page, read as written and as the browser shows it.
 - **Addresses stay off GitHub:** the page's slug and the hash of the Markdown it was made from are kept in

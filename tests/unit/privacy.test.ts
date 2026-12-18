@@ -80,6 +80,11 @@ describe('privacy patterns', () => {
       { file: 'page.html', line: 2, rule: 'email address', hint: 'me@…(12)' },
     ]);
     expect(scanPage('page.html', '<p>Lindy &amp; Friends</p>', terms)).toHaveLength(1);
+    expect(scanPage('page.html', '<p>mail me&#64gmail.com</p>').map((f) => f.rule)).toEqual([
+      'email address',
+    ]);
+    // Cells and paragraphs stay apart, so neighbours don't make a false match.
+    expect(scanPage('page.html', '<tr><td>tail</td><td>abcdef1</td></tr>')).toEqual([]);
   });
 
   it('--file checks files outside the repository, and fails on a finding', () => {
@@ -91,8 +96,16 @@ describe('privacy patterns', () => {
           encoding: 'utf8',
         }).status;
       };
-      expect(run('clean.html', '<p>Nothing personal here.</p>\n')).toBe(0);
+      const withArgs = (...a: string[]) =>
+        spawnSync(process.execPath, ['scripts/check-privacy.ts', ...a], { encoding: 'utf8' })
+          .status;
+      // Made-up words, so this Mac's private list (read when it exists) can't hold them.
+      expect(run('clean.html', '<p>Qzx vlorp 7310.</p>\n')).toBe(0);
       expect(run('mail.html', '<p>mail someone.real&#64;gmail.com</p>\n')).toBe(1);
+      // `--file=<f>` checks that file; an option it doesn't know stops it instead of checking something else.
+      expect(withArgs(`--file=${join(d, 'mail.html')}`)).toBe(1);
+      expect(withArgs(`--file=${join(d, 'clean.html')}`)).toBe(0);
+      expect(withArgs('--fil', join(d, 'mail.html'))).toBe(2);
     } finally {
       rmSync(d, { recursive: true, force: true });
     }

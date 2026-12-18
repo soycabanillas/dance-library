@@ -133,16 +133,34 @@ const ENTITIES: Record<string, string> = {
   quot: '"',
   apos: "'",
   nbsp: ' ',
+  commat: '@',
+  period: '.',
+  lowbar: '_',
+  hyphen: '-',
+  colon: ':',
+  sol: '/',
 };
 
-/** One line of HTML as the browser shows it: tags removed, character references decoded. */
+/** Tags that separate what they hold from its neighbours (cells, paragraphs, items), so they become a space. */
+const BLOCK_TAG =
+  /<\/?(?:p|div|li|ul|ol|tr|td|th|table|thead|tbody|h[1-6]|br|pre|blockquote|nav|header|main|button)\b[^>]*>/gi;
+
+/**
+ * One line of HTML as the browser shows it: tags removed (block tags leave a space), numeric references decoded
+ * with or without their `;`, and the common named ones.
+ */
 function shownText(html: string): string {
-  return html.replace(/<[^>]*>/g, '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
-    if (e[0] !== '#') return ENTITIES[e.toLowerCase()] ?? m;
-    const code =
-      e[1] === 'x' || e[1] === 'X' ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1));
-    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
-  });
+  return html
+    .replace(BLOCK_TAG, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(
+      /&(?:#x([0-9a-f]+);?|#(\d+);?|([a-z]+);)/gi,
+      (m, hex?: string, dec?: string, name?: string) => {
+        if (name !== undefined) return ENTITIES[name.toLowerCase()] ?? m;
+        const code = hex !== undefined ? Number.parseInt(hex, 16) : Number(dec);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+      },
+    );
 }
 
 /**
