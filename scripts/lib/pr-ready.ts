@@ -79,31 +79,31 @@ export function reviewMarkers(comments: readonly string[]): { rules: string[]; b
 }
 
 /**
- * The text of the description's "Independent review" section (a line that is exactly the heading), up to the next
- * `## ` heading outside a code block, without HTML comments; null when missing.
- */
-/**
- * `line` without its HTML comments; `open` says one from an earlier line is still open. A `<!--` or `-->` inside a
- * code span (`` `<!--` ``) is text.
+ * `line` without its HTML comments; `open` says one from an earlier line is still open. Outside a comment, a `<!--`
+ * inside a code span (`` `<!--` ``) is text; inside one, backticks are text, so it ends at the first `-->`.
  */
 function stripComments(line: string, open: boolean): { text: string; open: boolean } {
-  const masked = line.replace(/(`+)(.+?)\1/g, (m) => ' '.repeat(m.length));
   let text = '';
   let i = 0;
   for (;;) {
     if (open) {
-      const end = masked.indexOf('-->', i);
+      const end = line.indexOf('-->', i);
       if (end < 0) return { text, open: true };
       i = end + 3;
     }
-    const start = masked.indexOf('<!--', i);
+    const rest = line.slice(i).replace(/(`+)(.+?)\1/g, (m) => ' '.repeat(m.length));
+    const start = rest.indexOf('<!--');
     if (start < 0) return { text: text + line.slice(i), open: false };
-    text += line.slice(i, start);
-    i = start + 4;
+    text += line.slice(i, i + start);
+    i += start + 4;
     open = true;
   }
 }
 
+/**
+ * The text of the description's "Independent review" section (a line that is exactly the heading), up to the next
+ * `## ` heading outside a code block, without HTML comments; null when missing.
+ */
 export function reviewSection(body: string): string | null {
   // Code fences as CommonMark reads them: up to 3 spaces of indent; a backtick fence's info string has no
   // backtick; the closing fence has the same character, at least as many, and nothing after it. HTML comments

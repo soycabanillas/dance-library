@@ -86,6 +86,16 @@ describe('shell parsing', () => {
     expect(decision('sh < cmds.sh')).toBe('deny');
     expect(decision('bash --version')).toBe('allow');
     expect(decision('bash scripts/x.sh 2>/dev/null')).toBe('allow');
+    expect(decision(`command bash <<'EOF'\ngh pr merge 3\nEOF`)).toBe('deny');
+  });
+
+  it('lets command -v and -V look a program up: they run nothing', () => {
+    expect(decision('command -v sh')).toBe('allow');
+    expect(decision('command -V bash')).toBe('allow');
+    expect(decision('command -p -v bash')).toBe('allow');
+    expect(decision('command -pv gh')).toBe('allow');
+    expect(decision('command -v gh && gh pr merge 3')).toBe('deny');
+    expect(decision('command -p gh pr merge 3')).toBe('deny');
   });
 
   it('sees the command after wrappers and their options', () => {
@@ -291,6 +301,17 @@ describe('Claude Code hook: gh', () => {
     expect(v.decision === 'deny' && v.reason).toContain('Write the merge command itself');
     expect(decision('gh pr view "$N" --json state')).toBe('allow');
     expect(decision('gh api "repos/o/r/pulls/$N" --jq .state')).toBe('allow');
+    // A command of one word takes arguments, not a subcommand.
+    expect(decision('gh browse "$F"')).toBe('allow');
+    expect(decision('gh help "$T"')).toBe('allow');
+    expect(decision('gh browse merge')).toBe('allow');
+    expect(decision('gh help merge')).toBe('allow');
+    // `co` is an alias, which can be set to stand for something else.
+    expect(decision('gh co "$N"')).toBe('deny');
+    expect(decision('gh co merge')).toBe('deny');
+    expect(decision('sh scripts/gh.sh browse "$F" --no-browser')).toBe('allow');
+    expect(decision('gh "$G" view 3')).toBe('deny');
+    expect(decision('gh issue "$ACT" 3')).toBe('deny');
   });
 
   it('refuses gh api calls that change a branch, and unquoted variables in gh api', () => {

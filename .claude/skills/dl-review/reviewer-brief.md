@@ -85,3 +85,5 @@ from the repository or the PR into the comment. Then answer with the same text.
   unquoted variables in `gh api`; changing a branch through the API; commands whose program the shell fills in; a
   shell reading commands from stdin; and gh aliases it can't read or that merge (`docs/process.md` § 11, note 5).
   It is a seatbelt, not a lock: note 5 › Limits says what it can't see.
+- A command written on purpose to get past the guard is a known limit (note 5 › Limits lists them), not a finding.
+  A refusal of an ordinary command, or an opening an honest slip could hit, is a finding.

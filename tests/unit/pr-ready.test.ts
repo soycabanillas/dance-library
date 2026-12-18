@@ -131,6 +131,11 @@ describe('PR readiness: the review section and markers', () => {
     // Inside code, `<!--` is just text.
     expect(reviewSection('```\n<!--\n```\n## Independent review\n\n' + real)).toBe(real);
     expect(reviewSection('Starts with `<!--`.\n## Independent review\n\n' + real)).toBe(real);
+    // Inside a comment, a backtick is just text: the comment ends at the first `-->`.
+    const closed = reviewSection(
+      `## Independent review\n\n<!-- a note\nends \`--> here\`\n${real}`,
+    );
+    expect(reviewedCommit(closed!)).toBe('abcdef1');
   });
 
   it('accepts commit ids in either case, up to 64 characters', () => {

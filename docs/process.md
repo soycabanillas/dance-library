@@ -259,7 +259,7 @@ asks you to allow the merge.
   - the command string of `sh -c '…'`, `eval …` or `env -S '…'`, and the commands inside `$(…)`, backticks and
     `<(…)`;
   - commands after `if`, `then`, `do` and the like, and after `env`, `sudo`, `timeout 60`, `nice`, `xargs` and
-    their options;
+    their options (`command -v sh` only looks a program up);
   - here-documents (`<<'EOF'`) as text, not commands, so a commit message or PR body may mention any command; in
     one with an unquoted delimiter the shell still runs `$(…)` and backticks, and so does the guard.
 - **Refused:**
@@ -271,7 +271,9 @@ asks you to allow the merge.
   - a GraphQL query the guard can't read: from a file, stdin, a variable or `$(…)`;
   - a `gh api` call that writes to an endpoint the shell fills in, or with a variable outside quotes (`$N`
     instead of `"$N"`), which may split into options;
-  - a gh subcommand, or any word of `gh pr merge`, that the shell fills in (`gh pr $ACT`);
+  - a gh subcommand, or any word of `gh pr merge`, that the shell fills in (`gh pr $ACT`). The word after a
+    command with no subcommand is fine (`gh browse "$F"`): `browse`, `help`, `status`, `version`, `completion`,
+    `accessibility` (`a11y`), and `api`, whose endpoint has its own rules;
   - a command whose program the shell fills in (`$CMD`, `eval $CMD`; `"$HOME/bin/tool"` is fine);
   - a shell that reads its commands from stdin, a pipe or a here-document (`… | sh`, `bash <<'EOF'`);
   - a gh alias the guard can't read (from stdin, a variable, or a file with `gh alias import`), or one that
@@ -282,8 +284,19 @@ asks you to allow the merge.
   draft until the PR below it is merged. GitHub then points it at `main`, but a change of base starts no CI run:
   CI runs with the next push, such as merging `main` into it.
 - **Limits:** the guard is a seatbelt against mistakes, not a lock. It reads command lines as text, so a
-  determined detour (a script of its own, a gh extension, an alias made outside Claude Code) can get past it. A
-  review counts when a PR comment starts with its marker and header, but the guard can't tell who posted it:
+  determined detour (a script of its own, a gh extension, an alias made outside Claude Code) can get past it, and
+  so can a command written to get past it. The known ones:
+  - a shell or `source` reading a here-string or a process substitution (`bash <<< '…'`, `bash <(…)`,
+    `source <(…)`), and `. /dev/stdin` with a here-document;
+  - a `<<` the shell doesn't read as a here-document (in `((…))`, `${…}` or `$[…]`), which hides the lines up to
+    its "delimiter";
+  - a `;` or `|` inside `$(…)`, where the guard cuts the command in two (`x=$(true; gh pr merge)`), and the
+    `$(…)` of an unquoted here-document, checked in the folder the command starts in, not the one after `cd`;
+  - other shells and interpreters (`fish -c`, `python3 -c`), and `env -iS '…'`;
+  - the arguments `xargs` adds and the folder `env -C` or `sudo -D` switches to: such a merge asks for your
+    approval, but the check reads the PR and the folder as written.
+
+  A review counts when a PR comment starts with its marker and header, but the guard can't tell who posted it:
   `/dl-review` posts them only from the reviewers. What stops an unreviewed merge is the review itself and your
   "merge".
 
