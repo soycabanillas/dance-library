@@ -42,5 +42,6 @@ Runbook: docs/runbook.md › A bug fix. Rules: `docs/process.md`. A bug is the a
 - **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>`. Fix each finding or say why not, until
   `npm run check:pr -- <N>` passes. The merge-gate message gives the review's counts (found, fixed, not fixed and
   why).
-- **Merge gate:** send the link and **stop until the user says "merge"**. When pictures changed, show the user the old
-  and new picture of each changed screen. Then follow `/dl-deploy`.
+- **Merge gate:** send the link and **stop until the user says "merge"**. When pictures changed or were added, name
+  those screens in the description and show the user the old and new picture of each (of a new screen, its picture).
+  Then follow `/dl-deploy`.

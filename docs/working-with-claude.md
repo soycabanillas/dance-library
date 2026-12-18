@@ -124,10 +124,10 @@ Claude sends the pull request (PR) link and a short summary. Check:
 - **How it was tested**: `npm run verify` on the Mac, CI green, the phones if they're affected;
 - **Independent review**: the reviewers' comments on the PR, and that each finding was fixed or has a reason you
   accept;
-- **Pictures**, when a screen changed: Claude shows the old and new picture of each one. They come from CI's
-  screenshot tests, drawn by Linux Chromium with Linux fonts, so the letters look a little different from your Mac
-  and phones; check the layout and the content, and say so if a screen changed that shouldn't have. Claude asks
-  before downloading new pictures from CI;
+- **Pictures**, when a screen changed or was added: Claude shows the old and new picture of each one. They come
+  from CI's screenshot tests, drawn by Linux Chromium with Linux fonts, so the letters look a little different from
+  your Mac and phones; check the layout and the content, and say so if a screen changed that shouldn't have. Claude
+  asks before downloading new pictures from CI;
 - **Decisions you should know about** and **Left for later**.
 
 Say **merge** to ship it. Anything else ("change X first", a question) keeps it open. The merge takes exactly the

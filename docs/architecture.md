@@ -293,6 +293,9 @@ The tests build the app the same way production does, with fakes: `createHarness
    of their own, phone first.
 4. Test it with an E2E spec in `tests/e2e/` (`page.goto('/#/<path>')`, `getByTestId`). A page the phones use is also
    added to `PHONE_SPECS` in `playwright.config.ts`, and checked with `expectNoHorizontalScroll`.
+5. Give it a picture: an entry in `SCREENS` (`tests/visual/screens.spec.ts`). CI's job "Screenshots (Linux)" then
+   fails for its two missing pictures, which come from that job's `screenshots` artifact with the user's OK
+   (`docs/testing.md` › Screenshots).
 
 ### Add a background job
 

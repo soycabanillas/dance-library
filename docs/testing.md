@@ -102,20 +102,26 @@ itself. So an E2E test that pauses a video right after playing it first calls `e
 
 ## Screenshots
 
-`tests/visual/screens.spec.ts` takes twelve screens (the library, a video, practice, add, collections, a
-collection, queue, Inbox, Trash, categories, settings, diagnostics) at two sizes, full page: `desktop` (1280 × 800)
-and `phone` (Pixel 7, 412 wide, at scale 1). `toHaveScreenshot` compares each with its picture in
-`tests/visual/__screenshots__/<size>/<screen>.png`, pixel for pixel. They carry no requirement ID: they guard the
-look of every screen, whatever changed it.
+`tests/visual/screens.spec.ts` takes fourteen screens (the library, a video, its clip editor, practice, add,
+upload, collections, a collection, queue, Inbox, Trash, categories, settings, diagnostics) at two sizes, full page:
+`desktop` (1280 × 800) and `phone` (Pixel 7, 412 wide, at scale 1). `toHaveScreenshot` compares each with its
+picture in `tests/visual/__screenshots__/<size>/<screen>.png`, pixel for pixel. They carry no requirement ID: they
+guard the look of every screen, whatever changed it. Offline has no picture: it shows this browser's storage and
+offline copies, and needs the service worker, which the screenshot browser blocks so that nothing cached changes a
+picture.
 
 - **Same input on every run.** `seed.setup.ts` adds the same synthetic library through the API (fake videos, a
   playlist followed as a collection, categories, tags, a practice list, a video in the Trash). The server
   (`tests/e2e/server.ts --base dl-visual --clock …`) keeps its library in a fixed folder of the temp dir, so the
   paths the pages show don't change, and its clock stays at `tests/visual/time.ts`. The browser's clock stays at the
-  same time, in UTC, in `en-US`. Animations and the text cursor are off. Masked (solid boxes): video frames, the
-  build info, and on Diagnostics the log lines, the free disk space and the Node, SQLite and ffmpeg versions, which
-  CI's machine decides. In a masked table row the values are hidden too: under the box they would still set the
-  columns' widths, and a build at 12:41 PM, wider than one at 1:25 PM, moved the rows beside them.
+  same time, in UTC, in `en-US`. Animations and the text cursor are off. Each screen is taken once it has all it
+  shows: no request for half a second, every image drawn, the fonts loaded. Video frames are masked (solid boxes).
+- **Diagnostics hides what the build and CI's machine decide:** the version and build time, the Node, SQLite, ffmpeg
+  and ffprobe versions, the free disk space. Their labels stay in the picture; the values take no room, since under
+  a box they would still set the columns' widths (a build at 12:41 PM, wider than one at 1:25 PM, moved the rows
+  beside them). Its warnings and errors show "None": one logged while seeding fails the picture, as it should.
+- **One run at a time on a machine:** the server's port (4794) and folder are fixed, and a second server refuses to
+  start while the first one runs.
 - **Linux only.** The pictures are Linux Chromium with Linux fonts, made in Playwright's Docker image
   (`mcr.microsoft.com/playwright:v<version>-noble`, with Node 24 and ffmpeg added), whose tag follows
   `@playwright/test` (`tests/unit/screenshots.test.ts`). The Mac's fonts differ, so on a Mac `npm run test:visual`
@@ -130,8 +136,10 @@ look of every screen, whatever changed it.
   sh scripts/gh.sh run download <run id> -n screenshots -D tests/visual/__screenshots__
   ```
 
-  They are committed through the hooks, in the change that changed the screens. At the merge gate the user sees the
-  old and new picture of each changed screen.
+  They are committed through the hooks, in the change that changed the screens. The PR's description names the
+  screens whose pictures changed or were added; at the merge gate Claude shows the user the old and new picture of
+  each (of a new screen, its picture). A screen removed or renamed leaves its old picture in the artifact: delete it
+  (`tests/unit/screenshots.test.ts` fails while a picture has no screen).
 
 - **Never accept new pictures for a change that wasn't meant to change a screen:** that difference is the bug the
   tests exist to catch.
@@ -147,7 +155,8 @@ including the hooks run on a temp repository), `pr-ready.test.ts` (whether a PR 
 review of its head, and GitHub failing or timing out, which refuses the merge), `privacy.test.ts` (also `--file` on
 a rendered page), `markdown.test.ts` (the converter behind the guide's private page), `boundaries.test.ts` (the
 layer rules and their lint rule), `checks-in-step.test.ts` (CI runs what `check:fast` and `verify` run),
-`screenshots.test.ts` (CI's Playwright image follows `@playwright/test`; the screenshot tests stay out of `verify`),
+`screenshots.test.ts` (CI's Playwright image follows `@playwright/test`; the screenshot tests stay out of `verify`;
+every picture belongs to a screen),
 `release.test.ts` (versions, changelog, deploy copies, rollback), `health.test.ts`, `runbook-skills.test.ts` (the
 runbook and the `dl-` skills agree; the npm scripts and files they name exist) and the rollback test in
 `migrations.test.ts` (an older release starts on a database a newer one migrated). `tests/setup/safety.ts` removes

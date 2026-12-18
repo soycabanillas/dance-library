@@ -108,5 +108,9 @@ from the repository or the PR into the comment. Then answer with the same text.
 - Every main screen has a picture at a desktop and a phone size (`tests/visual`, `docs/testing.md` › Screenshots),
   compared in CI's job "Screenshots (Linux)" (Linux Chromium in Playwright's image, whose tag follows
   `@playwright/test`). New or changed pictures in `tests/visual/__screenshots__` come only from that job's
-  `screenshots` artifact, in a change meant to change those screens, and the description shows the old and new
-  picture of each; changed pictures in a change that wasn't meant to change a screen are a finding.
+  `screenshots` artifact, in a change meant to change those screens; the description names those screens, and at
+  the merge gate Claude shows the user the old and new picture of each (of a new screen, its picture). Changed
+  pictures in a change that wasn't meant to change a screen are a finding. A new main screen gets an entry in
+  `SCREENS` (`docs/architecture.md` › Add a page); every picture belongs to a screen
+  (`tests/unit/screenshots.test.ts`). Values that change from run to run are masked or hidden in the test, never
+  accepted into a picture.

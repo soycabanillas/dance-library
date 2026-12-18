@@ -26,7 +26,9 @@ async function idOf(request: APIRequestContext, title: string): Promise<string> 
 
 setup('seed the library the screens show', async ({ request }) => {
   setup.setTimeout(180_000);
-  // Downloaded (the fake downloader makes tiny videos with ffmpeg), oldest first; then one saved as a link only.
+  // Downloaded (the fake downloader makes tiny videos with ffmpeg), then one saved as a link only. The server's
+  // clock stands still, so they all have the same date added, and newest first falls back to the order they were
+  // added in (domain/filters.ts sorts by created_at, then rowid): the link first, the first download last.
   const downloads = ['likedvid001', 'likedvid003', 'chaplikes01', 'wlatervid01', 'likedvid002'];
   await add(request, [...downloads, 'wlatervid02'], 'download');
   await add(request, ['lindybas001'], 'link');

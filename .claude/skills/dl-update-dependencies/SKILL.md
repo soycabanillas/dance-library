@@ -18,8 +18,9 @@ Runbook: docs/runbook.md › npm and Node updates. Rules: `docs/process.md` (a d
    the Playwright image's tag in `.github/workflows/ci.yml` to the new version (`tests/unit/screenshots.test.ts`
    fails until they match). Its Chromium may draw a little differently: if the job "Screenshots (Linux)" fails,
    look at its `screenshot-differences` artifact. When only small rendering differences show (no layout change),
-   ask the user's OK to download the new pictures and commit them (`docs/testing.md` › Screenshots), and say so in
-   the PR with an old and a new picture; anything bigger is a problem to report, not to accept.
+   ask the user's OK to download the new pictures and commit them (`docs/testing.md` › Screenshots), name those
+   screens in the PR and show the user an old and a new picture at the merge gate; anything bigger is a problem to
+   report, not to accept.
 6. **Node:** the app needs Node 24 or newer (`engines` in `package.json`; CI uses 24). Report the installed version
    (`node -v`) and the newest; `brew upgrade node` changes the whole Mac, so only the user decides it. A new Node
    major is its own PR: update `engines`, CI's `node-version`, and the docs.

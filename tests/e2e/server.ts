@@ -2,7 +2,7 @@
 // Never touches ~/Movies, ~/Downloads, the Mac Trash or real drives.
 // The screenshot tests (playwright.visual.config.ts) pass --base, a fixed folder in the temp dir, so the paths the
 // pages show stay the same, and --clock, a time the server's clock stays at.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -23,13 +23,31 @@ const { values } = parseArgs({
     clock: { type: 'string' },
   },
 });
-/** A fixed folder must be a direct child of the temp dir; anything left from a run that was killed is removed. */
+/** Whether a process with this ID is running (EPERM: it is, as another user). */
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * A fixed folder, a direct child of the temp dir, for one server at a time: a server still using it is left alone
+ * (this one stops), and anything left from a run that was killed is removed.
+ */
 function fixedBase(name: string): string {
   if (!/^[\w-]+$/.test(name))
     throw new Error(`--base is a folder name in the temp dir, not ${name}`);
   const dir = join(tmpdir(), name);
+  const pidFile = join(dir, 'server.pid');
+  const owner = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0;
+  if (owner > 0 && running(owner))
+    throw new Error(`Another test server (process ${owner}) is using ${dir}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir);
+  writeFileSync(pidFile, String(process.pid));
   return dir;
 }
 const base = values.base ? fixedBase(values.base) : mkdtempSync(join(tmpdir(), 'dl-e2e-'));

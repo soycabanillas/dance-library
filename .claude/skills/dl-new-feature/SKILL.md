@@ -54,8 +54,8 @@ Runbook: docs/runbook.md › A new feature. Rules: `docs/process.md` (§ numbers
 5. **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>`. Fix each finding or say why not, until
    `npm run check:pr -- <N>` passes.
 6. **Merge gate:** send the user the PR link and a short summary with the review's counts (found, fixed, not fixed
-   and why), and **stop until they say "merge"**. When pictures changed, show the user the old and new picture of each
-   changed screen.
+   and why), and **stop until they say "merge"**. When pictures changed or were added, name those screens in the
+   description and show the user the old and new picture of each (of a new screen, its picture).
 
 ## 4. After "merge"
 

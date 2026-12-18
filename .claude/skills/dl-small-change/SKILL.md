@@ -29,5 +29,5 @@ Runbook: docs/runbook.md › A small change. Rules: `docs/process.md`.
 7. **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>` (a PR that changes only Markdown gets the rules
    reviewer alone). Fix each finding or say why not, until `npm run check:pr -- <N>` passes.
 8. **Merge gate:** send the link with the review's counts and **stop until the user says "merge"**. When pictures
-   changed, show the user the old and new picture of each changed screen. Then
-   `/dl-deploy` (it only pulls when there's no new version).
+   changed or were added, name those screens in the description and show the user the old and new picture of each
+   (of a new screen, its picture). Then `/dl-deploy` (it only pulls when there's no new version).

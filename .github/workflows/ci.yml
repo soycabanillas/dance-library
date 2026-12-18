@@ -85,10 +85,12 @@ jobs:
       - run: npm ci
 
       - name: Compare the screens with their pictures
+        id: compare
         run: npm run test:visual
 
+      # Only when the comparison itself failed: after a failed install, new pictures would be the old ones.
       - name: Keep the differences
-        if: failure()
+        if: failure() && steps.compare.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
           name: screenshot-differences
@@ -96,11 +98,11 @@ jobs:
           retention-days: 7
 
       - name: Make the new pictures
-        if: failure()
+        if: failure() && steps.compare.outcome == 'failure'
         run: npm run test:visual -- --update-snapshots=changed --output test-results-new
 
       - name: Keep the new pictures
-        if: failure()
+        if: failure() && steps.compare.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
           name: screenshots
