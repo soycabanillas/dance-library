@@ -240,6 +240,7 @@ have another account active, so:
 | Committed migrations and `backup-v1` never change     | pre-commit               | blocks edits to those files                 | migrations lock test      | —             |
 | Every requirement ID has spec + tests                 | pre-commit (`trace`)     | —                                           | `trace --release`         | —             |
 | Layer rules (`docs/architecture.md`)                  | pre-commit (`lint`)      | —                                           | `lint`                    | —             |
+| Colours and spacing (`docs/design.md`)                | pre-commit               | —                                           | `check:design`            | —             |
 | Screens look as in their pictures (`docs/testing.md`) | —                        | —                                           | job "Screenshots (Linux)" | CI green      |
 | Version + changelog when the app changes              | —                        | —                                           | `check:release`           | preflight     |
 | Privacy patterns                                      | pre-commit               | —                                           | `check:privacy`           | —             |

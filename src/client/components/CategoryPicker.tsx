@@ -25,7 +25,11 @@ export function CategoryPicker({
                 type="button"
                 className={`chip${on ? ' on' : ''}`}
                 aria-pressed={on}
-                style={{ marginLeft: v.parentId ? 14 : 2 }}
+                style={{
+                  marginLeft: v.parentId
+                    ? 14
+                    : 2 /* design-allow: a child value: the chip's 2px and 12px of indent */,
+                }}
                 onClick={() =>
                   onChange(on ? selected.filter((x) => x !== v.id) : [...selected, v.id])
                 }

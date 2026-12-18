@@ -1,6 +1,6 @@
 {
   "name": "dance-library",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "Personal library for swing dance videos: add, shrink, organize, practice, cut clips, back up.",
   "type": "module",
@@ -25,7 +25,8 @@
     "trace": "node scripts/check-traceability.ts",
     "trace:report": "node scripts/check-traceability.ts --write-report",
     "migrations:lock": "node scripts/lock-migrations.ts",
-    "check:fast": "npm run typecheck && npm run lint && npm run format:check && npm run test:unit && npm run trace",
+    "check:fast": "npm run typecheck && npm run lint && npm run check:design && npm run format:check && npm run test:unit && npm run trace",
+    "check:design": "node scripts/check-design.ts",
     "check:privacy": "node scripts/check-privacy.ts",
     "privacy:refresh": "node scripts/refresh-privacy-denylist.ts",
     "check:release": "node scripts/check-release.ts",

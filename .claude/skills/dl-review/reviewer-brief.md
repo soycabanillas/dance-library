@@ -31,7 +31,8 @@ this change, and you get nothing from the session that did: judge the change onl
    check what it can't: a route doing a service's work, a service bypassing `ctx.adapters`, and that a change to
    `LAYERS` or `EXCEPTIONS` (`scripts/lib/boundaries.ts`) is written in the guide's Layer rules too, with its reason.
    A change of the kind a recipe in that guide covers follows the recipe, or the recipe is updated.
-4. **Look and text:** colours and sizes through the CSS variables at the top of `src/client/styles.css`; every
+4. **Look and text** (`docs/design.md`): `npm run check:design` checks colours and spacing; you check the rest of
+   that guide (type sizes, shapes, touch sizes, contrast) and that each `design-allow` reason is a real one. Every
    user-visible string through `t('key')`, in English and Spanish; plain, short wording.
 5. **Compatibility** (`docs/process.md` § 9): migrations only added (never edited), `tests/fixtures/backup-v1/`
    untouched, the previous phone app keeps working (request fields optional, responses only gain fields).
@@ -114,3 +115,9 @@ from the repository or the PR into the comment. Then answer with the same text.
   `SCREENS` (`docs/architecture.md` › Add a page); every picture belongs to a screen
   (`tests/unit/screenshots.test.ts`). Values that change from run to run are masked or hidden in the test, never
   accepted into a picture.
+- Colours are written out only as variables in `:root` of `src/client/styles.css`, and margins, paddings and gaps
+  use the spacing scale, in the stylesheet and in inline `style={{ … }}` objects (`docs/design.md`, checked by
+  `npm run check:design` in `check:fast` and CI). An exception carries `/* design-allow: <reason> */` on a line of
+  its declaration; the check refuses one without a reason or excusing nothing. `index.html`, the manifest and
+  `icon.svg` repeat variables' values (`tests/unit/design.test.ts` pins which). A new variable gets a row in
+  `docs/design.md` (a test checks every variable is named there).

@@ -205,7 +205,13 @@ function GroupPanel({
       <ul className="list">
         {group.values.map((v) => (
           <li key={v.id} data-testid="value-row" data-value={v.path}>
-            <span className="grow" style={{ paddingLeft: depth(v) * 18 }}>
+            <span
+              className="grow"
+              style={{
+                paddingLeft:
+                  depth(v) * 18 /* design-allow: 18px of indent for each level of the tree */,
+              }}
+            >
               {v.name}
             </span>
             <span className="muted">{t('cats.videos', { count: v.count })}</span>

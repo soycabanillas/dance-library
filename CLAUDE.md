@@ -34,7 +34,7 @@ login. The real library is `~/Movies/Dance Library`.
 | ------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `npm run dev`             | Server on :4748 using the gitignored `./dev-library`, plus the Vite dev server on http://127.0.0.1:5173 |
 | `npm start`               | Builds the client, then runs the production server on http://localhost:4747 (real library)              |
-| `npm run check:fast`      | typecheck + lint + format check + unit tests + traceability (~15 s; the pre-commit hook runs it)        |
+| `npm run check:fast`      | typecheck + lint + design + format + unit tests + traceability (~15 s; the pre-commit hook runs it)     |
 | `npm run verify`          | **Before asking for "merge".** Fast checks + privacy + integration + E2E (~3 min)                       |
 | `npm test`                | Unit + integration tests (Vitest)                                                                       |
 | `npm run test:e2e`        | Builds the client, then Playwright: `chrome`, `webkit`, `iphone`, `pixel` projects, temp libraries      |
@@ -43,6 +43,7 @@ login. The real library is `~/Movies/Dance Library`.
 | `npm run trace`           | Every active requirement ID (phases and § 12) has a spec entry and a test, or is deferred               |
 | `npm run trace:report`    | Writes `docs/traceability.md` (ID → tests matrix)                                                       |
 | `npm run migrations:lock` | Records the checksum of a **new** migration in `src/server/db/migrations.lock.json`                     |
+| `npm run check:design`    | Colours through the CSS variables, spacing on the scale (`docs/design.md`)                              |
 | `npm run check:privacy`   | Personal-data patterns in the tracked files (`--staged`, `--history`, `--file <f>` also exist)          |
 | `npm run privacy:refresh` | Rebuilds the private denylist (`.git/info/privacy-denylist`) from the running app and Tailscale         |
 | `npm run check:release`   | The app changed → higher version and a changelog section (CI runs it on PRs)                            |
@@ -111,6 +112,7 @@ login. The real library is `~/Movies/Dance Library`.
 - `docs/runbook.md`: the procedures for the user; `.claude/skills/dl-*`: the same for Claude
 - `docs/requirements.md`: what the app does (source of truth); `docs/specs/*.md`: acceptance criteria per ID
 - `docs/plan.md`: task checklist mapped to IDs, plus deferred items
+- `docs/design.md`: how the app looks (colours, spacing, type, touch sizes); `npm run check:design` checks part of it
 - `docs/architecture.md` (layers, their rules and the recipes), `docs/testing.md` (what CI runs, what only the Mac
   runs), `docs/decisions/`
 - `CHANGELOG.md`: one section per release; tags `vX.Y.Z`

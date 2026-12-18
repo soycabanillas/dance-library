@@ -207,4 +207,5 @@ Keep `max` effort for something a `high` attempt couldn't solve.
 - `docs/process.md`: the rules (gates, versions, deploy, compatibility, privacy).
 - `docs/requirements.md` and `docs/specs/`: what the app does, and how each piece is checked.
 - `docs/architecture.md`: how the code is built, the layer rules lint checks, and recipes for the usual changes.
+- `docs/design.md`: how the app looks: colours, spacing, type and touch sizes.
 - `CHANGELOG.md`: what changed in each version.
