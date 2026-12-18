@@ -113,7 +113,8 @@ it on any PR (`/dl-review 12`).
 Skill: `/dl-deploy`. Only after you say "merge" for that PR.
 
 1. Claude checks the PR is ready (`npm run check:pr`: CI green, the review covers its last commit), then
-   squash-merges exactly that commit (`gh pr merge … --match-head-commit`); Claude Code asks you to allow it.
+   squash-merges exactly that commit (`sh scripts/gh.sh pr merge … --match-head-commit`); Claude Code asks you to
+   allow it.
 2. In the main checkout (`~/Developer/DanceVideos`), `npm run deploy`:
    - **preflight:** on `main`, up to date with GitHub, CI green, the version not released yet, its changelog entry
      present (a merge that changes only docs, tests or skills stops here: nothing to restart);
@@ -141,7 +142,8 @@ Skill: `/dl-rollback`. The new version misbehaves and you want the previous one 
    before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current
    database keeps them.
 4. The app restarts on the older version and is health-checked. `main` doesn't change: the fix comes as a new
-   version through `/dl-fix-bug`, and its deploy moves forward again.
+   version through `/dl-fix-bug`, and its deploy moves forward again. A version before 1.2.0 may not start after
+   the next Mac restart (its login item writes into the library, MAC-1); `/dl-troubleshoot` brings it back.
 
 ### Clean up
 
@@ -208,8 +210,9 @@ Skill: `/dl-fix-downloads`. YouTube or Instagram downloads, links or collection 
 
 Skill: `/dl-troubleshoot`. Claude looks first and asks before restarting anything.
 
-- **The app doesn't answer:** `npm run health`; the login item's state; `<library>/logs/service.err.log`. With your
-  OK, `sh scripts/launchd/install-login-item.sh` rebuilds and restarts it.
+- **The app doesn't answer:** `npm run health`; the login item's state; `~/Library/Logs/Dance Library/service.err.log`
+  (the login item's own output, outside the library). With your OK, `sh scripts/launchd/install-login-item.sh`
+  rebuilds and restarts it.
 - **Logs:** `<library>/logs/app.log` (moves to `app.1.log` above 5 MB). `info` and `warn` lines are normal; `error`
   lines are not. Diagnostics shows the latest lines.
 - **A phone can't reach the app:** the Mac on and awake, Tailscale connected on both. Settings › Phones shows the
@@ -243,8 +246,9 @@ ones, renames renamed ones and marks deleted ones as gone, without deleting anyt
 ## 5. Reference
 
 - **Where things are:** the app's code in `~/Developer/DanceVideos` (the main checkout, always on `main`, or on a
-  release tag after a rollback); the library in `~/Movies/Dance Library` (videos, `library.sqlite`, `logs/`,
-  `.deploy-backups/`); the login item `com.dancelibrary.app` in `~/Library/LaunchAgents`.
+  release tag after a rollback); the library in `~/Movies/Dance Library` (videos, `library.sqlite`, `logs/` with the
+  app's own `app.log`, `.deploy-backups/`); the login item `com.dancelibrary.app` in `~/Library/LaunchAgents`, and
+  its own output (`service.out.log`, `service.err.log`) in `~/Library/Logs/Dance Library`.
 - **Versions:** Settings › Diagnostics, or `curl -s http://127.0.0.1:4747/api/version`. What changed in each version:
   `CHANGELOG.md`. Each release is a git tag `vX.Y.Z` on GitHub.
 - **What's checked where:** git hooks before each commit and push, Claude Code hooks before each command Claude runs,

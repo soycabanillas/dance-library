@@ -259,13 +259,54 @@ asks you to allow the merge.
     fixes) and a merge of any other branch count.
 - **Docs-only** (the rules review alone) needs GitHub's file list and git to agree that only Markdown changed.
 - **The merge names the checked head** (`--match-head-commit <sha>`), so a commit pushed while you approve can't be
-  merged. It goes through `sh scripts/gh.sh`, which ignores `GH_REPO`.
-- **Refused:** merging another repository's PR (`-R/--repo` anywhere, `GH_REPO=` on the command line); merging
-  through `gh api` (REST `PUT …/pulls/<N>/merge`, GraphQL `mergePullRequest`); a GraphQL query read from a file or
-  stdin, which the guard can't see.
+  merged. It goes through `scripts/gh.sh` of the folder the command runs in, the folder whose PR the check reads;
+  the script ignores `GH_REPO`.
+- **The guard reads the command as gh would:**
+  - gh's options before the subcommand, and clustered short options;
+  - a shell's own options (`bash -euo pipefail …`), and `. scripts/gh.sh` or `source scripts/gh.sh`;
+  - the command string of `sh -c '…'`, `eval …` or `env -S '…'`, and the commands inside `$(…)`, backticks and
+    `<(…)`;
+  - commands after `if`, `then`, `do` and the like, and after `env`, `sudo`, `timeout 60`, `nice`, `xargs` and
+    their options (`command -v sh` only looks a program up);
+  - here-documents (`<<'EOF'`) as text, not commands, so a commit message or PR body may mention any command; in
+    one with an unquoted delimiter the shell still runs `$(…)` and backticks, and so does the guard.
+- **Refused:**
+  - merging another repository's PR (`-R/--repo` anywhere, `GH_REPO=` on the command line, a PR URL: merge by
+    number);
+  - merging through `gh api` (REST `PUT …/pulls/<id>/merge`, GraphQL `mergePullRequest`), and changing a branch
+    through it (`POST …/merges`, writes to `…/git/refs` or `…/contents`, GraphQL `enqueuePullRequest`,
+    `createCommitOnBranch` and the like);
+  - a GraphQL query the guard can't read: from a file, stdin, a variable or `$(…)`;
+  - a `gh api` call that writes to an endpoint the shell fills in, or with a variable outside quotes (`$N`
+    instead of `"$N"`), which may split into options;
+  - a gh subcommand, or any word of `gh pr merge`, that the shell fills in (`gh pr $ACT`). The word after a
+    command with no subcommand is fine (`gh browse "$F"`): `browse`, `help`, `status`, `version`, `completion`,
+    `accessibility` (`a11y`), and `api`, whose endpoint has its own rules;
+  - a command whose program the shell fills in (`$CMD`, `eval $CMD`; `"$HOME/bin/tool"` is fine);
+  - a shell that reads its commands from stdin, a pipe or a here-document (`… | sh`, `bash <<'EOF'`);
+  - a gh alias the guard can't read (from stdin, a variable, or a file with `gh alias import`), or one that
+    merges, calls the API, runs a shell, stands for `gh pr` or lets `$1` pick the subcommand; and
+    `gh <alias> merge`.
 - **Time:** GitHub gets 10 s and git 12 s in all, inside the hook's 30 s, so a slow answer is a refusal.
-- **Limits:** a review counts when a PR comment starts with its marker and header, but the guard can't tell who
-  posted it: `/dl-review` posts them only from the reviewers.
+- **Stacked PRs:** CI runs on PRs into `main`, so a PR stacked on another has no checks and can't pass. It stays a
+  draft until the PR below it is merged. GitHub then points it at `main`, but a change of base starts no CI run:
+  CI runs with the next push, such as merging `main` into it.
+- **Limits:** the guard is a seatbelt against mistakes, not a lock. It reads command lines as text, so a
+  determined detour (a script of its own, a gh extension, an alias made outside Claude Code) can get past it, and
+  so can a command written to get past it. The known ones:
+  - a shell or `source` reading a here-string or a process substitution (`bash <<< '…'`, `bash <(…)`,
+    `source <(…)`), and `. /dev/stdin` with a here-document;
+  - a `<<` the shell doesn't read as a here-document (in `((…))`, `${…}` or `$[…]`), which hides the lines up to
+    its "delimiter";
+  - a `;` or `|` inside `$(…)`, where the guard cuts the command in two (`x=$(true; gh pr merge)`), and the
+    `$(…)` of an unquoted here-document, checked in the folder the command starts in, not the one after `cd`;
+  - other shells and interpreters (`fish -c`, `python3 -c`), and `env -iS '…'`;
+  - the arguments `xargs` adds and the folder `env -C` or `sudo -D` switches to: such a merge asks for your
+    approval, but the check reads the PR and the folder as written.
+
+  A review counts when a PR comment starts with its marker and header, but the guard can't tell who posted it:
+  `/dl-review` posts them only from the reviewers. What stops an unreviewed merge is the review itself and your
+  "merge".
 
 - The git hooks are committed in `.githooks/` and turned on by `npm install` (`prepare` sets
   `core.hooksPath=.githooks`). The rules are in `scripts/lib/guards.ts` (unit-tested in

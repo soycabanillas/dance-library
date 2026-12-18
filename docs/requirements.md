@@ -134,7 +134,7 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 
 ### 3.11 Running on the Mac
 
-- **MAC-1** Runs in the background and starts at login. You open it at `http://localhost:…` in your browser. You can also add it to the Dock as its own app (Safari › File › Add to Dock).
+- **MAC-1** _(changed in 1.2.0)_ Runs in the background and starts at login, also after the Mac restarts. You open it at `http://localhost:…` in your browser. You can also add it to the Dock as its own app (Safari › File › Add to Dock).
 - **MAC-2** In phase 1 only this Mac can reach it: no other device on the Wi-Fi. No password is needed.
 
 ### 3.12 Linked videos
@@ -280,4 +280,7 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
-None yet.
+- **MAC-1** _(1.2.0)_: the login item's own output files (`service.out.log`, `service.err.log`) move from the
+  library's `logs` folder to `~/Library/Logs/Dance Library`. After the Mac restarted, macOS no longer let the login
+  item reopen the files it had created in `~/Movies`, so the app didn't start. The app's own log (`app.log`) stays in
+  the library.

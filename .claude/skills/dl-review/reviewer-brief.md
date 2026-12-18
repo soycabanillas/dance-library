@@ -78,3 +78,12 @@ from the repository or the PR into the comment. Then answer with the same text.
   `gh api` and GraphQL queries from a file are refused. A review comment counts only when its first line is the
   marker and its second the `**Rules review**` / `**Bug review**` header. The latest bug review must cover the head,
   or be followed only by Markdown (renames and merges' own edits count as code).
+- The guard also reads shell options, `sh -c '…'`, `eval …`, `env -S`, `. scripts/gh.sh`, wrappers such as
+  `timeout 60` or `xargs`, `$(…)`, backticks and `<(…)`, and accepts only `scripts/gh.sh` of the folder the command
+  runs in. Here-document bodies are text, except the `$(…)` and backticks of one with an unquoted delimiter. It
+  refuses merging by URL; GraphQL queries, gh subcommands, merge words and `gh api` endpoints the shell fills in;
+  unquoted variables in `gh api`; changing a branch through the API; commands whose program the shell fills in; a
+  shell reading commands from stdin; and gh aliases it can't read or that merge (`docs/process.md` § 11, note 5).
+  It is a seatbelt, not a lock: note 5 › Limits says what it can't see.
+- A command written on purpose to get past the guard is a known limit (note 5 › Limits lists them), not a finding.
+  A refusal of an ordinary command, or an opening an honest slip could hit, is a finding.

@@ -41,11 +41,12 @@
   iOS Simulator instead (manual checklist in the README).
 - **Several app instances:** the E2E restore test starts a second `tests/e2e/server.ts` on port 4798 with an empty
   temp library. Every E2E server deletes its temp library when it gets SIGTERM.
-- **Login item:** `tests/unit/launchd.test.ts` renders the plist into a temp folder and runs `plutil -lint`; the
-  install scripts are only syntax-checked (`sh -n`), never run. `reload-service.sh` (MAC-1) runs against a fake
-  `launchctl` and a fake `curl` placed first on `PATH`, with the test label `com.dancelibrary.test`. The fake launchd
-  keeps the service loaded for a few `print` calls after `bootout` and refuses `bootstrap` meanwhile, like the real
-  race.
+- **Login item:** `tests/unit/launchd.test.ts` renders the plist into a temp folder and runs `plutil -lint`. It also
+  runs `render-plist.ts` itself with a temporary `HOME` and library root, and checks that launchd's output goes to
+  `$HOME/Library/Logs/Dance Library`, never into the library. The install scripts are only read and syntax-checked
+  (`sh -n`), never run. `reload-service.sh` (MAC-1) runs against a fake `launchctl` and a fake `curl` placed first
+  on `PATH`, with the test label `com.dancelibrary.test`. The fake launchd keeps the service loaded for a few `print`
+  calls after `bootout` and refuses `bootstrap` meanwhile, like the real race.
 - **Instagram sync skill (COL-12):** `tests/e2e/instagram-sync.spec.ts` runs the skill's `collect-saved.js` in Chrome
   against `tests/fixtures/instagram-saved/saved-page.html`, a synthetic Saved page (lazy loading, virtualised grid)
   served by the test on `https://instagram.test` through `page.route`, so nothing reaches Instagram.
@@ -87,6 +88,11 @@ What CI doesn't cover, and where it is checked instead:
 If a test fails only on Linux, fix the cause (a path, a locale, a tool version); never weaken, skip or delete it to
 get CI green. A test may skip itself on Linux only when the tool it needs doesn't exist there, saying so in its skip
 note, and it must still run in `npm run verify` on the Mac.
+
+On Linux, Playwright's WebKit plays video through GStreamer (on the Mac, through AVFoundation, like Safari). Right
+after `play()` it may still be starting playback, and a pause sent then can be undone: WebKit fires `play` again by
+itself. So an E2E test that pauses a video right after playing it first calls `expectPlaying()`
+(`tests/e2e/helpers.ts`), which waits until the playhead moves.
 
 ## Tooling tests
 

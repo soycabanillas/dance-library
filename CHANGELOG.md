@@ -3,6 +3,15 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.2.0] - 2026-12-17
+
+### Changed
+
+- The app starts again after the Mac restarts. Its background service now writes its own output to
+  `~/Library/Logs/Dance Library` instead of the library's `logs` folder: after a restart, macOS no longer let it
+  reopen those files in `~/Movies`, so the app didn't start (MAC-1). The app's own log stays in the library. The old
+  `service.out.log` and `service.err.log` in the library's `logs` folder are no longer used; you can delete them.
+
 ## [1.1.1] - 2026-12-17
 
 ### Fixed

@@ -1,6 +1,7 @@
 // Renders the login item plist (MAC-1). Used by install-login-item.sh and tested by tests/unit/launchd.test.ts.
 //   node scripts/launchd/render-plist.ts   → prints the plist for this Mac and project
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -40,20 +41,31 @@ export function servicePath(nodeBinDir: string): string {
   return [...new Set(dirs)].join(':');
 }
 
+/**
+ * Where launchd writes the service's own output (stdout, stderr): the Mac's usual log folder, not the library. launchd
+ * opens these files itself, and files it creates in ~/Movies get a macOS access label (com.apple.macl) that stops it
+ * from opening them again after a restart: the service then fails with exit code 78 (MAC-1). The app's own log stays
+ * in the library.
+ */
+export function serviceLogDir(home = homedir()): string {
+  return join(home, 'Library', 'Logs', 'Dance Library');
+}
+
 /** A node path that survives `brew upgrade` (the Homebrew symlink), else the running one. */
 export function stableNode(candidates = ['/opt/homebrew/bin/node', '/usr/local/bin/node']): string {
   return candidates.find((c) => existsSync(c)) ?? process.execPath;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // Not for the paths: a bad library root or port fails here, before the install script stops the running service.
   const { loadConfig } = await import('../../src/server/config.ts');
-  const config = loadConfig({ ...process.env, NODE_ENV: 'production' });
+  loadConfig({ ...process.env, NODE_ENV: 'production' });
   const node = stableNode();
   process.stdout.write(
     renderPlist({
       node,
       projectDir: resolve(HERE, '../..'),
-      logDir: join(config.libraryRoot, 'logs'),
+      logDir: serviceLogDir(),
       path: servicePath(dirname(node)),
     }),
   );

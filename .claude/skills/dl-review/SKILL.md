@@ -24,9 +24,11 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
   `git worktree add --detach <scratchpad>/review-<N>-<H short> <H>`. It has no `node_modules`; reviewers read, CI
   runs the checks. Remove it at the end (`git worktree remove <path>`).
 - **Kind:**
-  - **docs-only:** every changed file ends in `.md` (docs, README, CHANGELOG, skills' `SKILL.md`), fewer than 100
-    files changed (GitHub lists only the first 100), and no file was renamed to `.md` from another name
-    (`git diff --name-status <B> <H>`). Only the rules reviewer runs.
+  - **docs-only:** every file that any commit on the branch changed ends in `.md` (docs, README, CHANGELOG,
+    skills' `SKILL.md`), with renames counted under both names, and fewer than 100 files changed (GitHub lists only
+    the first 100). A code file added and removed again still makes it code. When unsure, run
+    `npm run check:pr -- <N>` after the rules review: it says whether a bug review is needed. Only the rules
+    reviewer runs.
   - **code:** anything else. Both reviewers run. `/code-review` runs at `high` when the PR changes what the app runs
     (`npm run check:release -- --base origin/main` says "changes the app"), else at `medium`. `max` and `ultra`
     only when the user asks for them.

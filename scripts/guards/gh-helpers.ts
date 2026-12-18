@@ -28,25 +28,39 @@ export function ghRunner(dir: string): GhRunner {
 }
 
 const lines = (text: string) => text.split('\n').filter((l) => l.trim() !== '');
+
+/** git used up its time budget: the answer is "not ready", with this as the reason. */
+export class GitBudgetError extends Error {}
 const short = (sha: string) => sha.slice(0, 7);
 
 /**
  * The branch's own changes, from the clone at `dir` (see History in scripts/lib/pr-ready.ts). All git calls share
  * one budget, counted from the first; past it, the answer is an error, so the merge is refused.
  */
-export function gitHistory(dir: string, budgetMs = 12_000): History {
+export function gitHistory(dir: string, budgetMs = 12_000, now = Date.now): History {
   let deadline: number | null = null;
+  const overBudget = () =>
+    new GitBudgetError(
+      `git took longer than ${budgetMs >= 1000 ? `${Math.round(budgetMs / 1000)} s` : `${budgetMs} ms`}`,
+    );
   const git = (args: string[]): string => {
-    deadline ??= Date.now() + budgetMs;
-    const left = deadline - Date.now();
-    if (left <= 0) throw new Error(`git took longer than ${Math.round(budgetMs / 1000)} s`);
-    return execFileSync('git', args, {
-      cwd: dir,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: left,
-      maxBuffer: 1 << 26,
-    }).trim();
+    deadline ??= now() + budgetMs;
+    const left = deadline - now();
+    if (left <= 0) throw overBudget();
+    try {
+      // core.quotePath=off: names with accents come back as written, not as "gu\303\255a.md".
+      return execFileSync('git', ['-c', 'core.quotePath=off', ...args], {
+        cwd: dir,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: left,
+        maxBuffer: 1 << 26,
+      }).trim();
+    } catch (e) {
+      const err = e as { code?: string; signal?: string | null };
+      if (err.code === 'ETIMEDOUT' || err.signal === 'SIGTERM') throw overBudget();
+      throw e;
+    }
   };
   /** True or false for git's exit 0 or 1; anything else (a missing commit, a timeout) throws. */
   const yes = (args: string[]): boolean => {
@@ -90,6 +104,7 @@ export function gitHistory(dir: string, budgetMs = 12_000): History {
     try {
       inHistory = yes(['merge-base', '--is-ancestor', from, to]);
     } catch (e) {
+      if (e instanceof GitBudgetError) throw e;
       throw new Error(`${short(from)} or ${short(to)} isn't in this clone (git fetch)`, {
         cause: e,
       });

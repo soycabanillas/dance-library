@@ -12,8 +12,9 @@ needs the user's OK in the chat.
 
 1. `npm run health` and `curl -s http://127.0.0.1:4747/api/health`.
 2. `launchctl print gui/$(id -u)/com.dancelibrary.app` (read only): loaded? last exit code?
-3. The service's own output: `<library>/logs/service.err.log` and `service.out.log` (`<library>` is
-   `~/Movies/Dance Library` unless configured otherwise).
+3. The service's own output: `~/Library/Logs/Dance Library/service.err.log` and `service.out.log` (MAC-1; before
+   1.2.0 they were in `<library>/logs`). Last exit code 78 with nothing new in them means launchd couldn't open them,
+   so the app never started: check `ls -la@` on that folder and the `StandardOutPath` in the plist.
 4. With the user's OK, from the main checkout: `sh scripts/launchd/install-login-item.sh` (builds, restarts and
    waits for the app). If it still fails, the last lines of `service.err.log` say why; a code problem becomes
    `/dl-fix-bug`, a bad release `/dl-rollback`.
