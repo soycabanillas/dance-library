@@ -851,8 +851,19 @@ function apiMerge(
 }
 
 const isRepoOption = valueOptions('-R', '--repo');
-/** gh commands of one word: the word after them is an argument (`gh browse "$F"`), not a subcommand. */
-const ONE_WORD_COMMANDS = new Set(['api', 'browse', 'completion', 'status', 'version']);
+/**
+ * gh commands with no subcommand: the word after them is an argument (`gh browse "$F"`, `gh help merge`). `co` is
+ * left out: it is an alias, which can be set to stand for something else.
+ */
+const ONE_WORD_COMMANDS = new Set([
+  'a11y',
+  'accessibility',
+  'browse',
+  'completion',
+  'help',
+  'status',
+  'version',
+]);
 
 function checkGh(
   args: string[],
@@ -871,7 +882,10 @@ function checkGh(
   const action = a?.value;
   // `gh $CMD …` or `gh pr $ACT …`: the guard can't see what runs. (For `gh api` the second word is the endpoint.)
   const oneWord = group !== undefined && ONE_WORD_COMMANDS.has(group);
-  if ((g && how.fills(args[g.index]!)) || (a && !oneWord && how.fills(args[a.index]!)))
+  if (
+    (g && how.fills(args[g.index]!)) ||
+    (a && group !== 'api' && !oneWord && how.fills(args[a.index]!))
+  )
     return deny(SUBCOMMAND_UNSEEN);
   const rest = args.slice((a ?? g)?.index === undefined ? args.length : (a ?? g)!.index + 1);
   const makesPublic = rest.some(
@@ -908,7 +922,7 @@ function checkGh(
     )
       return deny(ALIAS_MERGE);
   }
-  if (action === 'merge' && group !== 'pr') return deny(NOT_PR_MERGE);
+  if (action === 'merge' && group !== 'pr' && !oneWord) return deny(NOT_PR_MERGE);
   if (group === 'pr' && action === 'merge') {
     if (rest.some((x) => how.fills(x))) return deny(MERGE_UNSEEN);
     const m = mergeArgs(rest);

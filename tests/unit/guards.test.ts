@@ -303,6 +303,12 @@ describe('Claude Code hook: gh', () => {
     expect(decision('gh api "repos/o/r/pulls/$N" --jq .state')).toBe('allow');
     // A command of one word takes arguments, not a subcommand.
     expect(decision('gh browse "$F"')).toBe('allow');
+    expect(decision('gh help "$T"')).toBe('allow');
+    expect(decision('gh browse merge')).toBe('allow');
+    expect(decision('gh help merge')).toBe('allow');
+    // `co` is an alias, which can be set to stand for something else.
+    expect(decision('gh co "$N"')).toBe('deny');
+    expect(decision('gh co merge')).toBe('deny');
     expect(decision('sh scripts/gh.sh browse "$F" --no-browser')).toBe('allow');
     expect(decision('gh "$G" view 3')).toBe('deny');
     expect(decision('gh issue "$ACT" 3')).toBe('deny');

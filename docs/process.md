@@ -271,8 +271,9 @@ asks you to allow the merge.
   - a GraphQL query the guard can't read: from a file, stdin, a variable or `$(…)`;
   - a `gh api` call that writes to an endpoint the shell fills in, or with a variable outside quotes (`$N`
     instead of `"$N"`), which may split into options;
-  - a gh subcommand, or any word of `gh pr merge`, that the shell fills in (`gh pr $ACT`; the argument of a
-    one-word command, `gh browse "$F"`, is fine);
+  - a gh subcommand, or any word of `gh pr merge`, that the shell fills in (`gh pr $ACT`). The word after a
+    command with no subcommand is fine (`gh browse "$F"`): `browse`, `help`, `status`, `version`, `completion`,
+    `accessibility` (`a11y`), and `api`, whose endpoint has its own rules;
   - a command whose program the shell fills in (`$CMD`, `eval $CMD`; `"$HOME/bin/tool"` is fine);
   - a shell that reads its commands from stdin, a pipe or a here-document (`… | sh`, `bash <<'EOF'`);
   - a gh alias the guard can't read (from stdin, a variable, or a file with `gh alias import`), or one that
