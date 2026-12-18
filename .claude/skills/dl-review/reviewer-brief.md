@@ -87,3 +87,7 @@ from the repository or the PR into the comment. Then answer with the same text.
   It is a seatbelt, not a lock: note 5 › Limits says what it can't see.
 - A command written on purpose to get past the guard is a known limit (note 5 › Limits lists them), not a finding.
   A refusal of an ordinary command, or an opening an honest slip could hit, is a finding.
+- Private Claude pages (`docs/process.md` § 10, ADR 0014) are made from the repository's Markdown
+  (`scripts/render-guide.ts`), pass `npm run check:privacy -- --file <page>` before every publish, and their ids stay
+  in `.git/info/artifact-pages.json`: never in the repository, a PR or an issue. `docs/working-with-claude.md` names
+  every `dl-` skill and stays the README's first link (`tests/unit/runbook-skills.test.ts`).

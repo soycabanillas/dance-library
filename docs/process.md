@@ -205,7 +205,9 @@ commits, issues, PRs, test fixtures, logs that get committed, or CI output:
 - your Tailscale machine name, tailnet name or `ts.net` address, and your Mac's or phones' names.
 
 Tests use synthetic data (`tests/fixtures/`, `src/server/adapters/fakes/world.ts`); docs use placeholders like
-`<mac>.<tailnet>.ts.net`.
+`<mac>.<tailnet>.ts.net`. The commit hook checks staged changes against generic patterns (cookies, tokens, `ts.net`
+names, emails) and against a private list of your own terms kept outside the repository
+(`.git/info/privacy-denylist`, rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI runs the generic patterns on the whole tree.
 
 **Private Claude pages** (artifacts) are another copy outside the Mac: the guide `docs/working-with-claude.md`, and
 spec-gate mockups. They follow the same rules. Before a page is published or republished, its rendered HTML passes
@@ -213,9 +215,7 @@ spec-gate mockups. They follow the same rules. Before a page is published or rep
 instead of naming them. Pages stay private to you (Claude can't share them; you can, from claude.ai). Their
 addresses aren't committed: they are kept in `.git/info/artifact-pages.json` with the hash of what each page was made
 from, so a stale page can be noticed. If Claude's page tools aren't available, republishing is skipped and
-reported; it never blocks a deploy. The commit hook checks staged changes against generic patterns (cookies, tokens, `ts.net`
-names, emails) and against a private list of your own terms kept outside the repository
-(`.git/info/privacy-denylist`, rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI runs the generic patterns on the whole tree.
+reported; it never blocks a deploy.
 
 **Your GitHub account.** The repository is `dance-library` under your personal GitHub account. `gh` on this Mac may
 have another account active, so:
