@@ -13,7 +13,12 @@ import {
   isProtectedPath,
   parseNameStatusZ,
   parsePushUpdates,
+  expands,
+  hereDocs,
+  program,
+  shellWords,
   splitCommands,
+  substitutions,
   words,
   type BashContext,
 } from '../../scripts/lib/guards.ts';
@@ -34,6 +39,76 @@ const ctx = (
 const decision = (cmd: string, c: BashContext = ctx()) => checkBash(cmd, c).decision;
 
 describe('shell parsing', () => {
+  it('leaves here-document bodies out: they are data, not commands', () => {
+    const body = [
+      'fix: the guard',
+      '',
+      '`gh pr merge` by URL is refused now.',
+      'git push --force is never used.',
+      '$CMD as a program is refused; `$(…)` is read now.',
+      'sh scripts/gh.sh pr merge 3',
+    ].join('\n');
+    expect(decision(`git commit -m "$(cat <<'EOF'\n${body}\nEOF\n)"`)).toBe('allow');
+    expect(decision(`sh scripts/gh.sh pr create --body "$(cat <<'EOF'\n${body}\nEOF\n)"`)).toBe(
+      'allow',
+    );
+    expect(decision(`cat > notes.md <<'EOF'\n$HOME is where\ngh pr merge 3\nEOF`)).toBe('allow');
+    expect(decision(`cat <<-EOF\n\tgit push --force\n\tEOF\necho done`)).toBe('allow');
+    // An unquoted delimiter: the shell runs the body's $(…) and backticks.
+    expect(decision(`cat <<EOF\nnote $(sh scripts/gh.sh pr merge 3)\nEOF`)).toBe('deny');
+    expect(decision('cat <<EOF\n`git push --force origin x`\nEOF')).toBe('deny');
+    // With no closing line it isn't a here-document, so nothing after it is hidden.
+    expect(decision('cat <<EOF\ngh pr merge 3')).toBe('deny');
+    // Commands after the closing line are checked again.
+    expect(decision(`cat <<'EOF'\nx\nEOF\ngh pr merge 3`)).toBe('deny');
+    // Only a `<<` the shell reads as one: not in quotes, a comment, `<<<` or arithmetic.
+    expect(decision(`echo "<<X"\ngh pr merge 3\nX`)).toBe('deny');
+    expect(decision(`echo '<<X'\ngh pr merge 3\nX`)).toBe('deny');
+    expect(decision(`echo "see <<X here"\ngh pr merge 3\nX`)).toBe('deny');
+    expect(decision(`echo 'see <<X here'\ngh pr merge 3\nX`)).toBe('deny');
+    expect(decision(`# <<X\ngh pr merge 3\nX`)).toBe('deny');
+    expect(decision(`cat <<<X\ngh pr merge 3\nX`)).toBe('deny');
+    expect(decision(`echo $((1<<X))\ngh pr merge 3\nX`)).toBe('deny');
+    // In an expanded body quotes are plain text, so an apostrophe hides nothing.
+    expect(decision(`cat <<EOF\nit's $(sh scripts/gh.sh pr merge 3)\nEOF`)).toBe('deny');
+    expect(decision(`cat <<EOF\nit's "$(date)"\nEOF`)).toBe('allow');
+    expect(hereDocs(`a <<'A' <<B\n1\nA\n2 $(c)\nB\nd`)).toEqual({
+      text: `a <<'A' <<B\nA\nB\nd`,
+      expanded: ['2 $(c)'],
+    });
+  });
+
+  it('refuses a shell that reads its commands from stdin, a pipe or a here-document', () => {
+    const v = checkBash(`echo 'gh pr merge 3' | sh`, ctx());
+    expect(v.decision === 'deny' && v.reason).toContain('reads its commands from stdin');
+    expect(decision(`bash <<'EOF'\ngh pr merge 3\nEOF`)).toBe('deny');
+    expect(decision('bash -s < cmds.sh')).toBe('deny');
+    expect(decision('sh < cmds.sh')).toBe('deny');
+    expect(decision('bash --version')).toBe('allow');
+    expect(decision('bash scripts/x.sh 2>/dev/null')).toBe('allow');
+  });
+
+  it('sees the command after wrappers and their options', () => {
+    const at = `--match-head-commit ${HEAD}`;
+    expect(decision('timeout 60 gh pr merge 1')).toBe('deny');
+    expect(decision('timeout -k 5 60 gh pr merge 1')).toBe('deny');
+    expect(decision('echo 3 | xargs -n 1 gh pr merge')).toBe('deny');
+    expect(decision('nice -n 10 gh pr merge 1')).toBe('deny');
+    expect(decision('env -i -u GH_TOKEN gh pr merge 1')).toBe('deny');
+    expect(decision(`env -S 'gh pr merge 1'`)).toBe('deny');
+    expect(decision('stdbuf -oL gh pr merge 1')).toBe('deny');
+    expect(decision(`timeout 60 sh scripts/gh.sh pr merge 3 ${at}`)).toBe('ask');
+    expect(decision('timeout 60 npm test')).toBe('allow');
+    expect(program(['sudo', '-u', 'me', 'time', '-p', 'git', 'status'])?.name).toBe('git');
+  });
+
+  it('reads $(…) with quotes inside it, and process substitution', () => {
+    expect(decision(`x="$(echo ")"; gh pr merge 1)"`)).toBe('deny');
+    expect(decision('cat <(gh pr merge 1)')).toBe('deny');
+    expect(decision('diff <(git show HEAD:a) >(tee b)')).toBe('allow');
+    expect(substitutions(`a "$(b ")" c)" <(d) "<(e)"`)).toEqual(['b ")" c', 'd']);
+  });
+
   it('splits command lines outside quotes and keeps redirections', () => {
     expect(splitCommands('a && b || c; d | e & f')).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
     expect(splitCommands('git commit -m "a && b; c"')).toEqual(['git commit -m "a && b; c"']);
@@ -162,6 +237,104 @@ describe('Claude Code hook: gh', () => {
     expect(decision('gh pr create --fill')).toBe('allow');
   });
 
+  it("sees through a shell's options, sh -c '…' and eval", () => {
+    const at = `--match-head-commit ${HEAD}`;
+    expect(decision(`sh -e scripts/gh.sh pr merge 3 --squash ${at}`)).toBe('ask');
+    expect(decision('sh -e scripts/gh.sh pr merge 3 --squash')).toBe('deny');
+    expect(decision('bash -x -o pipefail scripts/gh.sh pr merge 3')).toBe('deny');
+    expect(decision(`bash -c 'sh scripts/gh.sh pr merge 3 --squash'`)).toBe('deny');
+    expect(decision(`bash -ec "sh scripts/gh.sh pr merge 3 ${at}"`)).toBe('ask');
+    expect(decision(`zsh -c 'git push --force origin x'`)).toBe('deny');
+    expect(decision(`eval "gh pr merge 3 ${at}"`)).toBe('deny');
+    expect(decision(`sh -c 'npm test'`)).toBe('allow');
+    expect(program(['sh', '-e', 'scripts/gh.sh', 'pr', 'view'])).toEqual({
+      name: 'gh',
+      word: 'scripts/gh.sh',
+      args: ['pr', 'view'],
+      ghSh: 'scripts/gh.sh',
+    });
+    expect(program(['bash', '-lc', 'echo hi'])?.script).toBe('echo hi');
+  });
+
+  it("reads a shell's option clusters and long options with a value", () => {
+    const at = `--match-head-commit ${HEAD}`;
+    expect(decision(`bash -euo pipefail -c 'gh pr merge 7 --squash'`)).toBe('deny');
+    expect(decision(`bash -co pipefail 'gh pr merge 3'`)).toBe('deny');
+    expect(decision(`bash --rcfile /dev/null -c 'gh pr merge 3 --squash'`)).toBe('deny');
+    expect(decision(`bash --init-file x -c 'gh pr merge 3'`)).toBe('deny');
+    expect(decision(`bash -euo pipefail scripts/gh.sh pr merge 3 ${at}`)).toBe('ask');
+    expect(program(['bash', '-euo', 'pipefail', '-c', 'echo hi'])?.script).toBe('echo hi');
+  });
+
+  it('reads . and source, shell keywords, and the commands inside $(…) and backticks', () => {
+    const at = `--match-head-commit ${HEAD}`;
+    expect(decision('. scripts/gh.sh pr merge 3 --squash')).toBe('deny');
+    expect(decision(`source scripts/gh.sh pr merge 3 ${at}`)).toBe('ask');
+    expect(decision('source ~/.zshrc')).toBe('allow');
+    expect(decision('if true; then gh pr merge 3; fi')).toBe('deny');
+    expect(decision('while true; do sh scripts/gh.sh pr merge 3; done')).toBe('deny');
+    expect(decision('echo "$(sh scripts/gh.sh pr merge 3 --squash)"')).toBe('deny');
+    expect(decision('echo `git push --force origin x`')).toBe('deny');
+    expect(decision('X=$(git rev-parse HEAD) && echo "$X"')).toBe('allow');
+    expect(substitutions(`a "$(b "c")" '$(d)' \`e\` $((1+2)) $(f $(g))`)).toEqual([
+      'b "c"',
+      'e',
+      'f $(g)',
+    ]);
+  });
+
+  it('refuses a gh subcommand or merge word the shell fills in', () => {
+    const at = `--match-head-commit ${HEAD}`;
+    expect(decision(`ACT=merge; sh scripts/gh.sh pr $ACT 5 --squash ${at}`)).toBe('deny');
+    expect(decision('ARGS="pr merge 3 --squash"; gh $ARGS')).toBe('deny');
+    const v = checkBash(`sh scripts/gh.sh pr merge 5 ${at} $X`, ctx());
+    expect(v.decision === 'deny' && v.reason).toContain('Write the merge command itself');
+    expect(decision('gh pr view "$N" --json state')).toBe('allow');
+    expect(decision('gh api "repos/o/r/pulls/$N" --jq .state')).toBe('allow');
+  });
+
+  it('refuses gh api calls that change a branch, and unquoted variables in gh api', () => {
+    expect(decision('gh api -X POST repos/o/r/merges -f base=main -f head=x')).toBe('deny');
+    expect(decision('gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc')).toBe('deny');
+    expect(decision('gh api -X PUT repos/o/r/contents/a.md -f message=m')).toBe('deny');
+    expect(decision('gh api -X POST repos/o/r/merge-upstream -f branch=main')).toBe('deny');
+    const v = checkBash(
+      `gh api graphql -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'`,
+      ctx(),
+    );
+    expect(v.decision === 'deny' && v.reason).toContain('Changing a branch through the API');
+    expect(decision('gh api repos/o/r/git/refs/heads/main')).toBe('allow');
+    expect(decision('gh api repos/o/r/contents/a.md')).toBe('allow');
+    const split = checkBash('gh api $E', ctx());
+    expect(split.decision === 'deny' && split.reason).toContain('Quote what the shell fills in');
+    expect(decision(`E='repos/o/r/pulls/1/merge -X PUT'; gh api $E`)).toBe('deny');
+    expect(decision('gh api repos/o/r/pulls/$N --jq .state')).toBe('deny');
+  });
+
+  it('refuses a command whose program the shell fills in', () => {
+    expect(decision(`CMD='gh pr merge 3 --squash'; $CMD`)).toBe('deny');
+    expect(decision('eval $CMD')).toBe('deny');
+    expect(decision(`bash -c "$CMD"`)).toBe('deny');
+    expect(decision('$(echo gh) pr merge 3')).toBe('deny');
+    const v = checkBash('${GH} pr list', ctx());
+    expect(v.decision === 'deny' && v.reason).toContain('fills in the program');
+    expect(decision('"$HOME/bin/tool" --version')).toBe('allow');
+    // Only a name the shell fills in counts: single quotes keep `$` as it is.
+    expect(decision(`'$tool' --version`)).toBe('allow');
+    expect(decision('($CMD pr merge 3)')).toBe('deny');
+    expect(decision(`sh -c "echo \\$(gh api graphql -f query='$Q')"`)).toBe('deny');
+  });
+
+  it("counts only this repository's scripts/gh.sh as the wrapper", () => {
+    const at = `--match-head-commit ${HEAD}`;
+    expect(decision(`sh ./scripts/gh.sh pr merge 3 ${at}`)).toBe('ask');
+    expect(decision(`sh /repo/wt/scripts/gh.sh pr merge 3 ${at}`)).toBe('ask');
+    expect(decision(`cd /repo/wt/scripts && sh ./gh.sh pr merge 3 ${at}`)).toBe('deny');
+    const stray = checkBash(`sh /tmp/x/gh.sh pr merge 3 ${at}`, ctx());
+    expect(stray.decision).toBe('deny');
+    expect(stray.decision === 'deny' && stray.reason).toContain("from the repository's folder");
+  });
+
   it("merges only through sh scripts/gh.sh, which always works on this folder's repository", () => {
     const asked: (string | null)[] = [];
     const c = ctx({
@@ -221,7 +394,16 @@ describe('Claude Code hook: gh', () => {
     expect(decision(`sh scripts/gh.sh pr merge 3 -sR o/other ${at}`, c)).toBe('deny');
     expect(decision(`sh scripts/gh.sh pr merge 3 -sRo/other ${at}`, c)).toBe('deny');
     expect(decision(`gh pr -R o/other merge 3 ${at}`, c)).toBe('deny');
+    // A URL may name another repository's PR; merging by number or branch is always this folder's.
+    expect(decision(`sh scripts/gh.sh pr merge https://github.com/o/other/pull/3 ${at}`, c)).toBe(
+      'deny',
+    );
+    expect(decision(`sh scripts/gh.sh pr merge HTTPS://github.com/o/r/pull/3 ${at}`, c)).toBe(
+      'deny',
+    );
     expect(asked).toEqual([]);
+    expect(decision(`sh scripts/gh.sh pr merge fix/x ${at}`, c)).toBe('ask');
+    expect(asked).toEqual(['fix/x']);
   });
 
   it('refuses a merge when the PR is not ready (CI, review of its head), with the reasons', () => {
@@ -289,13 +471,91 @@ describe('Claude Code hook: gh', () => {
     ).toBe('deny');
   });
 
+  it('refuses a GraphQL query the shell fills in, and a REST merge of any PR id', () => {
+    expect(decision(`gh api graphql -f query="$Q"`)).toBe('deny');
+    expect(decision(`gh api graphql -f query="$(cat merge.graphql)"`)).toBe('deny');
+    expect(decision('gh api graphql -f query=`cat merge.graphql`')).toBe('deny');
+    expect(
+      decision(
+        `gh api graphql -F owner=o -f query='query($owner: String!) { user(login: $owner) { id } }'`,
+      ),
+    ).toBe('allow');
+    expect(decision(`gh api graphql -F notes=@notes.md -f query='query { viewer { id } }'`)).toBe(
+      'allow',
+    );
+    expect(decision('N=7; gh api -X PUT repos/o/r/pulls/$N/merge')).toBe('deny');
+    expect(decision('gh api -X PUT "repos/o/r/pulls/$(cat n)/merge"')).toBe('deny');
+  });
+
+  it('sees what the outer shell fills in inside sh -c and eval strings, and REST endpoints it fills in', () => {
+    expect(decision(`bash -c "gh api graphql -f query='$Q'"`)).toBe('deny');
+    expect(decision(`eval "gh api graphql -f query='$Q'"`)).toBe('deny');
+    expect(decision(`sh -c 'gh api graphql -f query="{ viewer { login } }"'`)).toBe('allow');
+    const endpoint = checkBash('E=repos/o/r/pulls/3/merge; gh api -X PUT "$E"', ctx());
+    expect(endpoint.decision === 'deny' && endpoint.reason).toContain('Write the endpoint');
+    expect(decision('gh api repos/o/r/pulls/3/merge $FLAGS')).toBe('deny');
+    expect(decision('gh api -X PATCH "repos/o/r/issues/$N" -f state=closed')).toBe('deny');
+    expect(decision('gh api "repos/o/r/pulls/$N" --jq .state')).toBe('allow');
+  });
+
+  it('refuses a GraphQL call only when the query itself is unseen', () => {
+    expect(
+      decision(`gh api graphql -f query='query($n: Int!) { viewer { login } }' -F n="$PR"`),
+    ).toBe('allow');
+    // Unquoted, `$PR` could split into more fields, a later query among them (gh keeps the last one).
+    expect(
+      decision(`gh api graphql -f query='query($n: Int!) { viewer { login } }' -F n=$PR`),
+    ).toBe('deny');
+    expect(decision(`gh api graphql -f query='{ viewer { login } }' -f "$Q"`)).toBe('deny');
+    expect(decision(`gh api graphql -f query='{ viewer { login } }' $MORE`)).toBe('deny');
+    expect(decision('gh api graphql -f "$Q"')).toBe('deny');
+    expect(shellWords(`a "b $X" 'c $Y' d\\$Z e$W`)).toEqual([
+      { text: 'a', expands: false, splits: false },
+      { text: 'b $X', expands: true, splits: false },
+      { text: 'c $Y', expands: false, splits: false },
+      { text: 'd$Z', expands: false, splits: false },
+      { text: 'e$W', expands: true, splits: true },
+    ]);
+  });
+
+  it('knows when the shell substitutes something', () => {
+    expect(expands(`echo "$HOME"`)).toBe(true);
+    expect(expands('echo ${X}')).toBe(true);
+    expect(expands('echo $(date)')).toBe(true);
+    expect(expands('echo `date`')).toBe(true);
+    expect(expands(`echo '$HOME and $(date)'`)).toBe(false);
+    expect(expands('echo \\$HOME costs 5$ or $')).toBe(false);
+  });
+
+  it('refuses a gh alias that merges, calls the API or runs a shell', () => {
+    expect(decision(`sh scripts/gh.sh alias set mm 'pr merge --squash'`)).toBe('deny');
+    expect(decision(`gh alias set a 'api repos/o/r/pulls/3/merge -X PUT'`)).toBe('deny');
+    expect(decision(`gh alias set --shell m 'gh pr merge "$1"'`)).toBe('deny');
+    expect(decision(`gh alias set m '!gh pr merge'`)).toBe('deny');
+    expect(decision('gh alias import aliases.yml')).toBe('deny');
+    expect(decision(`gh alias set co 'pr checkout'`)).toBe('allow');
+    // Expansions the guard can't read, an alias that stands for `gh pr`, and the shell flag in any form.
+    expect(decision(`echo 'pr merge --squash' | gh alias set mm -`)).toBe('deny');
+    expect(decision('gh alias set mm "$X"')).toBe('deny');
+    expect(decision('gh alias set p pr')).toBe('deny');
+    expect(decision(`gh alias set p 'pr -R o/r'`)).toBe('deny');
+    expect(decision(`gh alias set --shell=true m 'echo hi'`)).toBe('deny');
+    expect(decision(`gh alias set -s m 'echo hi'`)).toBe('deny');
+    // Only `gh pr merge` merges; any other `gh <name> merge` is an alias.
+    expect(decision('gh p merge 3 --squash')).toBe('deny');
+    // A `$1` placeholder in the subcommand lets the caller choose it; after the subcommand it is fine.
+    expect(decision(`gh alias set x '$1'`)).toBe('deny');
+    expect(decision(`gh alias set y 'pr mer$1'`)).toBe('deny');
+    expect(decision(`gh alias set co 'pr checkout $1'`)).toBe('allow');
+  });
+
   it('refuses a GraphQL query it cannot read (from a file or stdin)', () => {
     expect(decision('gh api graphql -F query=@merge.graphql')).toBe('deny');
     expect(decision('gh api graphql --field=query=@-')).toBe('deny');
     expect(decision('gh api graphql --input body.json')).toBe('deny');
     const v = checkBash('gh api graphql -F query=@m.graphql', ctx());
     expect(v.decision === 'deny' && v.reason).toContain(
-      'Put the GraphQL query on the command line',
+      'Write the GraphQL query itself on the command line',
     );
     expect(decision(`gh api graphql -F n=3 -f query='query { viewer { login } }'`)).toBe('allow');
   });
@@ -538,18 +798,34 @@ describe('hook entry points', () => {
     ]);
   });
 
-  it('gives git one time budget for all its calls, and fails when it runs out', () => {
+  it('gives git one time budget for all its calls, and says so when it runs out', () => {
     const { d, g, base } = history();
     const head = g('rev-parse', 'HEAD');
-    expect(() => gitHistory(d, 0).changedSince(head, head, base())).toThrow("isn't in this clone");
-    const slow = gitHistory(d, 0);
-    let error: unknown;
-    try {
-      slow.changedOnBranch(head, base());
-    } catch (e) {
-      error = e;
-    }
-    expect(String(error)).toContain('git took longer than 0 s');
+    /** A clock that moves `step` ms each time it is read. */
+    const clock = (step: number) => {
+      let t = 0;
+      return () => (t += step);
+    };
+    // The clock decides; git's real timeout is what the clock says is left, so keep that generous.
+    // 6 s per reading, 10 s in all: the first call runs (4 s left), the second is over budget.
+    expect(() => gitHistory(d, 10_000, clock(6_000)).changedSince(head, head, base())).toThrow(
+      'git took longer than 10 s',
+    );
+    // Used up before the first call: the reason stays the budget, not "isn't in this clone".
+    expect(() => gitHistory(d, 100, clock(200)).changedSince(head, head, base())).toThrow(
+      'git took longer than 100 ms',
+    );
+    expect(() => gitHistory(d, 15_000, clock(20_000)).changedOnBranch(head, base())).toThrow(
+      'git took longer than 15 s',
+    );
+    expect(gitHistory(d, 60_000, clock(1)).changedSince(head, head, base())).toEqual([]);
+  });
+
+  it('reads file names with accents as written', () => {
+    const { d, g, commit, base } = history();
+    const start = g('rev-parse', 'HEAD');
+    const head = commit('docs/guía.md');
+    expect(gitHistory(d).changedSince(start, head, base())).toEqual(['docs/guía.md']);
   });
 
   it('the Claude Code hook refuses a merge it cannot check on GitHub (fails closed)', () => {
