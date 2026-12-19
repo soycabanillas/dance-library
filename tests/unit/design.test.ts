@@ -35,6 +35,11 @@ describe('colours', () => {
     expect(findColours('transparent currentColor inherit none var(--bg)')).toEqual([]);
   });
 
+  it('skips quoted text and links, and reads the colours of a data URL', () => {
+    const value = `url(/icons/white.svg) url(#fade) "Gold" 'Tan', serif url("data:image/svg+xml,%3Cpath fill='red' stroke=%27%23abc%27/%3E")`;
+    expect(findColours(value).map((c) => c.text)).toEqual(['red', '%23abc']);
+  });
+
   it('are written out only as :root variables in the stylesheet', () => {
     const r = css(
       [
@@ -64,7 +69,19 @@ describe('colours', () => {
         ');',
       ].join('\n'),
     );
-    expect(lines(r)).toEqual(['2: #fff', '2: rgb(0 0 0 /']);
+    expect(lines(r)).toEqual(['2: #fff', '2: rgb(0 0 0 /', '2: background']);
+  });
+
+  it('in inline styles are written out: a colour property holding a name or a call is refused', () => {
+    const r = tsx(
+      [
+        "const C = '#fff';",
+        'export const A = ({ on }: P) => (',
+        "  <div style={{ color: C, borderColor: on ? 'var(--accent)' : 'var(--line)', width: pct(on) }} />",
+        ');',
+      ].join('\n'),
+    );
+    expect(lines(r)).toEqual(['3: color']);
   });
 
   it('in the page, the manifest and the icon are values of :root variables', () => {
@@ -77,6 +94,20 @@ describe('colours', () => {
     expect(ok.problems).toEqual([]);
     const bad = checkFixedColours('m.json', '{\n  "theme_color": "#1f1b2e"\n}', vars);
     expect(lines(bad)).toEqual(['2: #1f1b2e']);
+  });
+
+  it('in those files: colour names count, character references and links to a fragment do not', () => {
+    const vars = new Map([
+      ['--bg', '#15121f'],
+      ['--scrim', 'rgb(0 0 0 / 0.7)'],
+    ]);
+    const svg = [
+      '<svg><use href="#add"/><rect fill="url(#fade)"/>',
+      '<path fill="white" stroke="rgb(0 0 0/0.7)"/>',
+      '<text style="fill: tan">&#8217;&#xA9; #bed</text></svg>',
+    ].join('\n');
+    expect(lines(checkFixedColours('i.svg', svg, vars))).toEqual(['2: white', '3: tan', '3: #bed']);
+    expect(normaliseColour(' RGB( 0 0 0 / 0.7 ) ')).toBe('rgb(0 0 0/0.7)');
   });
 
   it("the app's page and manifest repeat --bg and --panel, and its icon only uses variables", () => {
@@ -114,10 +145,35 @@ describe('spacing', () => {
         '  padding-left: calc(var(--gap) * 1.5);',
         '  width: 13px;',
         '  top: 14px;',
+        '  grid-gap: 14px;',
+        '  scroll-padding-top: 72px;',
+        '  padding-bottom: max(13px, env(safe-area-inset-bottom));',
+        '  margin-top: calc(10px + 4px);',
         '}',
       ].join('\n'),
     );
-    expect(lines(r)).toEqual(['6: 14px', '7: 1rem', '8: 1.5']);
+    expect(lines(r)).toEqual([
+      '6: 14px',
+      '7: 1rem',
+      "8: calc(…) computes a spacing the check can't see",
+      '11: 14px',
+      '12: 72px',
+      '13: 13px',
+      "14: calc(…) computes a spacing the check can't see",
+    ]);
+  });
+
+  it('holds for the :root variables a spacing property uses', () => {
+    const r = css(
+      [
+        ':root {',
+        '  --gap: 13px;',
+        '  --radius: 13px;',
+        '}',
+        '.a { padding: var(--gap); border-radius: var(--radius); }',
+      ].join('\n'),
+    );
+    expect(lines(r)).toEqual(['2: 13px']);
   });
 
   it('reads numbers in inline styles as px, also inside expressions and strings', () => {
@@ -133,12 +189,15 @@ describe('spacing', () => {
         '      marginTop: -8,',
         '      gap: `${d}px`,',
         '      width: 90,',
+        '      marginBottom: (v.length > 3 ? 8 : 0) as number,',
+        '      paddingTop: pad,',
         '    }}',
         '  />',
         ');',
       ].join('\n'),
     );
-    expect(lines(r)).toEqual(['4: 14', '5: 18', '7: 5px']);
+    // A condition's own numbers (the 3) aren't spacing; computed values (d * 18, `${d}px`, pad) can't be read.
+    expect(lines(r)).toEqual(['4: 14', '5: paddingLeft', '7: 5px', '9: gap', '12: paddingTop']);
   });
 
   it('the scale is the one docs/design.md gives', () => {
@@ -148,7 +207,7 @@ describe('spacing', () => {
 });
 
 describe('inline styles the check can read', () => {
-  it('are object literals, without spreads or computed names', () => {
+  it('are object literals, without spreads, shorthands, methods or computed names', () => {
     const r = tsx(
       [
         'export const A = ({ s, k }: P) => (',
@@ -157,6 +216,8 @@ describe('inline styles the check can read', () => {
         '    <div style={{ ...s, margin: 4 }} />',
         '    <div style={{ [k]: 3 }} />',
         '    <div title={`${3}`} data-x={{ margin: 3 }} />',
+        '    <div style={{ padding }} />',
+        '    <div style={{ get margin() { return 3; } }} />',
         '  </>',
         ');',
       ].join('\n'),
@@ -165,6 +226,8 @@ describe('inline styles the check can read', () => {
       '3: write inline styles as an object, style={{ … }}, so check:design can read them',
       '4: a spread in style={{ … }} hides its properties from check:design',
       '5: a computed name in style={{ … }} hides it from check:design',
+      '7: a shorthand property in style={{ … }} hides its value from check:design',
+      '8: a method or accessor in style={{ … }} hides its value from check:design',
     ]);
   });
 });
@@ -249,8 +312,11 @@ describe('the stylesheet reader', () => {
     expect(lines(r)).toEqual(['6: 5px']);
   });
 
-  it('reads the :root variables', () => {
-    const vars = rootVariables(':root {\n  --bg: #15121f;\n  --gap: 12px;\n}\n.a { --x: 1px; }');
+  it('reads the variables of the top-level :root, not of one inside an at-rule', () => {
+    const vars = rootVariables(
+      ':root {\n  --bg: #15121f;\n  --gap: 12px;\n}\n.a { --x: 1px; }\n' +
+        '@media (prefers-color-scheme: light) {\n  :root { --bg: #ffffff; }\n}',
+    );
     expect([...vars]).toEqual([
       ['--bg', '#15121f'],
       ['--gap', '12px'],

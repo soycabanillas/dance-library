@@ -117,7 +117,9 @@ from the repository or the PR into the comment. Then answer with the same text.
   accepted into a picture.
 - Colours are written out only as variables in `:root` of `src/client/styles.css`, and margins, paddings and gaps
   use the spacing scale, in the stylesheet and in inline `style={{ … }}` objects (`docs/design.md`, checked by
-  `npm run check:design` in `check:fast` and CI). An exception carries `/* design-allow: <reason> */` on a line of
-  its declaration; the check refuses one without a reason or excusing nothing. `index.html`, the manifest and
+  `npm run check:design` in `check:fast` and CI). Inline, a spacing or colour property holds a literal (or a
+  condition between literals); a computed value, a shorthand, a spread or a method is refused. An exception carries
+  `/* design-allow: <reason> */` on a line of its declaration; the check refuses one without a reason or excusing
+  nothing. `index.html`, the manifest and
   `icon.svg` repeat variables' values (`tests/unit/design.test.ts` pins which). A new variable gets a row in
   `docs/design.md` (a test checks every variable is named there).

@@ -48,22 +48,27 @@ a colour is `var(--name)`; `transparent`, `currentColor` and `inherit` are fine.
   variable is missing from this table.
 - **Files that can't read variables** repeat them: `src/client/index.html` (its background is `--bg`, its
   `theme-color` is `--panel`), `src/client/public/manifest.webmanifest` (`background_color` `--bg`, `theme_color`
-  `--panel`) and `src/client/public/icon.svg` (`--panel` and `--accent`). `check:design` refuses a colour there that
-  isn't a variable's value, and a test pins which is which. Changing `--bg` or `--panel` changes them too.
-- **Contrast:** text stays at least 4.5:1 on its background (WCAG AA). Today `--muted` on `--panel-2` is the lowest
-  text pair, 5.8:1. Not yet: white badge text on `--danger` (error and "gone" badges) is 2.8:1.
+  `--panel`) and `src/client/public/icon.svg` (`--panel` and `--accent`). `check:design` refuses a colour there (hex,
+  a colour function or a colour name) that isn't the value of a top-level `:root` variable, and a test pins which is
+  which. Character references (`&#8217;`) and links to a fragment (`href="#top"`) aren't colours. These files can't
+  carry a `design-allow`. Changing `--bg` or `--panel` changes them too.
+- **Contrast:** text stays at least 4.5:1 on its background (WCAG AA). Today the lowest pair that meets it is white
+  badge text on `--badge-link`, 5.2:1. Not yet: white badge text on `--danger` (error and "gone" badges) is 2.8:1.
 - **One exception today:** the arrow of the menus drawn on touch screens is a data URL, which can't read variables,
   so its grey is written out (marked `design-allow`).
 
 ## Spacing
 
-Margins, paddings and gaps take their px from one scale: **0, 2, 4, 6, 8, 10, 12, 16, 20, 24 px**. Negative margins
-use the same numbers. `--gap` (12 px) is the space between panels and blocks.
+Margins, paddings and gaps (also `grid-gap`, `scroll-margin` and `scroll-padding`) take their px from one scale:
+**0, 2, 4, 6, 8, 10, 12, 16, 20, 24 px**. Negative margins use the same numbers. `--gap` (12 px) is the space between
+panels and blocks.
 
+- A variable a spacing property uses (`padding: var(--gap)`) has its `:root` value on the scale too.
 - Inline styles follow it too: a number in `style={{ marginTop: 8 }}` is px.
 - Widths, heights and positions (`width`, `max-width`, `top`…) aren't spacing and aren't checked.
-- Other units (`rem`, `%`) and computed values (`calc(…)`) in a spacing property are refused: say why with
-  `design-allow`, or use the scale.
+- Other units (`rem`, `%`) and `calc(…)` in a spacing property are refused: say why with `design-allow`, or use the
+  scale. `min()`, `max()` and `clamp()` pick one of their values, and each is checked: the top bar's
+  `max(6px, env(safe-area-inset-top))` keeps clear of the iPhone's notch.
 
 **Exceptions** are marked `/* design-allow: <reason> */` on a line of the declaration (or of the style property),
 and the reason says why the scale doesn't fit. `check:design` refuses a mark without a reason, and one that excuses
@@ -76,7 +81,9 @@ screens don't move.
 
 - The system font (`-apple-system`, `BlinkMacSystemFont`, `Segoe UI`, `Roboto`…), 15 px, line height 1.4.
 - Headings: `h1` 1.35rem, `h2` 1.1rem, `h3` 1rem.
-- Notes and secondary text 0.85rem in `--muted`; pills and small labels 0.8rem; badges 0.7–0.75rem.
+- Smaller text: 0.9rem (a filter group's heading, the offline banner), 0.88rem (a card's title), 0.85rem (notes and
+  secondary text, in `--muted`), 0.8rem (pills and small labels), 0.7–0.75rem (badges). Code is 0.85em of the text
+  around it.
 - Weights: 600 for primary buttons, badges and collection names; 700 for the brand.
 - Text never gets a fixed width: Spanish words are longer than English ones (both languages have every string).
 
@@ -106,5 +113,8 @@ screens don't move.
 
 - A class in `styles.css` comes first. Inline styles are for values known only at run time (a progress bar's width,
   a position on the timeline, a video's aspect ratio) and one-off nudges (`marginTop: 0` on a heading).
-- They are written as an object, `style={{ … }}`, so `check:design` can read them: a variable, a spread or a
-  computed name is refused.
+- They are written as an object, `style={{ … }}`, each property spelled out (`marginTop: 8`), so `check:design` can
+  read them. A variable, a spread, a shorthand (`{ padding }`), a method or a computed name is refused.
+- In a spacing or a colour property the value is a literal, or a condition between literals
+  (`v.parentId ? 14 : 2`). A value computed at run time (a name, a call, arithmetic, a template with `${…}`) can't
+  be read, so it's refused unless marked `design-allow` with why: the categories' tree indent is one.
