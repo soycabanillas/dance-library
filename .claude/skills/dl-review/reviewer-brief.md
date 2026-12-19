@@ -132,7 +132,8 @@ from the repository or the PR into the comment. Then answer with the same text.
   starting `By hand:`, `Later: #`, `Bug #` or `In progress`; `docs/traceability.md` is current (`npm run trace`
   checks all of it). What trace can't see is yours: a bullet turned into a `Note:` that is really a requirement, a
   split that rewords instead of cutting at a sentence or semicolon, a title citing a criterion its assertions don't
-  check. **A PR that numbers an area's criteria:** run `node scripts/check-titles-only.ts --base {{BASE}}` in the
+  check, and a Deferred row on a criterion that has tests: it must name a part those tests don't check (and go once
+  a test checks it). **A PR that numbers an area's criteria:** run `node scripts/check-titles-only.ts --base {{BASE}}` in the
   checkout (existing tests changed only their titles); check about 10 of the new title-to-criterion mappings against
   the assertions; repeat about 5 of the breaks the PR's mutation comment lists (read the code: would the new test
   fail?); and check the description lists every split and deferral.

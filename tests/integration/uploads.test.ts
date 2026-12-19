@@ -255,7 +255,7 @@ describe('phone upload', () => {
     expect(ok.status).toBe('uploading');
   });
 
-  it('PHN-2.11, PHN-2.19, PHN-2.25, PHN-2.26: cancel deletes the partial file; unfinished uploads expire after 7 days without progress', async () => {
+  it('PHN-2.19, PHN-2.25, PHN-2.26: cancel deletes the partial file; unfinished uploads expire after 7 days without progress', async () => {
     const h = await harness({ clock: 'fake' });
     const clock = h.clock as FakeClock;
     const v = await phoneVideo(h, 'expire.mp4');

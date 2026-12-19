@@ -146,7 +146,8 @@ function compare(file: string, before: Part[], after: Part[], out: TitlesOnlyRes
   for (const old of before) {
     const at = after.findIndex((p, i) => i >= j && same(old, p));
     if (at < 0) {
-      out.problems.push(`${file}: changed or removed: ${old.text}`);
+      const moved = after.some((p) => same(old, p));
+      out.problems.push(`${file}: ${moved ? 'moved' : 'changed or removed'}: ${old.text}`);
       continue;
     }
     for (const extra of after.slice(j, at)) added(file, extra, out);
@@ -168,6 +169,8 @@ function compare(file: string, before: Part[], after: Part[], out: TitlesOnlyRes
 function added(file: string, part: Part, out: TitlesOnlyResult) {
   if (part.kind === 'test' && /\.only\b/.test(part.text)) {
     out.problems.push(`${file}: .only runs one test alone: ${part.text}`);
+  } else if (part.kind === 'test' && /\.(?:skip|todo|fixme)\b/.test(part.text)) {
+    out.problems.push(`${file}: added as skipped: a new test runs, or isn't added: ${part.text}`);
   } else if (part.kind === 'test') out.added.push(part.title ?? part.text);
   else if (part.kind === 'import') return;
   else out.problems.push(`${file}: added, and not a test: ${part.text}`);

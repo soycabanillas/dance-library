@@ -84,6 +84,30 @@ describe('numbered criteria in a spec file', () => {
     ]);
   });
 
+  it('refuses a sub-heading inside a section and a bullet indented with a tab, and still reads what follows', () => {
+    const text = md(
+      '<!-- criteria -->',
+      '### ABC-1 — x',
+      '- `ABC-1.1` one',
+      '#### Edge cases',
+      '- `ABC-1.2` two',
+      '  - `ABC-1.3` three',
+      '\t- `ABC-1.4` four',
+      '## Words',
+      'A paragraph after the sections.',
+    );
+    expect(errors('a.md', text)).toEqual([
+      "4: a heading inside ABC-1's section: write it as a group label bullet, or give it a requirement ID",
+      '7: a bullet indented with a tab: indent with spaces',
+    ]);
+    expect(parseCriteria('a.md', text).criteria.map((c) => c.id)).toEqual([
+      'ABC-1.1',
+      'ABC-1.2',
+      'ABC-1.3',
+    ]);
+    expect(errors('a.md', text.replace('<!-- criteria -->', ''))).toEqual([]);
+  });
+
   it('wants sub-bullets all numbered or none, and no ID under a detail', () => {
     expect(
       errors(
@@ -198,7 +222,14 @@ describe('traceability per criterion', () => {
       'tests/unit/a.test.ts': `IT.skip('ABC-1.1: x', () => {}); IT('ABC-1.2, ABC-2.1, DEF-1: y', () => {});`,
     });
     expect(r.errors).toEqual([
-      'ABC-1.1: no test (a unit or integration title must start with "ABC-1.1:") and not deferred in docs/plan.md',
+      'ABC-1.1: no test (a test title must start with "ABC-1.1:") and not deferred in docs/plan.md',
+    ]);
+  });
+
+  it('refuses a skipped describe block, whose tests would count though none runs', () => {
+    const skipped = `describe${'.skip'}('area', () => { IT('ABC-1.1, ABC-1.2, ABC-2.1, DEF-1: y', () => {}); });`;
+    expect(run({ 'tests/unit/a.test.ts': skipped }).errors).toEqual([
+      'tests/unit/a.test.ts: skips a whole describe block, whose tests would still count as coverage: skip its tests one by one',
     ]);
   });
 
@@ -255,7 +286,7 @@ describe('traceability per criterion', () => {
         plan('| ABC-1.1 | needs a phone |', '| ABC-2 | By hand: x |', '| ABC-1.9 | Later: #1 |'),
       ).errors,
     ).toEqual([
-      'plan.md: deferred ABC-1.1 starts its reason with "By hand: <where>", "Later: #<issue>" or "Bug #<issue>:" (docs/process.md § 5)',
+      'plan.md: deferred ABC-1.1 starts its reason with "By hand: <where>", "Later: #<issue>", "Bug #<issue>:" or, while its branch is built, "In progress (<branch>)" (docs/process.md § 5)',
       'plan.md: ABC-2 numbers its criteria: defer them one by one, not the whole requirement',
       'plan.md: deferred ABC-1.9 is not a numbered criterion',
     ]);
@@ -341,6 +372,20 @@ describe('titles-only comparison of a test file', () => {
     expect(check(before.replace("it('second'", `${only}('second'`))).toEqual([
       "a.test.ts: changed or removed: it('second', () => {",
       `a.test.ts: .only runs one test alone: ${only}('second', () => {`,
+    ]);
+  });
+
+  it('fails a moved test and a new test that is skipped', () => {
+    const check = (after: string) => titlesOnly('a.test.ts', before, after).problems;
+    const second = /\n {2}it\('second'[\s\S]*?\n {2}\}\);/.exec(before)?.[0] ?? '';
+    expect(second).not.toBe('');
+    const moved = before
+      .replace(second, '')
+      .replace("describe('area', () => {", `describe('area', () => {${second}`);
+    expect(check(moved)).toEqual(["a.test.ts: moved: it('second', () => {"]);
+    const skip = `it${'.skip'}('later', () => {});`;
+    expect(check(before.replace('});\n', `});\n${skip}\n`))).toEqual([
+      `a.test.ts: added as skipped: a new test runs, or isn't added: ${skip}`,
     ]);
   });
 });

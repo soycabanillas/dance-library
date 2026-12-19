@@ -58,7 +58,7 @@ export function parseCriteria(file: string, md: string): SpecCriteria {
     criteria: [],
     errors: [],
   };
-  const sections: { requirement: string; line: number; items: Item[] }[] = [];
+  const sections: { requirement: string; line: number; level: number; items: Item[] }[] = [];
   let section: (typeof sections)[number] | undefined;
   let stack: Item[] = [];
   let last: Item | undefined;
@@ -74,8 +74,17 @@ export function parseCriteria(file: string, md: string): SpecCriteria {
     const heading = /^(#{1,6})\s+(.*)$/.exec(raw);
     if (heading) {
       const id = /^([A-Z]{3}-\d+)\b/.exec(heading[2] ?? '')?.[1];
-      section =
-        id && (heading[1] ?? '').length >= 2 ? { requirement: id, line, items: [] } : undefined;
+      const level = (heading[1] ?? '').length;
+      if (!id && section && level > section.level && result.optedIn) {
+        // A sub-heading would end the section and hide the bullets after it from the check.
+        error(
+          line,
+          `a heading inside ${section.requirement}'s section: write it as a group label bullet, or give it a requirement ID`,
+        );
+        last = undefined;
+        return;
+      }
+      section = id && level >= 2 ? { requirement: id, line, level, items: [] } : undefined;
       if (section) {
         sections.push(section);
         result.requirements.push(section.requirement);
@@ -85,7 +94,13 @@ export function parseCriteria(file: string, md: string): SpecCriteria {
       return;
     }
     if (!section || !raw.trim()) return;
-    const bullet = /^( *)(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw);
+    const bullet = /^([ \t]*)(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw);
+    if (bullet?.[1]?.includes('\t') && result.optedIn) {
+      // How deep a tab nests a bullet depends on the reader: the check would guess.
+      error(line, 'a bullet indented with a tab: indent with spaces');
+      last = undefined;
+      return;
+    }
     if (bullet) {
       const item: Item = {
         line,

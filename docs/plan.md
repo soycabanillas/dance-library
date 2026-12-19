@@ -196,10 +196,10 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | PHN-2.3  | Later: #19: the status labels as shown                                                                                                                          |
 | PHN-2.6  | Later: #19: bytes sent of total (files done of total is tested)                                                                                                 |
 | PHN-2.8  | Later: #19: uploads going on while you're on another page                                                                                                       |
-| PHN-2.9  | Later: #19: the screen kept on while uploading, and its message                                                                                                 |
+| PHN-2.9  | Later: #19: the screen kept on (wake lock), and the message's text (that it shows is tested)                                                                    |
 | PHN-2.17 | Bug #18: the code keeps `.m4v`, `.3gp`, `.webm` and `.mkv` from the type, where the spec says `.mp4`                                                            |
 | PHN-3.1  | Bug #17: some buttons other than the player's are under 44 px tall on touch screens                                                                             |
-| PHN-3.3  | Later: #19: Slower and Faster next to the speed menu                                                                                                            |
+| PHN-3.3  | Later: #19: their place next to the speed menu (tapping them is tested)                                                                                         |
 | PHN-3.4  | Later: #19: press and hold in the New view and the offline list (the library is tested)                                                                         |
 | PHN-3.7  | By hand: on an iPhone, press and hold a card: no system menu and no image drag (the WebKit tests can't show iOS's menu)                                         |
 | PHN-3.10 | Later: #19: the A/B loop in the window-filling full screen on iPhone                                                                                            |

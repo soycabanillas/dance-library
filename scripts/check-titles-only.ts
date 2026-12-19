@@ -16,6 +16,7 @@ const problems: string[] = [];
 const retitled: string[] = [];
 const added: string[] = [];
 const newFiles: string[] = [];
+const renamed: string[] = [];
 const isTest = (f: string) => /\.(?:test|spec)\.tsx?$/.test(f);
 
 for (const row of git('diff', '--name-status', '-M', from, 'HEAD', '--', 'tests').split('\n')) {
@@ -27,7 +28,7 @@ for (const row of git('diff', '--name-status', '-M', from, 'HEAD', '--', 'tests'
   else if (!isTest(file)) problems.push(`${file}: changed, and it isn't a test file`);
   else {
     const r = titlesOnly(file, git('show', `${from}:${first}`), git('show', `HEAD:${file}`));
-    if (status.startsWith('R')) retitled.push(`(file renamed from ${first})`);
+    if (status.startsWith('R')) renamed.push(`${first} → ${file}`);
     problems.push(...r.problems);
     retitled.push(...r.retitled.map((t) => `${file}: ${t}`));
     added.push(...r.added.map((t) => `${file}: ${t}`));
@@ -35,12 +36,13 @@ for (const row of git('diff', '--name-status', '-M', from, 'HEAD', '--', 'tests'
 }
 
 console.log(
-  `Since ${from.slice(0, 7)}: ${retitled.length} tests retitled, ${added.length} tests added to existing files, ${newFiles.length} new files under tests/.`,
+  `Since ${from.slice(0, 7)}: ${retitled.length} tests retitled, ${added.length} tests added to existing files, ${newFiles.length} new files under tests/${renamed.length ? `, ${renamed.length} renamed` : ''}.`,
 );
 if (verbose) {
   for (const t of retitled) console.log(`  retitled ${t}`);
   for (const t of added) console.log(`  added    ${t}`);
   for (const f of newFiles) console.log(`  new file ${f}`);
+  for (const f of renamed) console.log(`  renamed  ${f}`);
 }
 if (problems.length) {
   console.error('Titles-only check FAILED: these changed more than test titles:');

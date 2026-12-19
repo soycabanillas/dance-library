@@ -3,7 +3,7 @@
 // no test and isn't deferred (docs/process.md § 5). Also fails when docs/traceability.md is out of date. With
 // --release, an "In progress" deferral fails too (CI).
 // Usage: node scripts/check-traceability.ts [--release] [--write-report]
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import * as prettier from 'prettier';
 import { activeRequirementIds, evaluate } from './lib/traceability.ts';
@@ -63,7 +63,7 @@ const report = await prettier.format(lines.join('\n'), {
 if (process.argv.includes('--write-report')) {
   writeFileSync(reportFile, report);
   console.log('Wrote docs/traceability.md');
-} else if (read(reportFile) !== report) {
+} else if (!existsSync(reportFile) || read(reportFile) !== report) {
   result.ok = false;
   result.errors.push('docs/traceability.md is out of date: run npm run trace:report and commit it');
 }

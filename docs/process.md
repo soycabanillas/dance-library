@@ -97,8 +97,9 @@ does.
   - a **note**: it starts with `Note:` (the user's own steps, a design decision); it isn't checked;
   - a **group label**: no number, and every sub-bullet is a criterion (`**Limits:**`).
 
-  Text that isn't a bullet doesn't go inside a requirement's section. Bullets before the first `### ID` heading
-  (the words a file defines) aren't criteria.
+  Text that isn't a bullet, a heading without an ID and a tab-indented bullet don't go inside a requirement's
+  section (the check refuses them). Bullets before the first `### ID` heading (the words a file defines) aren't
+  criteria.
 
 - **Numbers are never reused**, like requirement IDs: a new criterion takes the next number of its requirement, and
   a removed one's number stays unused. A number is used once in the whole repository.
@@ -109,13 +110,16 @@ values. `` The PR lists every split.
 - **Test titles cite criteria:** `it('ORG-4.2, ORG-4.4: merging A into B …')`. In a file that numbers its criteria,
   a unit or integration title cites criteria, never the bare requirement ID. An E2E journey may keep the bare ID,
   which counts for the requirement only. A criterion is covered only by a title that cites it.
-- **A criterion without a test** has its own row in the Deferred table of `docs/plan.md`, whose reason starts with:
+- **A criterion without a test**, or with a part no test checks, has its own row in the Deferred table of
+  `docs/plan.md`, whose reason starts with:
   - `By hand: <where it's checked>`: no automated test can check it;
   - `Later: #<issue>`: a test will come, and the issue says what it checks;
   - `Bug #<issue>:` the app doesn't do it yet. The fix adds the failing test and removes the row (never `.skip`);
   - `In progress (<branch>)`: it's being built (as above).
 
-  A whole requirement of such a file is deferred only as `In progress (<branch>)`.
+  A row for a part says which part, after the prefix (`Later: #19: the status labels as shown`); `trace` can't tell
+  a part from the whole, so the reviewer checks the row names something its tests don't. The PR that adds the
+  missing test removes the row. A whole requirement of such a file is deferred only as `In progress (<branch>)`.
 
 - **`docs/traceability.md`** lists each criterion under its requirement, with the tests that cite it or its
   deferral. `npm run trace` fails when the file is out of date: run `npm run trace:report` after changing a test
@@ -134,8 +138,9 @@ A change is done, and its PR can ask for "merge", when all of these hold. The PR
 
 1. The requirement and its acceptance criteria say what the code does (features and requirement changes: approved
    at the spec gate).
-2. Every new or changed requirement ID has tests whose titles start with the ID, and they were seen failing before
-   the code was written (bug fixes: a test that reproduces the bug).
+2. Every new or changed requirement ID has tests whose titles start with the ID (or cite its criteria, where the
+   spec file numbers them: § 5), and they were seen failing before the code was written (bug fixes: a test that
+   reproduces the bug).
 3. No test was weakened, skipped or deleted to get green. A test removed because its requirement changed is named
    in the PR.
 4. `npm run verify` is green on the Mac (it runs everything, including what CI can't), and CI is green on the PR.

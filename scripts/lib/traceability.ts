@@ -112,6 +112,11 @@ export function hasOnly(source: string): boolean {
   return /\b(it|test|describe)\.only\s*\(/.test(source);
 }
 
+/** A skipped or unfinished describe block: the titles in it would count as coverage though none of them runs. */
+export function hasSkippedDescribe(source: string): boolean {
+  return /\bdescribe\.(?:skip|todo|fixme)\s*\(/.test(source);
+}
+
 /** Deferred requirement and criterion IDs from the "## Deferred" table in plan.md: `| ID | reason |`. */
 export function deferredIds(planMd: string): Map<string, string> {
   const out = new Map<string, string>();
@@ -181,6 +186,10 @@ export function evaluate(input: {
 
   for (const t of input.tests) {
     if (hasOnly(t.content)) errors.push(`${t.file}: uses .only (forbidden)`);
+    if (hasSkippedDescribe(t.content))
+      errors.push(
+        `${t.file}: skips a whole describe block, whose tests would still count as coverage: skip its tests one by one`,
+      );
     for (const ref of testTitleRefs(t.content)) {
       for (const id of ref.ids) {
         const requirement = requirementOf(id);
@@ -221,7 +230,7 @@ export function evaluate(input: {
       errors.push(`plan.md: deferred ${id} is not a numbered criterion`);
     } else if (id !== requirement && !CRITERION_DEFERRAL.test(reason.trim())) {
       errors.push(
-        `plan.md: deferred ${id} starts its reason with "By hand: <where>", "Later: #<issue>" or "Bug #<issue>:" (docs/process.md § 5)`,
+        `plan.md: deferred ${id} starts its reason with "By hand: <where>", "Later: #<issue>", "Bug #<issue>:" or, while its branch is built, "In progress (<branch>)" (docs/process.md § 5)`,
       );
     } else if (id === requirement && numbered.has(id) && !isInProgress(reason)) {
       errors.push(
@@ -248,7 +257,7 @@ export function evaluate(input: {
     if (!active.has(c.requirement) || deferred.has(c.requirement)) continue;
     if ((criterionFiles.get(id) ?? []).length === 0 && !deferred.has(id)) {
       errors.push(
-        `${id}: no test (a unit or integration title must start with "${id}:") and not deferred in docs/plan.md`,
+        `${id}: no test (a test title must start with "${id}:") and not deferred in docs/plan.md`,
       );
     }
   }
