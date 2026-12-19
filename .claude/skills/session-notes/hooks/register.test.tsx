@@ -34,6 +34,8 @@ const engine = (
     opened: 0,
     // When set, the next store.set waits for it: a slow write.
     hold: null as Promise<void> | null,
+    // Set while a held store.set waits.
+    isHolding: false,
   }
   on('command.register', () => {
     if (box.isRegisterBroken) {
@@ -72,7 +74,9 @@ const engine = (
     const wait = box.hold
     box.hold = null
     if (wait) {
+      box.isHolding = true
       await wait
+      box.isHolding = false
     }
     if (box.isWriteBroken) {
       throw new Error('disk full')
@@ -520,4 +524,37 @@ test('a session start does not wait for a note still being saved', async ($, on)
 
   expect(started.cwd).toBe('/')
   void stuck
+})
+
+test('a session that starts while a note is still being saved shows none of the last one\'s', async ($, on) => {
+  const kept: Kept = {
+    'notes:session-a': [
+      { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
+    ],
+  }
+  const box = engine(on, kept)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let release = () => {}
+  box.hold = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const saving = $.command.run(NOTES('also from a'))
+  const { setTimeout: later } = globalThis as unknown as {
+    setTimeout: (run: () => void, ms: number) => unknown
+  }
+  while (!box.isHolding) {
+    await new Promise<void>(resolve => {
+      later(resolve, 1)
+    })
+  }
+  box.session = 'session-b'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+
+  expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
+  release()
+  await saving
+  expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
+  await ui.unmount()
 })

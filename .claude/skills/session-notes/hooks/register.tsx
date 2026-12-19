@@ -63,6 +63,17 @@ const inTurn = <T,>(run: () => Promise<T>): Promise<T> => {
   return done
 }
 
+// Empties the atom and marks it unread, so nothing is drawn or written until
+// this session's list is read. Best effort: it runs where something failed.
+const forget = async ($: EngineInterface): Promise<void> => {
+  try {
+    await update($, isLoaded, () => false)
+    await update($, notes, () => [])
+  } catch {
+    // Nothing more to do: the toast that follows says the notes are unread.
+  }
+}
+
 // Reads the session's stored list into the atom. Until it can, the atom is
 // empty and nothing is written.
 const reload = ($: EngineInterface): Promise<void> =>
@@ -71,7 +82,7 @@ const reload = ($: EngineInterface): Promise<void> =>
       await update($, isLoaded, () => false)
       await load($)
     } catch {
-      await update($, notes, () => [])
+      await forget($)
       $.ui.toast('Notes: the saved notes of this session could not be read.')
     }
   })
@@ -107,7 +118,11 @@ const change = (
 
       return false
     }
-    await update($, notes, () => list)
+    // A session that started meanwhile has its own list: this one is saved
+    // under its own session and not drawn.
+    if ((await storeKey($)) === key) {
+      await update($, notes, () => list)
+    }
 
     return true
   })
@@ -201,6 +216,8 @@ export const register: Register = on => {
     } catch {
       $.ui.toast('Notes: the /notes command could not be added.')
     }
+    // Until the load lands, nothing of the last session's list is drawn.
+    await forget($)
     await Promise.race([
       reload($).catch(() => undefined),
       $.clock.sleep(START_WAIT_MS).catch(() => undefined),
