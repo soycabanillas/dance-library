@@ -127,8 +127,9 @@ export function parseLaunchctlPrint(print: LaunchctlPrint): LoginItem {
   let depth = 0;
   for (const raw of text.split('\n')) {
     const line = raw.trim();
-    if (line === '}') depth--;
-    else if (line.endsWith('{')) depth++;
+    // A block opens with `key = {` (or `key => {`) and closes with `}`; a value that only ends in `{` opens nothing.
+    if (line.startsWith('}')) depth = Math.max(0, depth - 1);
+    else if (/\s=>?\s\{$/.test(line)) depth++;
     else if (depth === 1) {
       const m = /^([a-z][\w ()-]*?) = (.*)$/.exec(line);
       if (m && !fields.has(m[1]!)) fields.set(m[1]!, m[2]!.trim());
@@ -179,8 +180,9 @@ export interface LoginItemContext {
  * again, so while the service runs they may be old:
  * - after one restart, they belong to an earlier run: a note;
  * - after more, it may be a crash loop caught while it was up, unless this run has been up for a day or more: then
- *   an old one (a few restarts by hand count the same way), a note;
- * - a signal after at most one restart is what stopping it by hand looks like: not flagged.
+ *   an old one, a note;
+ * - a SIGTERM (`Terminated: 15`) is how a stop by hand looks (`launchctl kickstart -k`, `kill`): once it runs again,
+ *   not flagged, however many times; another signal after at most one restart is not flagged either.
  * The two notes say "earlier" or "old"; `/dl-maintenance` puts every other finding under "Needs you".
  */
 export function loginItemFindings(item: LoginItem, ctx: LoginItemContext): string[] {
@@ -206,17 +208,18 @@ export function loginItemFindings(item: LoginItem, ctx: LoginItemContext): strin
     const signal = code ? null : item.lastSignal;
     const runs = item.runs ?? 0;
     const running = item.state === 'running';
+    const stoppedByHand = running && signal !== null && /^Terminated\b/.test(signal);
     const ended = code
       ? `exited with code ${code}${code === 78 ? ` (${EXPLAIN_78})` : ''}`
-      : signal
+      : signal && !stoppedByHand
         ? `was stopped by a signal (${signal})`
         : null;
     const up = ctx.uptimeSeconds;
     if (ended && running && runs > 2 && up !== null && up >= OLD_LOOP_SECONDS)
       out.push(
         `The login item runs, and an old run ${ended}: launchd has started it ${runs} times, but this run has ` +
-          `been up for ${Math.floor(up / OLD_LOOP_SECONDS)} day(s), so that was probably an old crash loop or ` +
-          `restarts by hand (the count and code stay until the service is reloaded; ${TROUBLESHOOTING}).`,
+          `been up for ${Math.floor(up / OLD_LOOP_SECONDS)} day(s), so that was probably an old crash loop (the ` +
+          `count and code stay until the service is reloaded; ${TROUBLESHOOTING}).`,
       );
     else if (ended && running && runs > 2)
       out.push(

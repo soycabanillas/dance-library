@@ -207,9 +207,11 @@ export function readTail(path: string, maxBytes = 32 * 1024): ServiceLogTail | s
     const bytes = buf.subarray(0, read);
     let tail = bytes.subarray(start > 0 ? 1 : 0).toString('utf8');
     if (start > 0 && bytes[0] !== 0x0a) {
-      // The window starts inside a line: drop that part; with no line break, at least the character the cut split.
+      // The window starts inside a line: drop that part. When nothing would be left (the window holds only the end of
+      // one long line), keep it, marked as cut, without the character the cut split.
       const nl = tail.indexOf('\n');
-      tail = nl >= 0 ? tail.slice(nl + 1) : tail.replace(/^\uFFFD+/, '');
+      const rest = nl >= 0 ? tail.slice(nl + 1) : '';
+      tail = rest !== '' ? rest : `…${tail.replace(/^\uFFFD+/, '')}`;
     }
     return { bytes: size, modifiedAt: mtime.toISOString(), tail };
   } catch (e) {

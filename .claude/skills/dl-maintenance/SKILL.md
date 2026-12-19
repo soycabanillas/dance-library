@@ -16,8 +16,9 @@ answers, don't trigger the Keychain prompt, and put everything that needs the us
    download tools and their weekly update, failed jobs, errors in the app log. Every login item finding goes under
    "Needs you", with `/dl-troubleshoot` (not loaded, launchd couldn't be asked, its state unreadable, loaded but not
    running, a bad last run, a possible crash loop, output into the library), except two notes for the report: "an
-   earlier run" (it runs again after one restart) and "an old run" (an old crash loop or restarts by hand: this run
-   has been up for a day or more). launchd keeps the count and the code until the service is reloaded.
+   earlier run" (it runs again after one restart) and "an old run" (an old crash loop: this run has been up for a
+   day or more). launchd keeps the count and the code until the service is reloaded; a stop by hand (SIGTERM, as
+   `launchctl kickstart -k` sends) isn't flagged once it runs again.
 2. **Live tests:** `npm run test:live` (real yt-dlp against public YouTube, a few MB). Not `DL_LIVE_ACCOUNTS=1`:
    that asks the Keychain, so it runs only when the user is there and asks for it. If they fail, follow
    `/dl-fix-downloads` steps 1–3 for the report, without changing anything.

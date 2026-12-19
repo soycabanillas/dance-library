@@ -113,6 +113,14 @@ describe('health report', () => {
 });
 
 describe('health report: the login item', () => {
+  it('a value that only ends in "{" opens no block', () => {
+    const item = parseLaunchctlPrint(
+      launchctlPrint('\tprogram = /bin/echo {\n\tstate = running\n\tpid = 7\n\truns = 1'),
+    );
+    expect(item).toMatchObject({ state: 'running', pid: 7, runs: 1 });
+    expect(item.stderrPath).toBe('/Users/someone/Library/Logs/Dance Library/service.err.log');
+  });
+
   it('reads the state, pid, runs, last exit and output paths of the service, not of its nested blocks', () => {
     expect(parseLaunchctlPrint(RUNNING)).toEqual({
       loaded: true,
@@ -234,13 +242,29 @@ describe('health report: the login item', () => {
     );
     expect(loginItemFindings(loop, { ...CTX, uptimeSeconds: 3 * 24 * HOUR + 5 })).toEqual([
       'The login item runs, and an old run exited with code 1: launchd has started it 9 times, but this run has ' +
-        'been up for 3 day(s), so that was probably an old crash loop or restarts by hand (the count and code stay ' +
-        'until the service is reloaded; docs/runbook.md › Troubleshooting).',
+        'been up for 3 day(s), so that was probably an old crash loop (the count and code stay until the service ' +
+        'is reloaded; docs/runbook.md › Troubleshooting).',
     ]);
     expect(loginItemFindings(loop, { ...CTX, uptimeSeconds: 23 * HOUR })).toEqual([
       expect.stringMatching(/^The login item runs right now, but launchd has started it 9 times/),
     ]);
-    // Three restarts by hand long ago (a signal each) are an old run too.
+    // Killed again and again long ago: an old run too.
+    expect(
+      loginItemFindings(
+        parseLaunchctlPrint(
+          launchctlPrint(
+            '\tstate = running\n\tpid = 7\n\truns = 4\n\tlast terminating signal = Killed: 9',
+          ),
+        ),
+        { ...CTX, uptimeSeconds: 24 * HOUR },
+      ),
+    ).toEqual([
+      expect.stringMatching(
+        /^The login item runs, and an old run was stopped by a signal \(Killed: 9\)/,
+      ),
+    ]);
+    // Restarts by hand (launchctl kickstart -k sends SIGTERM), however many and however recent: once it runs
+    // again, not flagged.
     expect(
       loginItemFindings(
         parseLaunchctlPrint(
@@ -248,11 +272,15 @@ describe('health report: the login item', () => {
             '\tstate = running\n\tpid = 7\n\truns = 4\n\tlast terminating signal = Terminated: 15',
           ),
         ),
-        { ...CTX, uptimeSeconds: 24 * HOUR },
+        { ...CTX, uptimeSeconds: 5 * 60 },
       ),
+    ).toEqual([]);
+    // Stopped by SIGTERM and not running again: the app is down, so it is flagged.
+    expect(
+      findings('\tstate = not running\n\truns = 2\n\tlast terminating signal = Terminated: 15'),
     ).toEqual([
       expect.stringMatching(
-        /^The login item runs, and an old run was stopped by a signal \(Terminated: 15\)/,
+        /^The login item's last run was stopped by a signal \(Terminated: 15\) and it is not running/,
       ),
     ]);
     // Running after one restart: launchd keeps the last exit code until the service is reloaded, so it is a past run.
@@ -267,11 +295,9 @@ describe('health report: the login item', () => {
         'it could not open its output files, service.out.log and service.err.log) and launchd started it again (the ' +
         'code stays until the service is reloaded; docs/runbook.md › Troubleshooting).',
     ]);
-    // A signal while it runs after at most one restart is how stopping it by hand looks: not flagged.
+    // Another signal while it runs after at most one restart is not flagged either.
     expect(
-      findings(
-        '\tstate = running\n\tpid = 7\n\truns = 2\n\tlast terminating signal = Terminated: 15',
-      ),
+      findings('\tstate = running\n\tpid = 7\n\truns = 2\n\tlast terminating signal = Killed: 9'),
     ).toEqual([]);
     // Loaded but not running, although its last run ended well.
     expect(findings('\tstate = not running\n\truns = 1\n\tlast exit code = 0')).toEqual([
@@ -423,9 +449,13 @@ describe('health report: the login item', () => {
     expect(readTail(file, 12)).toMatchObject({ bytes: 29, tail: 'third\n' });
     // The last 18 bytes start exactly at the start of "second line": the whole line is kept.
     expect(readTail(file, 18)).toMatchObject({ bytes: 29, tail: 'second line\nthird\n' });
-    // No line break in the part read, and the cut falls inside a two-byte character: it is dropped, not shown as �.
+    // No line break in the part read, and the cut falls inside a two-byte character: it is dropped, not shown as �,
+    // and the line is marked as cut.
     writeFileSync(file, `x${'é'.repeat(20)}`);
-    expect(readTail(file, 9)).toMatchObject({ bytes: 41, tail: 'éééé' });
+    expect(readTail(file, 9)).toMatchObject({ bytes: 41, tail: '…éééé' });
+    // The window holds only the end of one long last line: kept, marked as cut, rather than shown as empty.
+    writeFileSync(file, `first\n${'y'.repeat(30)}\n`);
+    expect(readTail(file, 12)).toMatchObject({ bytes: 37, tail: `…${'y'.repeat(11)}\n` });
     expect(readTail(dir)).toBe('EISDIR');
   });
 });
