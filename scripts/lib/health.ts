@@ -146,14 +146,21 @@ export function loginItemFindings(item: LoginItem, libraryRoot: string): string[
       `The login item com.dancelibrary.app is not loaded, so nothing starts the app at login (${TROUBLESHOOTING}).`,
     ];
   const out: string[] = [];
-  if (item.lastExitCode === 78)
+  const code = item.lastExitCode;
+  if (code && item.state === 'running')
+    // launchd keeps the last exit code until the service is loaded again, so it may be a run from days ago.
+    out.push(
+      `The login item runs, but an earlier run exited with code ${code} and launchd started it again ` +
+        `(the code stays until the service is reloaded)${code === 78 ? '' : ': the last lines of service.err.log may say why'}.`,
+    );
+  else if (code === 78)
     out.push(
       'The login item last exited with code 78: launchd could not set it up, usually because it could not open its ' +
         `output files (service.out.log, service.err.log), so the app never started (${TROUBLESHOOTING}).`,
     );
-  else if (item.lastExitCode)
+  else if (code)
     out.push(
-      `The login item last exited with code ${item.lastExitCode}` +
+      `The login item last exited with code ${code}` +
         `${item.runs && item.runs > 1 ? ` (launchd has started it ${item.runs} times)` : ''}: ` +
         'the last lines of service.err.log say why.',
     );
@@ -177,8 +184,21 @@ export function loginItemSummary(item: LoginItem): string {
       ? `last exit code ${item.lastExit}`
       : item.lastSignal
         ? `last stopped by a signal (${item.lastSignal})`
-        : 'never exited';
+        : item.lastExit && item.lastExit !== '(never exited)'
+          ? `last exit code: ${item.lastExit}` // a text this script doesn't know: shown as launchd wrote it
+          : 'never exited';
   return `loaded, ${parts.join(', ')}; ${exit}`;
+}
+
+/**
+ * The `StandardErrorPath` of a login item plist (`~/Library/LaunchAgents/com.dancelibrary.app.plist`), for when
+ * launchd doesn't know the service: a release before 1.2.0 wrote it into the library. Null when there is none.
+ */
+export function plistStderrPath(xml: string | null): string | null {
+  const m = /<key>StandardErrorPath<\/key>\s*<string>([^<]*)<\/string>/.exec(xml ?? '');
+  if (!m) return null;
+  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  return m[1]!.replace(/&(amp|lt|gt|quot|apos);/g, (_, e: string) => entities[e]!);
 }
 
 /** The end of the login item's error log, as read from disk. */

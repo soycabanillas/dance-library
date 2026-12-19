@@ -9,10 +9,13 @@ import {
   loginItemFindings,
   loginItemSummary,
   parseLaunchctlPrint,
+  plistStderrPath,
   serviceLogReport,
   summarizeLog,
   type HealthInput,
 } from '../../scripts/lib/health.ts';
+import { renderPlist } from '../../scripts/launchd/render-plist.ts';
+import { readTail } from '../../scripts/lib/ops.ts';
 
 let dir = '';
 afterEach(() => {
@@ -188,18 +191,49 @@ describe('health report: the login item', () => {
         ),
       ),
     ).toBe('loaded, not running; last stopped by a signal (Terminated: 15)');
+    // A text this script doesn't know is shown as launchd wrote it, not as "never exited".
+    expect(
+      loginItemSummary(
+        parseLaunchctlPrint(launchctlPrint('\tstate = not running\n\tlast exit code = (unknown)')),
+      ),
+    ).toBe('loaded, not running; last exit code: (unknown)');
   });
 
   it('flags a non-zero last exit code, with 78 explained, and output written into the library', () => {
     expect(loginItemFindings(parseLaunchctlPrint(RUNNING), LIBRARY)).toEqual([]);
     expect(
       loginItemFindings(
-        parseLaunchctlPrint(launchctlPrint('\tstate = running\n\truns = 4\n\tlast exit code = 1')),
+        parseLaunchctlPrint(
+          launchctlPrint('\tstate = not running\n\truns = 4\n\tlast exit code = 1'),
+        ),
         LIBRARY,
       ),
     ).toEqual([
       'The login item last exited with code 1 (launchd has started it 4 times): the last lines of ' +
         'service.err.log say why.',
+    ]);
+    // launchd keeps the last exit code until the service is reloaded: once it runs again, that is a past run.
+    expect(
+      loginItemFindings(
+        parseLaunchctlPrint(
+          launchctlPrint('\tstate = running\n\tpid = 7\n\truns = 2\n\tlast exit code = 1'),
+        ),
+        LIBRARY,
+      ),
+    ).toEqual([
+      'The login item runs, but an earlier run exited with code 1 and launchd started it again (the code stays ' +
+        'until the service is reloaded): the last lines of service.err.log may say why.',
+    ]);
+    expect(
+      loginItemFindings(
+        parseLaunchctlPrint(
+          launchctlPrint('\tstate = running\n\tpid = 7\n\tlast exit code = 78: EX_CONFIG'),
+        ),
+        LIBRARY,
+      ),
+    ).toEqual([
+      'The login item runs, but an earlier run exited with code 78 and launchd started it again (the code stays ' +
+        'until the service is reloaded).',
     ]);
     // A release before 1.2.0: launchd writes into <library>/logs, and after a restart it can't open those files.
     expect(
@@ -253,49 +287,114 @@ describe('health report: the login item', () => {
     ]);
   });
 
-  it('npm run health asks launchd (print only) and reads the error log where launchd says it is', () => {
-    // The real script, with a fake launchctl first on PATH, a temp home and library, and a port nobody listens on.
-    // The real launchd service, the real logs and the running app are never touched.
+  it('reads the error log path from a login item plist', () => {
+    const xml = renderPlist({
+      node: '/opt/homebrew/bin/node',
+      projectDir: '/Users/someone/Dance Videos',
+      logDir: '/Users/someone/Movies/Dance & <Library>/logs',
+      path: '/usr/bin',
+    });
+    expect(plistStderrPath(xml)).toBe(
+      '/Users/someone/Movies/Dance & <Library>/logs/service.err.log',
+    );
+    expect(plistStderrPath('<plist version="1.0"><dict/></plist>')).toBeNull();
+    expect(plistStderrPath(null)).toBeNull();
+  });
+
+  it('reads the end of the error log from the start of a line, without a character the cut split', () => {
+    dir = mkdtempSync(join(tmpdir(), 'dl-health-'));
+    const file = join(dir, 'service.err.log');
+    expect(readTail(file)).toBeNull();
+    writeFileSync(file, 'one\ntwo\n');
+    expect(readTail(file)).toMatchObject({ bytes: 8, tail: 'one\ntwo\n' });
+    // The last 12 bytes start in the middle of "second line": that part is dropped.
+    writeFileSync(file, 'first line\nsecond line\nthird\n');
+    expect(readTail(file, 12)).toMatchObject({ bytes: 29, tail: 'third\n' });
+    // No line break in the part read, and the cut falls inside a two-byte character: it is dropped, not shown as �.
+    writeFileSync(file, `x${'é'.repeat(20)}`);
+    expect(readTail(file, 9)).toMatchObject({ bytes: 41, tail: 'éééé' });
+    expect(readTail(dir)).toBe('EISDIR');
+  });
+
+  /**
+   * Runs the real script with a fake launchctl first on PATH (it prints `print`, or exits 113 like launchd for an
+   * unknown service when `print` is null), a temp home and library, and a port nobody listens on. The real launchd
+   * service, the real logs and the running app are never touched.
+   */
+  function runHealth(setup: (home: string, library: string) => string | null) {
     dir = mkdtempSync(join(tmpdir(), 'dl-health-'));
     const home = join(dir, 'home');
+    const library = join(dir, 'library');
     const bin = join(dir, 'bin');
-    const logs = join(home, 'Library', 'Logs', 'Dance Library');
     mkdirSync(bin);
-    mkdirSync(logs, { recursive: true });
-    writeFileSync(
-      join(logs, 'service.err.log'),
-      Array.from({ length: 15 }, (_, i) => `err ${i + 1}`).join('\n') + '\n',
-    );
-    writeFileSync(join(dir, 'print.txt'), launchctlPrint(EXIT_78_FIELDS, logs));
+    mkdirSync(home);
+    const print = setup(home, library);
+    if (print !== null) writeFileSync(join(dir, 'print.txt'), print);
     writeFileSync(
       join(bin, 'launchctl'),
-      `#!/bin/sh\necho "$*" >> "${dir}/calls"\ncat "${dir}/print.txt"\n`,
+      `#!/bin/sh\necho "$*" >> "${dir}/calls"\n` +
+        `[ -f "${dir}/print.txt" ] || { echo "Could not find service" >&2; exit 113; }\n` +
+        `cat "${dir}/print.txt"\n`,
       { mode: 0o755 },
     );
     const run = spawnSync(process.execPath, ['scripts/health-report.ts'], {
       encoding: 'utf8',
-      env: {
-        PATH: `${bin}:/usr/bin:/bin`,
-        HOME: home,
-        DL_LIBRARY_ROOT: join(dir, 'library'),
-        DL_PORT: '9',
-      },
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, DL_LIBRARY_ROOT: library, DL_PORT: '9' },
       timeout: 30_000,
     });
     expect(run.status, run.stderr).toBe(0);
-    expect(run.stdout).toContain('DOES NOT ANSWER');
-    expect(run.stdout).toContain(
-      'Login item:    loaded, spawn scheduled, 52 run(s); last exit code 78: EX_CONFIG',
-    );
-    expect(run.stdout).toContain(
-      'Service log:   ~/Library/Logs/Dance Library/service.err.log, 96 B, last changed ',
-    );
-    expect(run.stdout).toContain('its last 10 line(s):\n    | err 6\n');
-    expect(run.stdout).toContain('    | err 15\n');
-    expect(run.stdout).not.toContain('| err 5\n');
-    expect(run.stdout).toContain('The login item last exited with code 78');
     expect(readFileSync(join(dir, 'calls'), 'utf8')).toBe(
       `print gui/${process.getuid?.() ?? 501}/com.dancelibrary.app\n`,
     );
+    return run.stdout;
+  }
+
+  it('npm run health asks launchd (print only) and reads the error log where launchd says it is', () => {
+    const stdout = runHealth((home) => {
+      const logs = join(home, 'Library', 'Logs', 'Dance Library');
+      mkdirSync(logs, { recursive: true });
+      writeFileSync(
+        join(logs, 'service.err.log'),
+        Array.from({ length: 15 }, (_, i) => `err ${i + 1}`).join('\n') + '\n',
+      );
+      return launchctlPrint(EXIT_78_FIELDS, logs);
+    });
+    expect(stdout).toContain('DOES NOT ANSWER');
+    expect(stdout).toContain(
+      'Login item:    loaded, spawn scheduled, 52 run(s); last exit code 78: EX_CONFIG',
+    );
+    expect(stdout).toContain(
+      'Service log:   ~/Library/Logs/Dance Library/service.err.log, 96 B, last changed ',
+    );
+    expect(stdout).toContain('its last 10 line(s):\n    | err 6\n');
+    expect(stdout).toContain('    | err 15\n');
+    expect(stdout).not.toContain('| err 5\n');
+    expect(stdout).toContain('The login item last exited with code 78');
+  });
+
+  it('when launchd does not know the login item, npm run health reads the error log its plist names', () => {
+    // A release before 1.2.0, booted out: its plist still says the library's logs folder.
+    const stdout = runHealth((home, library) => {
+      const agents = join(home, 'Library', 'LaunchAgents');
+      mkdirSync(agents, { recursive: true });
+      mkdirSync(join(library, 'logs'), { recursive: true });
+      writeFileSync(join(library, 'logs', 'service.err.log'), 'Error: listen EADDRINUSE\n');
+      writeFileSync(
+        join(agents, 'com.dancelibrary.app.plist'),
+        renderPlist({
+          node: '/opt/homebrew/bin/node',
+          projectDir: '/Users/someone/Dance Videos',
+          logDir: join(library, 'logs'),
+          path: '/usr/bin',
+        }),
+      );
+      return null;
+    });
+    expect(stdout).toContain('Login item:    NOT LOADED');
+    expect(stdout).toContain(
+      `Service log:   ${join(dir, 'library', 'logs', 'service.err.log')}, 25 B,`,
+    );
+    expect(stdout).toContain('    | Error: listen EADDRINUSE\n');
+    expect(stdout).toContain('The login item com.dancelibrary.app is not loaded');
   });
 });

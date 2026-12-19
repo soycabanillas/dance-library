@@ -1,9 +1,18 @@
 // I/O helpers for scripts/deploy.ts and scripts/rollback.ts (docs/process.md § 8), and scripts/health-report.ts. The
 // rules they apply are in scripts/lib/release.ts and scripts/lib/health.ts, which have the unit tests.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadConfig } from '../../src/server/config.ts';
+import type { ServiceLogTail } from './health.ts';
 import { logErrorsSince } from './release.ts';
 
 export const ROOT = resolve(import.meta.dirname, '..', '..');
@@ -148,6 +157,34 @@ export function launchdService(): string {
 /** What `launchctl print` says about the login item (read only); null when launchd doesn't know it. */
 export function printService(): string | null {
   return out('launchctl', ['print', launchdService()]);
+}
+
+/**
+ * The last `maxBytes` of a file (the login item's error log), from the start of a line. Null when there is no file;
+ * the error code when it can't be read.
+ */
+export function readTail(path: string, maxBytes = 32 * 1024): ServiceLogTail | string | null {
+  if (!existsSync(path)) return null;
+  try {
+    const { size, mtime } = statSync(path);
+    const length = Math.min(size, maxBytes);
+    const buf = Buffer.alloc(length);
+    const fd = openSync(path, 'r');
+    try {
+      readSync(fd, buf, 0, length, size - length);
+    } finally {
+      closeSync(fd);
+    }
+    let tail = buf.toString('utf8');
+    if (length < size) {
+      // Drop the cut first line; with no line break, at least the character the cut split.
+      const nl = tail.indexOf('\n');
+      tail = nl >= 0 ? tail.slice(nl + 1) : tail.replace(/^\uFFFD+/, '');
+    }
+    return { bytes: size, modifiedAt: mtime.toISOString(), tail };
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code ?? String(e);
+  }
 }
 
 /** Stops the login item and waits until launchd no longer knows it (up to 30 s). */

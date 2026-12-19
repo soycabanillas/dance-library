@@ -2,15 +2,7 @@
 //   npm run health
 // Asks the running app (GET only), asks launchd about the login item (`launchctl print`, read only), reads the log
 // files and lists the release tags. Changes nothing.
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  readSync,
-  statSync,
-} from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Diagnostics } from '../src/shared/types.ts';
@@ -19,33 +11,20 @@ import {
   healthFindings,
   loginItemSummary,
   parseLaunchctlPrint,
+  plistStderrPath,
   serviceLogReport,
   summarizeLog,
-  type ServiceLogTail,
 } from './lib/health.ts';
-import { getJson, git, printService, production, runningVersion } from './lib/ops.ts';
+import {
+  getJson,
+  git,
+  printService,
+  production,
+  readTail,
+  runningVersion,
+  SERVICE_LABEL,
+} from './lib/ops.ts';
 import { releaseTags } from './lib/release.ts';
-
-/** The last 32 KB of a file, from the start of a line; null when there is no file, the error when it can't be read. */
-function readTail(path: string): ServiceLogTail | string | null {
-  if (!existsSync(path)) return null;
-  try {
-    const { size, mtime } = statSync(path);
-    const length = Math.min(size, 32 * 1024);
-    const buf = Buffer.alloc(length);
-    const fd = openSync(path, 'r');
-    try {
-      readSync(fd, buf, 0, length, size - length);
-    } finally {
-      closeSync(fd);
-    }
-    let tail = buf.toString('utf8');
-    if (length < size) tail = tail.slice(tail.indexOf('\n') + 1); // drop the cut first line
-    return { bytes: size, modifiedAt: mtime.toISOString(), tail };
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code ?? String(e);
-  }
-}
 
 const prod = production();
 const now = new Date();
@@ -69,9 +48,14 @@ const deployCopies = existsSync(backups)
   ? readdirSync(backups).filter((f) => f.endsWith('.sqlite'))
   : [];
 const latestTag = releaseTags((git('tag', '--list', 'v*') ?? '').split('\n')).at(-1) ?? null;
-// The login item (MAC-1). Its error log is where launchd says; when it isn't loaded, where the install script puts it.
+// The login item (MAC-1). Its error log is where launchd says; when launchd doesn't know it, where its plist says (a
+// release before 1.2.0 wrote it into the library), else where the install script puts it.
 const loginItem = parseLaunchctlPrint(printService());
-const errLogPath = loginItem.stderrPath ?? join(serviceLogDir(), 'service.err.log');
+const plist = join(homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`);
+const errLogPath =
+  loginItem.stderrPath ??
+  plistStderrPath(existsSync(plist) ? readFileSync(plist, 'utf8') : null) ??
+  join(serviceLogDir(), 'service.err.log');
 const errLog = serviceLogReport(errLogPath, readTail(errLogPath), homedir());
 
 const appUp = health?.ok === true;

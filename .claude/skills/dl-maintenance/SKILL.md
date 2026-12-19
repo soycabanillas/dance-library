@@ -13,8 +13,9 @@ answers, don't trigger the Keychain prompt, and put everything that needs the us
 
 1. **Health:** `npm run health` (read only): the app answers, the login item (loaded, its state and last exit
    code) and the end of its error log, the version it runs against the latest release, backup age, disk free,
-   download tools and their weekly update, failed jobs, errors in the app log. A login item that is not loaded or
-   last exited with a non-zero code goes under "Needs you", with `/dl-troubleshoot`.
+   download tools and their weekly update, failed jobs, errors in the app log. A login item that is not loaded, or
+   not running after a non-zero exit, goes under "Needs you", with `/dl-troubleshoot`; one that runs again after an
+   earlier non-zero exit is a note in the report (launchd keeps that code until the service is reloaded).
 2. **Live tests:** `npm run test:live` (real yt-dlp against public YouTube, a few MB). Not `DL_LIVE_ACCOUNTS=1`:
    that asks the Keychain, so it runs only when the user is there and asks for it. If they fail, follow
    `/dl-fix-downloads` steps 1–3 for the report, without changing anything.
