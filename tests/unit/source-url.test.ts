@@ -100,4 +100,16 @@ describe('source links', () => {
       'https://www.instagram.com/reel/X/',
     );
   });
+
+  it('LNK-3.3: on TikTok, other sites and links without a known key, a marker opens the source link', () => {
+    for (const source of [
+      {
+        url: 'https://www.tiktok.com/@dancer/video/7234567890123456789',
+        key: 'tiktok:7234567890123456789',
+      },
+      { url: 'https://vimeo.com/42', key: 'vimeo:42' },
+      { url: 'https://www.facebook.com/watch/?v=9', key: null },
+    ])
+      expect(sourceUrlAt(source, 10)).toBe(source.url);
+  });
 });

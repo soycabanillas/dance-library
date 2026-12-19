@@ -150,6 +150,13 @@ describe('sort', () => {
     expect(await titles('sort=length&dir=asc')).toEqual(['A', 'c', 'b']);
     expect(await titles('sort=length')).toEqual(['b', 'c', 'A']);
   });
+
+  it('BRW-4.1: sorting by title without a direction gives A to Z', async () => {
+    makeVideo(h, 'b');
+    makeVideo(h, 'c');
+    makeVideo(h, 'A');
+    expect(await titles('sort=title')).toEqual(['A', 'b', 'c']);
+  });
 });
 
 describe('performance', () => {

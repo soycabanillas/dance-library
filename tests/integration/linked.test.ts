@@ -149,6 +149,53 @@ describe('switching between link and download', () => {
     expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
   });
 
+  it('LNK-5.3: Keep as link only moves the preview to the trash too', async () => {
+    const id = await addOne('https://www.youtube.com/watch?v=chapter0007', 'download');
+    expect(existsSync(h.ctx.paths.preview(id))).toBe(true);
+    await h.api('POST', `/api/videos/${id}/keep-link-only`);
+    const [item] = await h.api<TrashItem[]>('GET', '/api/trash');
+    expect(existsSync(h.ctx.paths.preview(id))).toBe(false);
+    expect(existsSync(join(h.ctx.paths.trashItemDir(item!.id), 'preview.mp4'))).toBe(true);
+  });
+
+  it('LNK-5.4: Keep as link only keeps the title, categories, notes, song, loops and source', async () => {
+    const id = await addOne('https://www.youtube.com/watch?v=chapter0008', 'download');
+    await h.api('PUT', `/api/videos/${id}/categories`, { valueIds: [V.balboa] });
+    await h.api('PATCH', `/api/videos/${id}`, {
+      title: 'My Balboa',
+      notes: 'n',
+      songTitle: 'Shiny Stockings',
+      songArtist: 'Ella',
+    });
+    await h.api('POST', `/api/videos/${id}/loops`, { name: 'L', startMs: 100, endMs: 1000 });
+    const before = await detail(id);
+    await h.api('POST', `/api/videos/${id}/keep-link-only`);
+    const after = await detail(id);
+    expect(after).toMatchObject({
+      kind: 'linked',
+      title: 'My Balboa',
+      notes: 'n',
+      songTitle: 'Shiny Stockings',
+      songArtist: 'Ella',
+      sourceUrl: before.sourceUrl,
+      sourceTitle: before.sourceTitle,
+      sourceChannel: before.sourceChannel,
+      sourceKey: before.sourceKey,
+    });
+    expect(after.categories.map((c) => c.path)).toEqual(['Swing › Balboa']);
+    expect(after.loops).toHaveLength(1);
+  });
+
+  it('SHR-4.2: a linked video waiting for its download is pending, then ready', async () => {
+    const id = await addOne('https://www.youtube.com/watch?v=chapter0009', 'link');
+    await h.api('POST', '/api/queues/network/pause');
+    await h.api('POST', `/api/videos/${id}/download`);
+    expect((await detail(id)).status).toBe('pending');
+    await h.api('POST', '/api/queues/network/resume');
+    await h.drain();
+    expect((await detail(id)).status).toBe('ready');
+  });
+
   it('LNK-5.6: videos without a source link (Inbox imports) cannot be kept as links', async () => {
     const id = await importTestVideo(h, 'phone');
     await h.api('POST', `/api/videos/${id}/keep-link-only`, undefined, 400);

@@ -1,5 +1,9 @@
 import { existsSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FakeClock } from '../../src/server/adapters/fakes/index.ts';
+import { makeTestVideo } from '../../src/server/adapters/fakes/test-media.ts';
+import { SETTING_DEFAULTS } from '../../src/server/services/settings.ts';
 import type { AddResultItem, QueueState, VideoDetail, VideoPage } from '../../src/shared/types.ts';
 import { createHarness, type Harness } from '../helpers/harness.ts';
 
@@ -75,6 +79,36 @@ describe('adding links', () => {
     const d = await detail(v!.id);
     expect(d.sourceKey).toBe('instagram:AbCdEf123');
     expect(d.sourceChannel).toBe('fake_account');
+  });
+
+  it('ADD-2.1: TikTok and Facebook links are resolved by the downloader', async () => {
+    const tiktok = 'https://www.tiktok.com/@dancer/video/7234567890123456789';
+    const facebook = 'https://www.facebook.com/watch/?v=123456789';
+    const probe = (url: string, id: string, extractorKey: string, title: string) => ({
+      kind: 'video' as const,
+      id,
+      extractorKey,
+      url,
+      title,
+      channel: 'Dancer',
+      channelId: null,
+      durationMs: 2000,
+      uploadDate: null,
+      description: null,
+      chapters: [],
+      thumbnailUrl: null,
+    });
+    h.downloader.set(tiktok, probe(tiktok, '7234567890123456789', 'TikTok', 'On TikTok'));
+    h.downloader.set(facebook, probe(facebook, '123456789', 'FacebookReel', 'On Facebook'));
+    const results = await add([tiktok, facebook].join('\n'));
+    expect(results.map((r) => r.status)).toEqual(['queued', 'queued']);
+    await h.drain();
+    expect(h.downloader.probes).toEqual([tiktok, facebook]);
+    const page = await list('sort=title&dir=asc');
+    expect(page.items.map((v) => [v.title, v.status])).toEqual([
+      ['On Facebook', 'ready'],
+      ['On TikTok', 'ready'],
+    ]);
   });
 
   it('ADD-2.2, ADD-4.4: a link the downloader cannot read fails with its error and can be retried', async () => {
@@ -211,6 +245,50 @@ describe('linked videos', () => {
     expect((await list()).total).toBe(1);
     expect((await detail((await list()).items[0]!.id)).sourceKey).toBe('vimeo:42');
   });
+
+  it('LNK-1.2: a large source thumbnail is kept at most 480 px on its long side', async () => {
+    const big = join(h.base, 'big.mp4');
+    await makeTestVideo(big, { width: 1280, height: 720, seconds: 1, audio: false });
+    vi.spyOn(h.downloader, 'fetchThumbnail').mockImplementation((_url, _thumb, dest) =>
+      h.ctx.adapters.media.extractFrame(big, 0, dest, 1280),
+    );
+    await add('https://www.youtube.com/watch?v=aaaaaaaaaa1', 'link');
+    await h.drain();
+    const [card] = (await list()).items;
+    const thumb = await h.ctx.adapters.media.probe(h.ctx.paths.thumb(card!.id));
+    expect([thumb.width, thumb.height]).toEqual([480, 270]);
+  });
+
+  it('LNK-6.2: a link to a downloaded video, or to a trashed one, creates nothing', async () => {
+    const count = () => h.ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM videos')!.n;
+    await add('https://www.instagram.com/p/Insta123/');
+    await h.drain();
+    expect((await add('https://www.instagram.com/reel/Insta123/', 'link'))[0]!.status).toBe(
+      'duplicate',
+    );
+    await h.drain();
+    expect(count()).toBe(1);
+    await h.api('DELETE', `/api/videos/${(await list()).items[0]!.id}`);
+    expect((await add('https://www.instagram.com/p/Insta123/'))[0]!.status).toBe('duplicate');
+    await h.drain();
+    expect(count()).toBe(1);
+  });
+
+  it('LNK-6.2: once a trashed video is purged, its link is no longer a duplicate', async () => {
+    await h.close();
+    h = await createHarness({ clock: 'fake', startQueue: true });
+    await add('https://www.youtube.com/watch?v=aaaaaaaaaa1', 'link');
+    await h.drain();
+    const first = (await list()).items[0]!.id;
+    await h.api('DELETE', `/api/videos/${first}`);
+    (h.clock as FakeClock).advanceDays(31);
+    expect(h.ctx.services.trash.purgeExpired()).toBe(1);
+    expect((await add('https://youtu.be/aaaaaaaaaa1', 'link'))[0]!.status).toBe('queued');
+    await h.drain();
+    const again = (await list()).items;
+    expect(again).toHaveLength(1);
+    expect(again[0]!.id).not.toBe(first);
+  });
 });
 
 describe('queue', () => {
@@ -260,6 +338,28 @@ describe('queue', () => {
     await h.drain(30_000);
     // resolve, link-thumb, resolve, link-thumb: three gaps of at least 1 s after the first job.
     expect(Date.now() - t0).toBeGreaterThanOrEqual(3000);
+  }, 30_000);
+
+  it('ADD-4.5: a new library spaces network jobs 15 seconds apart', () => {
+    expect(SETTING_DEFAULTS.downloadSpacingSeconds).toBe(15);
+  });
+
+  it('ADD-4.5: after a download, the next network job waits up to half as long again, at random', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    h.ctx.services.settings.set('downloadSpacingSeconds', 1);
+    await add(
+      [
+        'https://www.youtube.com/watch?v=aaaaaaaaaa1',
+        'https://www.youtube.com/watch?v=aaaaaaaaaa2',
+      ].join('\n'),
+    );
+    await h.drain(30_000);
+    const [first] = h.ctx.db.all<{ updated_at: string }>(
+      "SELECT updated_at FROM jobs WHERE type = 'download' ORDER BY id",
+    );
+    const second = h.downloader.calls.filter((c) => c.op === 'download')[1]!;
+    // From the end of the first download: 1 s of spacing, plus 49.5 % of it (Math.random() gives 0.99).
+    expect(second.at - Date.parse(first!.updated_at)).toBeGreaterThanOrEqual(1450);
   }, 30_000);
 
   it('ADD-4.6: jobs that were running when the app stopped run again at the next start', async () => {

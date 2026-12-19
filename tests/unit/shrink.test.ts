@@ -56,6 +56,12 @@ describe('shrink plan', () => {
     expect(plan.crf).toBe(23);
   });
 
+  it('SHR-1.4: the bitrate cap is passed to ffmpeg', () => {
+    const args = transcodeArgs('in.mov', 'out.mp4', encodePlan(info({}), 720));
+    const i = args.indexOf('-maxrate');
+    expect(args.slice(i, i + 4)).toEqual(['-maxrate', '1500k', '-bufsize', '3000k']);
+  });
+
   it('SHR-2.1, SHR-2.2: up to 60 fps is kept; 120 fps becomes 60', () => {
     expect(targetFps(50)).toBeNull();
     expect(targetFps(59.94)).toBeNull();

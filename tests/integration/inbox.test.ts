@@ -1,4 +1,11 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeTestVideo } from '../../src/server/adapters/fakes/test-media.ts';
@@ -72,6 +79,36 @@ describe('Inbox folder', () => {
     expect(back.inboxPath).toBe(back.defaultInboxPath);
   });
 
+  it('ADD-5.1: a file still growing between two scans waits until its size holds', async () => {
+    const file = join(inbox(), 'growing.mp4');
+    await makeTestVideo(file, { tag: 'g' });
+    const scan = () => h.ctx.services.inbox.scanOnce();
+    expect(await scan()).toBe(0);
+    appendFileSync(file, Buffer.alloc(1024));
+    expect(await scan()).toBe(0);
+    expect(await scan()).toBe(1);
+    await h.drain();
+  });
+
+  it('ADD-5.1: the Inbox is <library>/Inbox unless another folder is chosen', async () => {
+    const s = await h.api<Settings>('GET', '/api/settings');
+    expect(s.defaultInboxPath).toBe(join(s.libraryRoot, 'Inbox'));
+    expect(s.inboxPath).toBe(s.defaultInboxPath);
+  });
+
+  it('ADD-5.3: once another folder is chosen, the default Inbox is no longer scanned', async () => {
+    const other = join(h.base, 'Downloads');
+    mkdirSync(other);
+    await h.api('PATCH', '/api/settings', { inboxPath: other });
+    const stay = join(h.ctx.paths.defaultInbox, 'stay.mp4');
+    await makeTestVideo(stay, { tag: 's' });
+    await makeTestVideo(join(other, 'chosen.mp4'), { tag: 'c' });
+    expect(await scanTwice()).toBe(1);
+    expect(existsSync(stay)).toBe(true);
+    expect(existsSync(join(h.ctx.paths.originals, 'chosen.mp4'))).toBe(true);
+    await h.drain();
+  });
+
   it('ADD-5.1: the Inbox is scanned in the background', async () => {
     h.ctx.startBackground();
     await makeTestVideo(join(inbox(), 'bg.mp4'), { tag: 'bg' });
@@ -109,6 +146,15 @@ describe('Inbox folder', () => {
     await h.api('POST', '/api/originals/remove', { ids: [one!.id] });
     expect((await originals()).originals).toEqual([]);
     expect(existsSync(join(h.ctx.paths.originals, 'b.mp4'))).toBe(false);
+  });
+
+  it('ADD-6.1: each original is listed with its video', async () => {
+    const file = join(h.base, 'a.mp4');
+    await makeTestVideo(file, { tag: 'a' });
+    const id = await h.ctx.services.inbox.importFile(file);
+    await h.drain();
+    const [one] = (await originals()).originals;
+    expect(one).toMatchObject({ fileName: 'a.mp4', videoId: id, videoTitle: 'a' });
   });
 
   it('ADD-6.2, ADD-7.1: a file imported before is not imported again and is listed as already in the library', async () => {
