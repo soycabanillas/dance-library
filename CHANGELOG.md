@@ -3,7 +3,7 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
-## [1.2.1] - 2026-12-18
+## [1.2.1] - 2026-12-19
 
 ### Changed
 
