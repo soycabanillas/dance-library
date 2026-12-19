@@ -17,6 +17,10 @@ environment does that for you, so a new session is one click.
 - **From the phone:** turn on **Remote Control** for the session (or by default in Settings › Code, "Use Remote
   Control from your phone and other devices"). In the Claude app, tap **Code** and pick the session: you can read,
   answer Claude's questions and say "merge" from there. The Mac must be on, with Claude Desktop open.
+- **Notes:** the **Notes** button above the prompt box (or `/notes`) opens a notes pane for the session. Write an idea
+  down while Claude works, then press **To prompt** to put it in the message box when you're ready; nothing in it
+  reaches Claude until you send it. `/notes some idea` saves one without opening the pane. It is a plug-in in
+  `.claude/skills/session-notes/` (its README has the limits).
 
 The labels can move between app versions; the steps stay the same.
 
