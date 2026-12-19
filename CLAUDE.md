@@ -48,7 +48,7 @@ login. The real library is `~/Movies/Dance Library`.
 | `npm run privacy:refresh` | Rebuilds the private denylist (`.git/info/privacy-denylist`) from the running app and Tailscale         |
 | `npm run check:release`   | The app changed → higher version and a changelog section (CI runs it on PRs)                            |
 | `npm run check:pr -- <N>` | Open, CI green and reviewed at its head: ready for "merge" (the merge guard runs it)                    |
-| `npm run health`          | Read-only report on the running app: version, backups, disk, tools, log errors                          |
+| `npm run health`          | Read-only report on the running app: login item, version, backups, disk, tools, log errors              |
 | `npm run deploy`          | Main checkout only, after "merge": preflight, DB copy, install, health checks, tag (`/dl-deploy`)       |
 | `npm run rollback`        | Main checkout only: back to the previous tag, asking about the database (`/dl-rollback`)                |
 | `npm run format`          | Prettier write                                                                                          |

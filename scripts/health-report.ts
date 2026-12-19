@@ -1,12 +1,51 @@
 // Read-only health report of the app running on this Mac (docs/runbook.md › Monthly health check):
 //   npm run health
-// Asks the running app (GET only), reads its log files and lists the release tags. Changes nothing.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+// Asks the running app (GET only), asks launchd about the login item (`launchctl print`, read only), reads the log
+// files and lists the release tags. Changes nothing.
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  statSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Diagnostics } from '../src/shared/types.ts';
-import { healthFindings, summarizeLog } from './lib/health.ts';
-import { getJson, git, production, runningVersion } from './lib/ops.ts';
+import { serviceLogDir } from './launchd/render-plist.ts';
+import {
+  healthFindings,
+  loginItemSummary,
+  parseLaunchctlPrint,
+  serviceLogReport,
+  summarizeLog,
+  type ServiceLogTail,
+} from './lib/health.ts';
+import { getJson, git, printService, production, runningVersion } from './lib/ops.ts';
 import { releaseTags } from './lib/release.ts';
+
+/** The last 32 KB of a file, from the start of a line; null when there is no file, the error when it can't be read. */
+function readTail(path: string): ServiceLogTail | string | null {
+  if (!existsSync(path)) return null;
+  try {
+    const { size, mtime } = statSync(path);
+    const length = Math.min(size, 32 * 1024);
+    const buf = Buffer.alloc(length);
+    const fd = openSync(path, 'r');
+    try {
+      readSync(fd, buf, 0, length, size - length);
+    } finally {
+      closeSync(fd);
+    }
+    let tail = buf.toString('utf8');
+    if (length < size) tail = tail.slice(tail.indexOf('\n') + 1); // drop the cut first line
+    return { bytes: size, modifiedAt: mtime.toISOString(), tail };
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code ?? String(e);
+  }
+}
 
 const prod = production();
 const now = new Date();
@@ -30,6 +69,10 @@ const deployCopies = existsSync(backups)
   ? readdirSync(backups).filter((f) => f.endsWith('.sqlite'))
   : [];
 const latestTag = releaseTags((git('tag', '--list', 'v*') ?? '').split('\n')).at(-1) ?? null;
+// The login item (MAC-1). Its error log is where launchd says; when it isn't loaded, where the install script puts it.
+const loginItem = parseLaunchctlPrint(printService());
+const errLogPath = loginItem.stderrPath ?? join(serviceLogDir(), 'service.err.log');
+const errLog = serviceLogReport(errLogPath, readTail(errLogPath), homedir());
 
 const appUp = health?.ok === true;
 const findings = healthFindings({
@@ -48,11 +91,16 @@ const findings = healthFindings({
   lastToolUpdate: diag?.lastToolUpdate ?? null,
   queueErrors: diag?.queueErrors.length ?? 0,
   log,
+  loginItem,
+  libraryRoot: prod.libraryRoot,
 });
 
 const gb = (n: number | null | undefined) => (n == null ? '?' : `${(n / 1024 ** 3).toFixed(1)} GB`);
 console.log('Dance Library health report');
 console.log(`  App:           ${appUp ? 'answers' : 'DOES NOT ANSWER'} on port ${prod.port}`);
+console.log(`  Login item:    ${loginItemSummary(loginItem)}`);
+console.log(`  Service log:   ${errLog[0]}`);
+for (const line of errLog.slice(1)) console.log(`    | ${line}`);
 console.log(
   `  Version:       ${running ? `${running.version} (${running.commit ?? 'unknown commit'})` : (diag?.appVersion ?? '?')}; latest release ${latestTag ?? 'none'}`,
 );

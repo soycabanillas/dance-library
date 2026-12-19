@@ -1,6 +1,6 @@
 ---
 name: dl-troubleshoot
-description: Find out why the Dance Library app misbehaves on the Mac or a phone - the app doesn't answer, where the logs are and what's normal in them, a phone can't reach it or a new phone needs setting up (Tailscale), a phone runs an older version, the Chrome Keychain prompt. Reads first, changes nothing without the user's OK, and never changes the Tailscale configuration itself. Use when the user reports the app down, a phone problem, a Keychain prompt, or asks about logs.
+description: Find out why the Dance Library app misbehaves on the Mac or a phone - the app doesn't answer (also a release before 1.2.0 that doesn't start after a Mac restart), where the logs are and what's normal in them, a phone can't reach it or a new phone needs setting up (Tailscale), a phone runs an older version, the Chrome Keychain prompt. Reads first, changes nothing without the user's OK, and never changes the Tailscale configuration itself. Use when the user reports the app down, a phone problem, a Keychain prompt, or asks about logs.
 ---
 
 # Troubleshooting
@@ -10,14 +10,39 @@ needs the user's OK in the chat.
 
 ## The app doesn't answer
 
-1. `npm run health` and `curl -s http://127.0.0.1:4747/api/health`.
-2. `launchctl print gui/$(id -u)/com.dancelibrary.app` (read only): loaded? last exit code?
+1. `npm run health` and `curl -s http://127.0.0.1:4747/api/health`. The report also shows the login item (loaded or
+   not, its state and last exit code, from `launchctl print`) and the size and last lines of its error log, and
+   flags a non-zero exit code. Run it from your worktree, up to date with `main`: after a rollback the main checkout
+   holds the older release's copy of the script, which may not show the login item yet.
+2. For more detail, `launchctl print gui/$(id -u)/com.dancelibrary.app` (read only).
 3. The service's own output: `~/Library/Logs/Dance Library/service.err.log` and `service.out.log` (MAC-1; before
    1.2.0 they were in `<library>/logs`). Last exit code 78 with nothing new in them means launchd couldn't open them,
-   so the app never started: check `ls -la@` on that folder and the `StandardOutPath` in the plist.
+   so the app never started: check `ls -la@` on that folder and the `StandardOutPath` in the plist. If they are in
+   `<library>/logs`, see the next section.
 4. With the user's OK, from the main checkout: `sh scripts/launchd/install-login-item.sh` (builds, restarts and
    waits for the app). If it still fails, the last lines of `service.err.log` say why; a code problem becomes
    `/dl-fix-bug`, a bad release `/dl-rollback`.
+
+## A release before 1.2.0 doesn't start after a restart
+
+After a rollback to a release before 1.2.0, the login item writes its own output into the library again
+(`<library>/logs/service.out.log` and `service.err.log`; the library is usually `~/Movies/Dance Library`). Files that
+launchd creates there get a macOS access label (`com.apple.macl`), so after a Mac restart it can't open them: the
+service exits with code 78 every 10 s and the app stays down (MAC-1).
+
+1. Check it's that: `npm run health` from your worktree says the login item writes into the library and last exited
+   with code 78 (or `launchctl print`: `stdout path` in the library, `last exit code = 78`). `ls -la@ "<library>/logs"`
+   shows `com.apple.macl` on the two files.
+2. Tell the user what you found and that the stopgap renames two files and restarts the app. Only with their OK, in
+   `<library>/logs`, rename the two files aside (renamed, not deleted; leave `app.log` and `app.1.log` alone):
+   `mv service.out.log service.out.before-<YYYY-MM-DD>.log` and the same for `service.err.log`.
+3. Reload the service: from the main checkout, `sh scripts/launchd/install-login-item.sh` (the running release's own
+   script: it renders its plist, restarts the service and waits for the app). launchd also retries every 10 s by
+   itself, so the app may already be up. Check with `npm run health`.
+4. This lasts only until the next Mac restart, because launchd creates the new files in the library with the same
+   label. Say so. The lasting fix is running 1.2.0 or later: the fix release that follows the rollback
+   (`/dl-fix-bug`, then `/dl-deploy`, whose deploy checks out `main` again). Until then, repeat steps 2–3 after each
+   restart.
 
 ## Logs
 

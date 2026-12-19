@@ -1,5 +1,5 @@
-// I/O helpers for scripts/deploy.ts and scripts/rollback.ts (docs/process.md § 8). The rules they apply are in
-// scripts/lib/release.ts, which has the unit tests.
+// I/O helpers for scripts/deploy.ts and scripts/rollback.ts (docs/process.md § 8), and scripts/health-report.ts. The
+// rules they apply are in scripts/lib/release.ts and scripts/lib/health.ts, which have the unit tests.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -140,9 +140,19 @@ export function copyDatabase(db: string, dest: string): void {
     throw new Stop(`The copy ${dest} failed its integrity check: ${check ?? 'no answer'}.`);
 }
 
+/** The login item's name for launchctl: gui/<uid>/com.dancelibrary.app. */
+export function launchdService(): string {
+  return `gui/${process.getuid?.() ?? 501}/${SERVICE_LABEL}`;
+}
+
+/** What `launchctl print` says about the login item (read only); null when launchd doesn't know it. */
+export function printService(): string | null {
+  return out('launchctl', ['print', launchdService()]);
+}
+
 /** Stops the login item and waits until launchd no longer knows it (up to 30 s). */
 export function stopService(): void {
-  const service = `gui/${process.getuid?.() ?? 501}/${SERVICE_LABEL}`;
+  const service = launchdService();
   if (out('launchctl', ['print', service]) === null) return;
   out('launchctl', ['bootout', service]);
   for (let i = 0; i < 60; i++) {

@@ -1,6 +1,64 @@
 // Health report rules (docs/runbook.md › Monthly health check). Tooling, so the tests carry no requirement ID.
-import { describe, expect, it } from 'vitest';
-import { healthFindings, summarizeLog, type HealthInput } from '../../scripts/lib/health.ts';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  healthFindings,
+  loginItemFindings,
+  loginItemSummary,
+  parseLaunchctlPrint,
+  serviceLogReport,
+  summarizeLog,
+  type HealthInput,
+} from '../../scripts/lib/health.ts';
+
+let dir = '';
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  dir = '';
+});
+
+/**
+ * What `launchctl print gui/<uid>/com.dancelibrary.app` prints (synthetic, shortened). The service's own fields have
+ * one tab; nested blocks, which have their own `state` and the like, have two.
+ */
+function launchctlPrint(
+  fields: string,
+  logDir = '/Users/someone/Library/Logs/Dance Library',
+): string {
+  return [
+    'gui/501/com.dancelibrary.app = {',
+    '\tactive count = 1',
+    '\tpath = /Users/someone/Library/LaunchAgents/com.dancelibrary.app.plist',
+    '\tresource coalition = {',
+    '\t\tID = 1234',
+    '\t\tstate = active',
+    '\t\tlast exit code = 0',
+    '\t}',
+    '\ttype = LaunchAgent',
+    fields,
+    '',
+    '\targuments = {',
+    '\t\t/opt/homebrew/bin/node',
+    '\t}',
+    `\tstdout path = ${logDir}/service.out.log`,
+    `\tstderr path = ${logDir}/service.err.log`,
+    '\tenvironment = {',
+    '\t\tNODE_ENV => production',
+    '\t}',
+    '\tproperties = keepalive | runatload | inferred program',
+    '}',
+    '',
+  ].join('\n');
+}
+const RUNNING = launchctlPrint(
+  '\tstate = running\n\truns = 1\n\tpid = 4321\n\tlast exit code = (never exited)',
+);
+const EXIT_78_FIELDS = '\tstate = spawn scheduled\n\truns = 52\n\tlast exit code = 78: EX_CONFIG';
+const EXIT_78 = launchctlPrint(EXIT_78_FIELDS);
+const LIBRARY = '/Users/someone/Movies/Dance Library';
 
 const now = new Date('2027-01-01T10:00:00Z');
 const healthy: HealthInput = {
@@ -13,6 +71,8 @@ const healthy: HealthInput = {
   lastToolUpdate: { at: '2026-12-28T10:00:00Z', ok: true },
   queueErrors: 0,
   log: { errors: 0, warnings: 3, lastError: null },
+  loginItem: parseLaunchctlPrint(RUNNING),
+  libraryRoot: LIBRARY,
 };
 
 describe('health report', () => {
@@ -62,5 +122,180 @@ describe('health report', () => {
     expect(healthFindings({ ...healthy, running: null })).toEqual([
       'The app does not answer on this Mac (see docs/runbook.md › Troubleshooting).',
     ]);
+  });
+
+  it('an app that does not answer also gets what launchd says about the login item', () => {
+    expect(
+      healthFindings({ ...healthy, running: null, loginItem: parseLaunchctlPrint(EXIT_78) }),
+    ).toEqual([
+      'The app does not answer on this Mac (see docs/runbook.md › Troubleshooting).',
+      'The login item last exited with code 78: launchd could not set it up, usually because it could not open ' +
+        'its output files (service.out.log, service.err.log), so the app never started ' +
+        '(docs/runbook.md › Troubleshooting).',
+    ]);
+  });
+});
+
+describe('health report: the login item', () => {
+  it('reads the state, pid, runs, last exit and output paths of the service, not of its nested blocks', () => {
+    expect(parseLaunchctlPrint(RUNNING)).toEqual({
+      loaded: true,
+      state: 'running',
+      pid: 4321,
+      runs: 1,
+      lastExitCode: null,
+      lastExit: '(never exited)',
+      lastSignal: null,
+      stdoutPath: '/Users/someone/Library/Logs/Dance Library/service.out.log',
+      stderrPath: '/Users/someone/Library/Logs/Dance Library/service.err.log',
+    });
+    expect(parseLaunchctlPrint(EXIT_78)).toMatchObject({
+      loaded: true,
+      state: 'spawn scheduled',
+      pid: null,
+      runs: 52,
+      lastExitCode: 78,
+      lastExit: '78: EX_CONFIG',
+    });
+    expect(
+      parseLaunchctlPrint(
+        launchctlPrint('\tstate = not running\n\truns = 3\n\tlast terminating signal = Killed: 9'),
+      ),
+    ).toMatchObject({ state: 'not running', lastExitCode: null, lastSignal: 'Killed: 9' });
+  });
+
+  it('launchd not knowing the service means it is not loaded', () => {
+    const item = parseLaunchctlPrint(null);
+    expect(item).toMatchObject({ loaded: false, state: null, lastExitCode: null });
+    expect(loginItemSummary(item)).toBe('NOT LOADED (launchd does not know com.dancelibrary.app)');
+    expect(loginItemFindings(item, LIBRARY)).toEqual([
+      'The login item com.dancelibrary.app is not loaded, so nothing starts the app at login ' +
+        '(docs/runbook.md › Troubleshooting).',
+    ]);
+  });
+
+  it('sums the login item up in one line', () => {
+    expect(loginItemSummary(parseLaunchctlPrint(RUNNING))).toBe(
+      'loaded, running, pid 4321, 1 run(s); never exited',
+    );
+    expect(loginItemSummary(parseLaunchctlPrint(EXIT_78))).toBe(
+      'loaded, spawn scheduled, 52 run(s); last exit code 78: EX_CONFIG',
+    );
+    expect(
+      loginItemSummary(
+        parseLaunchctlPrint(
+          launchctlPrint('\tstate = not running\n\tlast terminating signal = Terminated: 15'),
+        ),
+      ),
+    ).toBe('loaded, not running; last stopped by a signal (Terminated: 15)');
+  });
+
+  it('flags a non-zero last exit code, with 78 explained, and output written into the library', () => {
+    expect(loginItemFindings(parseLaunchctlPrint(RUNNING), LIBRARY)).toEqual([]);
+    expect(
+      loginItemFindings(
+        parseLaunchctlPrint(launchctlPrint('\tstate = running\n\truns = 4\n\tlast exit code = 1')),
+        LIBRARY,
+      ),
+    ).toEqual([
+      'The login item last exited with code 1 (launchd has started it 4 times): the last lines of ' +
+        'service.err.log say why.',
+    ]);
+    // A release before 1.2.0: launchd writes into <library>/logs, and after a restart it can't open those files.
+    expect(
+      loginItemFindings(
+        parseLaunchctlPrint(launchctlPrint(EXIT_78_FIELDS, `${LIBRARY}/logs`)),
+        `${LIBRARY}/`,
+      ),
+    ).toEqual([
+      expect.stringMatching(
+        /^The login item last exited with code 78: launchd could not set it up/,
+      ),
+      'The login item writes its own output into the library, as releases before 1.2.0 did: after the next Mac ' +
+        'restart it may not start (exit code 78). Running 1.2.0 or later fixes it (docs/runbook.md › Troubleshooting).',
+    ]);
+    // A folder whose name only starts like the library's is not inside it.
+    expect(
+      loginItemFindings(
+        parseLaunchctlPrint(launchctlPrint('\tstate = running', `${LIBRARY} logs`)),
+        LIBRARY,
+      ),
+    ).toEqual([]);
+  });
+
+  it('shows where the error log is, its size, and its last lines', () => {
+    const home = '/Users/someone';
+    const path = `${home}/Library/Logs/Dance Library/service.err.log`;
+    expect(serviceLogReport(path, null, home)).toEqual([
+      '~/Library/Logs/Dance Library/service.err.log: none yet',
+    ]);
+    expect(serviceLogReport(path, 'EACCES', home)).toEqual([
+      "~/Library/Logs/Dance Library/service.err.log: can't be read (EACCES)",
+    ]);
+    expect(
+      serviceLogReport(path, { bytes: 0, modifiedAt: '2027-01-01T09:00:00.000Z', tail: '' }, home),
+    ).toEqual([
+      '~/Library/Logs/Dance Library/service.err.log, 0 B, last changed 2027-01-01T09:00:00.000Z; empty',
+    ]);
+    const lines = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`);
+    lines[11] = 'x'.repeat(250);
+    const tail = `${lines.join('\n')}\n\n`;
+    expect(
+      serviceLogReport(
+        '/elsewhere/service.err.log',
+        { bytes: 3000, modifiedAt: 'then', tail },
+        home,
+      ),
+    ).toEqual([
+      '/elsewhere/service.err.log, 2.9 KB, last changed then; its last 10 line(s):',
+      ...lines.slice(2, 11),
+      `${'x'.repeat(200)}…`,
+    ]);
+  });
+
+  it('npm run health asks launchd (print only) and reads the error log where launchd says it is', () => {
+    // The real script, with a fake launchctl first on PATH, a temp home and library, and a port nobody listens on.
+    // The real launchd service, the real logs and the running app are never touched.
+    dir = mkdtempSync(join(tmpdir(), 'dl-health-'));
+    const home = join(dir, 'home');
+    const bin = join(dir, 'bin');
+    const logs = join(home, 'Library', 'Logs', 'Dance Library');
+    mkdirSync(bin);
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(
+      join(logs, 'service.err.log'),
+      Array.from({ length: 15 }, (_, i) => `err ${i + 1}`).join('\n') + '\n',
+    );
+    writeFileSync(join(dir, 'print.txt'), launchctlPrint(EXIT_78_FIELDS, logs));
+    writeFileSync(
+      join(bin, 'launchctl'),
+      `#!/bin/sh\necho "$*" >> "${dir}/calls"\ncat "${dir}/print.txt"\n`,
+      { mode: 0o755 },
+    );
+    const run = spawnSync(process.execPath, ['scripts/health-report.ts'], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:/usr/bin:/bin`,
+        HOME: home,
+        DL_LIBRARY_ROOT: join(dir, 'library'),
+        DL_PORT: '9',
+      },
+      timeout: 30_000,
+    });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain('DOES NOT ANSWER');
+    expect(run.stdout).toContain(
+      'Login item:    loaded, spawn scheduled, 52 run(s); last exit code 78: EX_CONFIG',
+    );
+    expect(run.stdout).toContain(
+      'Service log:   ~/Library/Logs/Dance Library/service.err.log, 96 B, last changed ',
+    );
+    expect(run.stdout).toContain('its last 10 line(s):\n    | err 6\n');
+    expect(run.stdout).toContain('    | err 15\n');
+    expect(run.stdout).not.toContain('| err 5\n');
+    expect(run.stdout).toContain('The login item last exited with code 78');
+    expect(readFileSync(join(dir, 'calls'), 'utf8')).toBe(
+      `print gui/${process.getuid?.() ?? 501}/com.dancelibrary.app\n`,
+    );
   });
 });
