@@ -94,8 +94,8 @@ export function healthFindings(h: HealthInput): string[] {
 // The login item (MAC-1): what launchd says about it, and its own error output
 
 /**
- * What `launchctl print gui/<uid>/com.dancelibrary.app` gave: its text; null when launchd doesn't know the service
- * (exit 113, "Could not find service"); or what else went wrong (launchctl missing, another error).
+ * What `launchctl print gui/<uid>/com.dancelibrary.app` gave: its text; null when launchd says it doesn't know the
+ * service ("Could not find service"); or what else went wrong (launchctl missing, another error, whatever its code).
  */
 export type LaunchctlPrint = string | null | { error: string };
 

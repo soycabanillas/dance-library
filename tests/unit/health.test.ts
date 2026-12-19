@@ -456,6 +456,10 @@ describe('health report: the login item', () => {
     // The window holds only the end of one long last line: kept, marked as cut, rather than shown as empty.
     writeFileSync(file, `first\n${'y'.repeat(30)}\n`);
     expect(readTail(file, 12)).toMatchObject({ bytes: 37, tail: `…${'y'.repeat(11)}\n` });
+    // Only blank lines after the cut line: the cut line is kept too, so the report shows it rather than "empty".
+    writeFileSync(file, `first\n${'y'.repeat(30)}\n \n\n`);
+    expect(readTail(file, 12)).toMatchObject({ bytes: 40, tail: `…${'y'.repeat(8)}\n \n\n` });
+    expect(serviceLogReport(file, readTail(file, 12), '').slice(1)).toEqual([`…${'y'.repeat(8)}`]);
     expect(readTail(dir)).toBe('EISDIR');
   });
 });

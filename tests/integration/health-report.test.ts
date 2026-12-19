@@ -19,7 +19,8 @@ afterEach(() => {
 
 /**
  * A fake launchctl in a temp folder. It logs its arguments to `<dir>/calls` and answers what `answer()` set: the
- * text of `print` (exit 0), launchd's answer for an unknown service (exit 113), or another error (exit 5). Beside it
+ * text of `print` (exit 0), launchd's answer for an unknown service (exit 113), or another error (exit 5 unless
+ * `answer()` names the code). Beside it
  * a fake ps logs to `<dir>/ps-calls` and prints `<dir>/etime.txt` (exit 1 without it, as for a gone process), so the
  * real ps is never asked about a made-up pid.
  */
@@ -32,7 +33,7 @@ function fakeLaunchctl(): { home: string; library: string; bin: string } {
     [
       '#!/bin/sh',
       `echo "$*" >> "${dir}/calls"`,
-      `if [ -f "${dir}/error.txt" ]; then cat "${dir}/error.txt" >&2; exit 5; fi`,
+      `if [ -f "${dir}/error.txt" ]; then cat "${dir}/error.txt" >&2; exit "$(cat "${dir}/status.txt")"; fi`,
       `[ -f "${dir}/print.txt" ] || { echo "Bad request." >&2; echo "Could not find service" >&2; exit 113; }`,
       `cat "${dir}/print.txt"`,
       '',
@@ -53,15 +54,18 @@ function fakeLaunchctl(): { home: string; library: string; bin: string } {
   return { home: join(dir, 'home'), library: join(dir, 'library'), bin };
 }
 
-function answer(print: LaunchctlPrint): void {
+function answer(print: LaunchctlPrint, status = 5): void {
   if (typeof print === 'string') writeFileSync(join(dir, 'print.txt'), print);
-  else if (print) writeFileSync(join(dir, 'error.txt'), `${print.error}\n`);
+  else if (print) {
+    writeFileSync(join(dir, 'error.txt'), `${print.error}\n`);
+    writeFileSync(join(dir, 'status.txt'), `${status}\n`);
+  }
 }
 
 const service = `gui/${process.getuid?.() ?? 501}/com.dancelibrary.app`;
 
 describe('npm run health: the login item', () => {
-  it('asks launchctl print only, and tells an unknown service from another failure', () => {
+  it('asks launchctl print only, and tells an unknown service from another failure, whatever its exit code', () => {
     const { bin } = fakeLaunchctl();
     const path = process.env.PATH;
     process.env.PATH = `${bin}:${path ?? ''}`;
@@ -72,10 +76,16 @@ describe('npm run health: the login item', () => {
       expect(printService()).toBeNull();
       answer({ error: 'Operation not permitted' });
       expect(printService()).toEqual({ error: 'Operation not permitted' });
+      // Exit 113 is not enough to call it unknown: only launchd's "Could not find service" is. The error skips
+      // launchd's bare "Bad request." line, so it says what went wrong.
+      answer({ error: 'Bad request.\nSomething else went wrong' }, 113);
+      expect(printService()).toEqual({ error: 'Something else went wrong' });
+      answer({ error: 'Bad request.\nCould not find domain for user gui: 99999' }, 112);
+      expect(printService()).toEqual({ error: 'Could not find domain for user gui: 99999' });
     } finally {
       process.env.PATH = path;
     }
-    expect(readFileSync(join(dir, 'calls'), 'utf8')).toBe(`print ${service}\n`.repeat(3));
+    expect(readFileSync(join(dir, 'calls'), 'utf8')).toBe(`print ${service}\n`.repeat(5));
   });
 
   it('asks ps how long a process has been up, and gets null when ps cannot tell', () => {

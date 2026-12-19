@@ -155,8 +155,8 @@ export function launchdService(): string {
 }
 
 /**
- * What `launchctl print` says about the login item (read only): its text; null when launchd doesn't know it (exit
- * 113, "Could not find service"); otherwise what went wrong, so the report doesn't call it "not loaded".
+ * What `launchctl print` says about the login item (read only): its text; null only when launchd says it doesn't know
+ * it ("Could not find service", exit 113); otherwise what went wrong, so the report doesn't call it "not loaded".
  */
 export function printService(): LaunchctlPrint {
   const r = spawnSync('launchctl', ['print', launchdService()], {
@@ -165,10 +165,17 @@ export function printService(): LaunchctlPrint {
     timeout: 10_000,
   });
   if (r.status === 0) return r.stdout.trim();
-  if (r.status === 113 || /could not find service/i.test(r.stderr ?? '')) return null;
   if (r.error) return { error: (r.error as NodeJS.ErrnoException).code ?? r.error.message };
-  const said = `${r.stderr ?? ''}\n${r.stdout ?? ''}`.trim().split('\n')[0];
-  return { error: said || `exit ${r.status ?? r.signal}` };
+  const said = `${r.stderr ?? ''}\n${r.stdout ?? ''}`
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (said.some((l) => /could not find service/i.test(l))) return null;
+  // launchctl starts most errors with a bare "Bad request.": the line after it says what went wrong.
+  return {
+    error:
+      said.find((l) => !/^bad request\.?$/i.test(l)) ?? said[0] ?? `exit ${r.status ?? r.signal}`,
+  };
 }
 
 /**
@@ -207,11 +214,11 @@ export function readTail(path: string, maxBytes = 32 * 1024): ServiceLogTail | s
     const bytes = buf.subarray(0, read);
     let tail = bytes.subarray(start > 0 ? 1 : 0).toString('utf8');
     if (start > 0 && bytes[0] !== 0x0a) {
-      // The window starts inside a line: drop that part. When nothing would be left (the window holds only the end of
-      // one long line), keep it, marked as cut, without the character the cut split.
+      // The window starts inside a line: drop that part. When nothing but blank lines would be left (the window holds
+      // only the end of one long line), keep it, marked as cut, without the character the cut split.
       const nl = tail.indexOf('\n');
       const rest = nl >= 0 ? tail.slice(nl + 1) : '';
-      tail = rest !== '' ? rest : `…${tail.replace(/^\uFFFD+/, '')}`;
+      tail = rest.trim() !== '' ? rest : `…${tail.replace(/^\uFFFD+/, '')}`;
     }
     return { bytes: size, modifiedAt: mtime.toISOString(), tail };
   } catch (e) {
