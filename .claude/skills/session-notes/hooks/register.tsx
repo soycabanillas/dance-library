@@ -4,6 +4,10 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Note } from '../types'
 
 const PANE = 'session-notes'
+// How long a session start waits for its notes to load. A load waits in turn
+// behind any change still being saved; past this the session starts anyway,
+// and the pane redraws when the load lands.
+const START_WAIT_MS = 2000
 const TITLE = 'Notes'
 
 // What the pane and the band draw from. The store below is the copy that
@@ -63,8 +67,8 @@ const inTurn = <T,>(run: () => Promise<T>): Promise<T> => {
 // empty and nothing is written.
 const reload = ($: EngineInterface): Promise<void> =>
   inTurn(async () => {
-    await update($, isLoaded, () => false)
     try {
+      await update($, isLoaded, () => false)
       await load($)
     } catch {
       await update($, notes, () => [])
@@ -108,11 +112,12 @@ const change = (
     return true
   })
 
-const add = async ($: EngineInterface, text: string): Promise<void> => {
+// Resolves to whether the note was added and saved.
+const add = async ($: EngineInterface, text: string): Promise<boolean> => {
   const trimmed = text.trim()
 
   if (trimmed === '') {
-    return
+    return false
   }
   const now = await $.clock.now()
   const isAdded = await change($, list => {
@@ -132,6 +137,8 @@ const add = async ($: EngineInterface, text: string): Promise<void> => {
   if (isAdded) {
     await update($, saves, count => count + 1)
   }
+
+  return isAdded
 }
 
 // An edit left blank changes nothing: deleting is its own button.
@@ -194,7 +201,10 @@ export const register: Register = on => {
     } catch {
       $.ui.toast('Notes: the /notes command could not be added.')
     }
-    await reload($)
+    await Promise.race([
+      reload($).catch(() => undefined),
+      $.clock.sleep(START_WAIT_MS).catch(() => undefined),
+    ])
 
     return next(e)
   })
@@ -202,9 +212,12 @@ export const register: Register = on => {
   on('command.run', { command: 'notes' }, async ($, e) => {
     // `/notes some idea` writes the idea down without opening anything.
     if (e.args.trim() !== '') {
-      await add($, e.args)
+      const isAdded = await add($, e.args)
 
-      return { text: 'Note saved.', isTextDisplayOnly: true }
+      return {
+        text: isAdded ? 'Note saved.' : 'The note could not be saved.',
+        isTextDisplayOnly: true,
+      }
     }
     await open($)
 

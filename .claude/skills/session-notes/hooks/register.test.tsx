@@ -50,6 +50,17 @@ const engine = (
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: box.session }))
   on('clock.now', () => ({ value: 1000 }))
+  // A real wait, kept short: the mod waits at most this long for a load.
+  on('clock.sleep', async () => {
+    const { setTimeout: later } = globalThis as unknown as {
+      setTimeout: (run: () => void, ms: number) => unknown
+    }
+    await new Promise<void>(resolve => {
+      later(resolve, 20)
+    })
+
+    return { value: undefined }
+  })
   on('store.get', (_, e) => {
     if (box.isStoreBroken) {
       throw new Error('locked')
@@ -485,4 +496,28 @@ test('a new session whose notes cannot be read shows none of the last session\'s
 
   expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
   await ui.unmount()
+})
+
+test('"/notes some idea" says so when the note could not be saved', async ($, on) => {
+  const box = engine(on, {})
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  box.isWriteBroken = true
+
+  const result = await $.command.run(NOTES('buy milk'))
+
+  expect(result.text).toBe('The note could not be saved.')
+})
+
+test('a session start does not wait for a note still being saved', async ($, on) => {
+  const kept: Kept = {}
+  const box = engine(on, kept)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  box.hold = new Promise<void>(() => {})
+  const stuck = $.command.run(NOTES('stuck')).catch(() => undefined)
+
+  const started = await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(started.cwd).toBe('/')
+  void stuck
 })
