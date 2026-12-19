@@ -42,10 +42,10 @@ export interface HealthInput {
   loginItem: LoginItem;
   /** The production library, to tell a login item that writes its output into it (releases before 1.2.0). */
   libraryRoot: string;
-  /** The output paths of the login item's plist in ~/Library/LaunchAgents, for when launchd doesn't know it. */
+  /** The output paths of the login item's plist in ~/Library/LaunchAgents, which launchd loads at the next login. */
   plist: PlistOutput;
-  /** When the login item's error log last changed (ISO); null when there is none. */
-  errLogChangedAt: string | null;
+  /** How long the login item's running process has been up, in seconds; null when unknown or not running. */
+  uptimeSeconds: number | null;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -58,8 +58,7 @@ export function healthFindings(h: HealthInput): string[] {
   const service = loginItemFindings(h.loginItem, {
     libraryRoot: h.libraryRoot,
     plist: h.plist,
-    errLogChangedAt: h.errLogChangedAt,
-    now: h.now,
+    uptimeSeconds: h.uptimeSeconds,
   });
   if (!h.running)
     return [
@@ -156,8 +155,8 @@ export function parseLaunchctlPrint(print: LaunchctlPrint): LoginItem {
 const TROUBLESHOOTING = 'docs/runbook.md › Troubleshooting';
 const EXPLAIN_78 =
   'launchd could not set it up, usually because it could not open its output files, service.out.log and service.err.log';
-/** A crash loop whose error log hasn't changed for this long is an old one. */
-const OLD_LOOP_DAYS = 7;
+/** A crash loop counted while the service runs is an old one when this run has been up this long. */
+const OLD_LOOP_SECONDS = 24 * 60 * 60;
 
 /** The output paths a login item plist names; null where it names none. */
 export interface PlistOutput {
@@ -168,11 +167,10 @@ export interface PlistOutput {
 /** What the login item's findings need besides what launchd says. */
 export interface LoginItemContext {
   libraryRoot: string;
-  /** The plist's output paths, read when launchd doesn't know the service. */
+  /** The output paths of the plist on disk, which launchd loads at the next login. */
   plist: PlistOutput;
-  /** When the error log last changed (ISO); null when there is none. */
-  errLogChangedAt: string | null;
-  now: Date;
+  /** How long the running process has been up, in seconds; null when unknown or not running. */
+  uptimeSeconds: number | null;
 }
 
 /**
@@ -180,25 +178,32 @@ export interface LoginItemContext {
  * well (or hasn't ended). launchd keeps the last exit code or signal, and the run count, until the service is loaded
  * again, so while the service runs they may be old:
  * - after one restart, they belong to an earlier run: a note;
- * - after more, it may be a crash loop caught while it was up, unless the error log hasn't changed for a week: then
- *   an old one, a note;
+ * - after more, it may be a crash loop caught while it was up, unless this run has been up for a day or more: then
+ *   an old one (a few restarts by hand count the same way), a note;
  * - a signal after at most one restart is what stopping it by hand looks like: not flagged.
  * The two notes say "earlier" or "old"; `/dl-maintenance` puts every other finding under "Needs you".
  */
 export function loginItemFindings(item: LoginItem, ctx: LoginItemContext): string[] {
-  if (item.loaded === null)
-    return [
-      `launchd could not be asked about the login item (launchctl print: ${item.error ?? 'failed'}), so this ` +
-        `report can't tell whether it is loaded: try \`launchctl print gui/$(id -u)/com.dancelibrary.app\` (${TROUBLESHOOTING}).`,
-    ];
   const out: string[] = [];
-  if (!item.loaded)
+  const byHand = `\`launchctl print gui/$(id -u)/com.dancelibrary.app\``;
+  if (item.loaded === null)
+    out.push(
+      `launchd could not be asked about the login item (launchctl print: ${item.error ?? 'failed'}), so this ` +
+        `report can't tell whether it is loaded: try ${byHand} (${TROUBLESHOOTING}).`,
+    );
+  else if (!item.loaded)
     out.push(
       `The login item com.dancelibrary.app is not loaded, so nothing starts the app at login (${TROUBLESHOOTING}).`,
     );
+  else if (item.state === null)
+    out.push(
+      `launchd knows the login item, but this report could not read its state from launchctl print: try ` +
+        `${byHand} (${TROUBLESHOOTING}).`,
+    );
   else {
     const code = item.lastExitCode;
-    const signal = code === null ? item.lastSignal : null;
+    // A signal counts unless a non-zero exit code says more.
+    const signal = code ? null : item.lastSignal;
     const runs = item.runs ?? 0;
     const running = item.state === 'running';
     const ended = code
@@ -206,15 +211,12 @@ export function loginItemFindings(item: LoginItem, ctx: LoginItemContext): strin
       : signal
         ? `was stopped by a signal (${signal})`
         : null;
-    const quietDays =
-      ctx.errLogChangedAt === null
-        ? null
-        : Math.floor((ctx.now.getTime() - Date.parse(ctx.errLogChangedAt)) / DAY);
-    if (ended && running && runs > 2 && quietDays !== null && quietDays >= OLD_LOOP_DAYS)
+    const up = ctx.uptimeSeconds;
+    if (ended && running && runs > 2 && up !== null && up >= OLD_LOOP_SECONDS)
       out.push(
-        `The login item runs, and an old run ${ended}: launchd has started it ${runs} times, but service.err.log ` +
-          `hasn't changed for ${quietDays} days, so that was probably an old crash loop (the count and code stay ` +
-          `until the service is reloaded; ${TROUBLESHOOTING}).`,
+        `The login item runs, and an old run ${ended}: launchd has started it ${runs} times, but this run has ` +
+          `been up for ${Math.floor(up / OLD_LOOP_SECONDS)} day(s), so that was probably an old crash loop or ` +
+          `restarts by hand (the count and code stay until the service is reloaded; ${TROUBLESHOOTING}).`,
       );
     else if (ended && running && runs > 2)
       out.push(
@@ -236,16 +238,16 @@ export function loginItemFindings(item: LoginItem, ctx: LoginItemContext): strin
           `${runs > 1 ? ` (launchd has started it ${runs} times)` : ''}: the last lines of service.err.log may say ` +
           `why (${TROUBLESHOOTING}).`,
       );
-    else if (!ended && item.state !== null && !running)
+    else if (!ended && !running)
       out.push(
         `The login item is loaded but not running (launchd says "${item.state}"), although its last run ended ` +
           `well: the last lines of service.err.log may say why (${TROUBLESHOOTING}).`,
       );
   }
-  // Where it writes its own output: launchd's word when it knows the service, else the plist it would load at login.
-  const paths = item.loaded
-    ? [item.stdoutPath, item.stderrPath]
-    : [ctx.plist.stdout, ctx.plist.stderr];
+  // Where it will write its own output after the next login: the plist on disk, which launchd loads then; launchd's
+  // own paths only when the plist names none (or can't be read).
+  const fromPlist = [ctx.plist.stdout, ctx.plist.stderr].filter((p) => p !== null);
+  const paths = fromPlist.length > 0 ? fromPlist : [item.stdoutPath, item.stderrPath];
   const root = ctx.libraryRoot.replace(/\/+$/, '');
   if (paths.some((p) => p?.startsWith(`${root}/`)))
     out.push(
@@ -262,11 +264,13 @@ export function loginItemSummary(item: LoginItem): string {
   const parts = [item.state ?? 'state unknown'];
   if (item.pid !== null) parts.push(`pid ${item.pid}`);
   if (item.runs !== null) parts.push(`${item.runs} run(s)`);
-  const exit =
-    item.lastExitCode !== null
-      ? `last exit code ${item.lastExit}`
-      : item.lastSignal
-        ? `last stopped by a signal (${item.lastSignal})`
+  // A signal counts unless a non-zero exit code says more, as in the findings.
+  const exit = item.lastExitCode
+    ? `last exit code ${item.lastExit}`
+    : item.lastSignal
+      ? `last stopped by a signal (${item.lastSignal})`
+      : item.lastExitCode === 0
+        ? `last exit code ${item.lastExit}`
         : item.lastExit && item.lastExit !== '(never exited)'
           ? `last exit code: ${item.lastExit}` // a text this script doesn't know: shown as launchd wrote it
           : 'never exited';
@@ -275,7 +279,7 @@ export function loginItemSummary(item: LoginItem): string {
 
 /**
  * The `StandardOutPath` and `StandardErrorPath` of a login item plist (`~/Library/LaunchAgents/com.dancelibrary.app
- * .plist`), for when launchd doesn't know the service: a release before 1.2.0 wrote them into the library.
+ * .plist`), which launchd loads at the next login: a release before 1.2.0 wrote them into the library.
  */
 export function plistOutput(xml: string | null): PlistOutput {
   const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -284,6 +288,16 @@ export function plistOutput(xml: string | null): PlistOutput {
     return m ? m[1]!.replace(/&(amp|lt|gt|quot|apos);/g, (_, e: string) => entities[e]!) : null;
   };
   return { stdout: value('StandardOutPath'), stderr: value('StandardErrorPath') };
+}
+
+/** Seconds from `ps -o etime=` (`[[dd-]hh:]mm:ss`); null for anything else. */
+export function parseElapsed(etime: string | null): number | null {
+  const m = /^\s*(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s*$/.exec(etime ?? '');
+  if (!m) return null;
+  const [, days, hours, minutes, seconds] = m;
+  return (
+    ((Number(days ?? 0) * 24 + Number(hours ?? 0)) * 60 + Number(minutes)) * 60 + Number(seconds)
+  );
 }
 
 /** The end of the login item's error log, as read from disk. */

@@ -13,12 +13,11 @@ answers, don't trigger the Keychain prompt, and put everything that needs the us
 
 1. **Health:** `npm run health` (read only): the app answers, the login item (loaded, its state and last exit
    code) and the end of its error log, the version it runs against the latest release, backup age, disk free,
-   download tools and their weekly update, failed jobs, errors in the app log. These go under "Needs you", with
-   `/dl-troubleshoot`: a login item that is not loaded, or that launchd couldn't be asked about; one loaded but not
-   running; one that runs, whose last run ended badly (an exit code or a signal) and that launchd has started more
-   than twice, while its error log changed in the last week (it may keep crashing). Two findings are notes in the
-   report, not "Needs you": "an earlier run" (it runs again after one restart) and "an old run" (an old crash loop,
-   its error log quiet for a week): launchd keeps the count and the code until the service is reloaded.
+   download tools and their weekly update, failed jobs, errors in the app log. Every login item finding goes under
+   "Needs you", with `/dl-troubleshoot` (not loaded, launchd couldn't be asked, its state unreadable, loaded but not
+   running, a bad last run, a possible crash loop, output into the library), except two notes for the report: "an
+   earlier run" (it runs again after one restart) and "an old run" (an old crash loop or restarts by hand: this run
+   has been up for a day or more). launchd keeps the count and the code until the service is reloaded.
 2. **Live tests:** `npm run test:live` (real yt-dlp against public YouTube, a few MB). Not `DL_LIVE_ACCOUNTS=1`:
    that asks the Keychain, so it runs only when the user is there and asks for it. If they fail, follow
    `/dl-fix-downloads` steps 1–3 for the report, without changing anything.

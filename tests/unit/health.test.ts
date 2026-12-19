@@ -7,6 +7,7 @@ import {
   healthFindings,
   loginItemFindings,
   loginItemSummary,
+  parseElapsed,
   parseLaunchctlPrint,
   plistOutput,
   serviceLogReport,
@@ -27,13 +28,13 @@ afterEach(() => {
 const LIBRARY = '/Users/someone/Movies/Dance Library';
 
 const now = new Date('2027-01-01T10:00:00Z');
-/** No plist paths (launchd knows the service) and no error log. */
+/** A plist that names no paths, and no uptime. */
 const CTX: LoginItemContext = {
   libraryRoot: LIBRARY,
   plist: { stdout: null, stderr: null },
-  errLogChangedAt: null,
-  now,
+  uptimeSeconds: null,
 };
+const HOUR = 60 * 60;
 const healthy: HealthInput = {
   now,
   running: { version: '1.1.0', commit: 'abc1234' },
@@ -47,7 +48,7 @@ const healthy: HealthInput = {
   loginItem: parseLaunchctlPrint(RUNNING),
   libraryRoot: LIBRARY,
   plist: { stdout: null, stderr: null },
-  errLogChangedAt: null,
+  uptimeSeconds: null,
 };
 
 describe('health report', () => {
@@ -177,6 +178,21 @@ describe('health report: the login item', () => {
         ),
       ),
     ).toBe('loaded, not running; last stopped by a signal (Terminated: 15)');
+    // A signal next to "last exit code = 0" is how that run ended.
+    expect(
+      loginItemSummary(
+        parseLaunchctlPrint(
+          launchctlPrint(
+            '\tstate = not running\n\tlast exit code = 0\n\tlast terminating signal = Killed: 9',
+          ),
+        ),
+      ),
+    ).toBe('loaded, not running; last stopped by a signal (Killed: 9)');
+    expect(
+      loginItemSummary(
+        parseLaunchctlPrint(launchctlPrint('\tstate = not running\n\tlast exit code = 0')),
+      ),
+    ).toBe('loaded, not running; last exit code 0');
     // A text this script doesn't know is shown as launchd wrote it, not as "never exited".
     expect(
       loginItemSummary(
@@ -211,17 +227,33 @@ describe('health report: the login item', () => {
     ).toEqual([
       expect.stringMatching(/^The login item runs right now, but launchd has started it 5 times/),
     ]);
-    // The same, but the error log hasn't changed for a week: an old crash loop (launchd keeps the count).
+    // The same, but this run has been up for a day or more: an old crash loop (launchd keeps the count), however
+    // quiet or busy the error log.
     const loop = parseLaunchctlPrint(
       launchctlPrint('\tstate = running\n\tpid = 7\n\truns = 9\n\tlast exit code = 1'),
     );
-    expect(loginItemFindings(loop, { ...CTX, errLogChangedAt: '2026-12-22T09:00:00Z' })).toEqual([
-      'The login item runs, and an old run exited with code 1: launchd has started it 9 times, but ' +
-        "service.err.log hasn't changed for 10 days, so that was probably an old crash loop (the count and code " +
-        'stay until the service is reloaded; docs/runbook.md › Troubleshooting).',
+    expect(loginItemFindings(loop, { ...CTX, uptimeSeconds: 3 * 24 * HOUR + 5 })).toEqual([
+      'The login item runs, and an old run exited with code 1: launchd has started it 9 times, but this run has ' +
+        'been up for 3 day(s), so that was probably an old crash loop or restarts by hand (the count and code stay ' +
+        'until the service is reloaded; docs/runbook.md › Troubleshooting).',
     ]);
-    expect(loginItemFindings(loop, { ...CTX, errLogChangedAt: '2026-12-31T09:00:00Z' })).toEqual([
+    expect(loginItemFindings(loop, { ...CTX, uptimeSeconds: 23 * HOUR })).toEqual([
       expect.stringMatching(/^The login item runs right now, but launchd has started it 9 times/),
+    ]);
+    // Three restarts by hand long ago (a signal each) are an old run too.
+    expect(
+      loginItemFindings(
+        parseLaunchctlPrint(
+          launchctlPrint(
+            '\tstate = running\n\tpid = 7\n\truns = 4\n\tlast terminating signal = Terminated: 15',
+          ),
+        ),
+        { ...CTX, uptimeSeconds: 24 * HOUR },
+      ),
+    ).toEqual([
+      expect.stringMatching(
+        /^The login item runs, and an old run was stopped by a signal \(Terminated: 15\)/,
+      ),
     ]);
     // Running after one restart: launchd keeps the last exit code until the service is reloaded, so it is a past run.
     expect(findings('\tstate = running\n\tpid = 7\n\truns = 2\n\tlast exit code = 1')).toEqual([
@@ -246,9 +278,33 @@ describe('health report: the login item', () => {
       'The login item is loaded but not running (launchd says "not running"), although its last run ended well: ' +
         'the last lines of service.err.log may say why (docs/runbook.md › Troubleshooting).',
     ]);
+    // A signal next to "last exit code = 0" is a bad ending.
+    expect(
+      findings(
+        '\tstate = not running\n\truns = 3\n\tlast exit code = 0\n\tlast terminating signal = Killed: 9',
+      ),
+    ).toEqual([
+      "The login item's last run was stopped by a signal (Killed: 9) and it is not running (launchd has started " +
+        'it 3 times): the last lines of service.err.log may say why (docs/runbook.md › Troubleshooting).',
+    ]);
+    // launchd answered, but its state can't be read: said so, rather than guessed.
+    expect(findings('\truns = 3\n\tlast exit code = 1')).toEqual([
+      'launchd knows the login item, but this report could not read its state from launchctl print: try ' +
+        '`launchctl print gui/$(id -u)/com.dancelibrary.app` (docs/runbook.md › Troubleshooting).',
+    ]);
   });
 
-  it('flags a login item that writes its output into the library, loaded or only in its plist', () => {
+  it('reads how long the running process has been up from ps', () => {
+    expect(parseElapsed('   00:07')).toBe(7);
+    expect(parseElapsed('12:34')).toBe(12 * 60 + 34);
+    expect(parseElapsed('05:12:34\n')).toBe((5 * 60 + 12) * 60 + 34);
+    expect(parseElapsed('3-04:05:06')).toBe(((3 * 24 + 4) * 60 + 5) * 60 + 6);
+    expect(parseElapsed('')).toBeNull();
+    expect(parseElapsed(null)).toBeNull();
+    expect(parseElapsed('ELAPSED')).toBeNull();
+  });
+
+  it('flags a login item that will write its output into the library after the next login', () => {
     const LIBRARY_PATHS = {
       stdout: `${LIBRARY}/logs/service.out.log`,
       stderr: `${LIBRARY}/logs/service.err.log`,
@@ -257,6 +313,7 @@ describe('health report: the login item', () => {
       'The login item writes its own output into the library, as releases before 1.2.0 did: after the next Mac ' +
       'restart it may not start (exit code 78). Running 1.2.0 or later fixes it (docs/runbook.md › Troubleshooting).';
     // A release before 1.2.0: launchd writes into <library>/logs, and after a restart it can't open those files.
+    // With a plist that names no paths (or can't be read), launchd's own paths count.
     expect(
       loginItemFindings(parseLaunchctlPrint(launchctlPrint(EXIT_78_FIELDS, `${LIBRARY}/logs`)), {
         ...CTX,
@@ -273,10 +330,31 @@ describe('health report: the login item', () => {
       expect.stringMatching(/^The login item com.dancelibrary.app is not loaded/),
       intoLibrary,
     ]);
-    // While launchd knows it, its own paths count, not the plist's.
+    // The plist on disk is what launchd loads at the next login, so it counts over the paths loaded now: a plist
+    // that says the library is flagged while the loaded paths are fine...
     expect(
       loginItemFindings(parseLaunchctlPrint(RUNNING), { ...CTX, plist: LIBRARY_PATHS }),
+    ).toEqual([intoLibrary]);
+    // ...and loaded paths in the library are not, once the plist on disk says elsewhere.
+    expect(
+      loginItemFindings(
+        parseLaunchctlPrint(launchctlPrint('\tstate = running', `${LIBRARY}/logs`)),
+        {
+          ...CTX,
+          plist: {
+            stdout: '/Users/someone/Library/Logs/Dance Library/service.out.log',
+            stderr: '/Users/someone/Library/Logs/Dance Library/service.err.log',
+          },
+        },
+      ),
     ).toEqual([]);
+    // When launchd can't be asked, the plist is still checked.
+    expect(
+      loginItemFindings(parseLaunchctlPrint({ error: 'Operation not permitted' }), {
+        ...CTX,
+        plist: LIBRARY_PATHS,
+      }),
+    ).toEqual([expect.stringMatching(/^launchd could not be asked/), intoLibrary]);
     // A folder whose name only starts like the library's is not inside it.
     expect(
       loginItemFindings(

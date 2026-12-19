@@ -10,6 +10,7 @@ import { serviceLogDir } from './launchd/render-plist.ts';
 import {
   healthFindings,
   loginItemSummary,
+  parseElapsed,
   parseLaunchctlPrint,
   plistOutput,
   serviceLogReport,
@@ -19,6 +20,7 @@ import {
   getJson,
   git,
   printService,
+  processElapsed,
   production,
   readTail,
   runningVersion,
@@ -64,8 +66,12 @@ const plist = plistOutput(
   readIfPossible(join(homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`)),
 );
 const errLogPath = loginItem.stderrPath ?? plist.stderr ?? join(serviceLogDir(), 'service.err.log');
-const errLogTail = readTail(errLogPath);
-const errLog = serviceLogReport(errLogPath, errLogTail, homedir());
+const errLog = serviceLogReport(errLogPath, readTail(errLogPath), homedir());
+// How long the running process has been up tells an old crash loop from a current one.
+const uptimeSeconds =
+  loginItem.state === 'running' && loginItem.pid !== null
+    ? parseElapsed(processElapsed(loginItem.pid))
+    : null;
 
 const appUp = health?.ok === true;
 const findings = healthFindings({
@@ -87,7 +93,7 @@ const findings = healthFindings({
   loginItem,
   libraryRoot: prod.libraryRoot,
   plist,
-  errLogChangedAt: typeof errLogTail === 'object' && errLogTail ? errLogTail.modifiedAt : null,
+  uptimeSeconds,
 });
 
 const gb = (n: number | null | undefined) => (n == null ? '?' : `${(n / 1024 ** 3).toFixed(1)} GB`);

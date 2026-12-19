@@ -172,6 +172,19 @@ export function printService(): LaunchctlPrint {
 }
 
 /**
+ * How long process `pid` has been up, as `ps -o etime=` writes it (`[[dd-]hh:]mm:ss`); null when ps can't tell.
+ * Read only.
+ */
+export function processElapsed(pid: number): string | null {
+  const r = spawnSync('ps', ['-o', 'etime=', '-p', String(pid)], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  return r.status === 0 ? r.stdout.trim() || null : null;
+}
+
+/**
  * The last `maxBytes` of a file (the login item's error log), from the start of a line. Null when there is no file;
  * the error code when it can't be read.
  */

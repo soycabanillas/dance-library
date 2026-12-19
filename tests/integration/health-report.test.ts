@@ -1,5 +1,5 @@
-// npm run health (scripts/health-report.ts) and its launchd helper, run for real against a fake launchctl first on
-// PATH, a temp home and library, and a port nobody listens on. Tooling, so the tests carry no requirement ID. The
+// npm run health (scripts/health-report.ts) and its launchd and ps helpers, run for real against a fake launchctl
+// and ps first on PATH, a temp home and library, and a port nobody listens on. Tooling, so the tests carry no requirement ID. The
 // rules behind the report are unit-tested in tests/unit/health.test.ts.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderPlist } from '../../scripts/launchd/render-plist.ts';
 import type { LaunchctlPrint } from '../../scripts/lib/health.ts';
-import { printService } from '../../scripts/lib/ops.ts';
+import { printService, processElapsed } from '../../scripts/lib/ops.ts';
 import { EXIT_78_FIELDS, launchctlPrint, RUNNING } from '../helpers/launchctl.ts';
 
 let dir = '';
@@ -19,7 +19,9 @@ afterEach(() => {
 
 /**
  * A fake launchctl in a temp folder. It logs its arguments to `<dir>/calls` and answers what `answer()` set: the
- * text of `print` (exit 0), launchd's answer for an unknown service (exit 113), or another error (exit 5).
+ * text of `print` (exit 0), launchd's answer for an unknown service (exit 113), or another error (exit 5). Beside it
+ * a fake ps logs to `<dir>/ps-calls` and prints `<dir>/etime.txt` (exit 1 without it, as for a gone process), so the
+ * real ps is never asked about a made-up pid.
  */
 function fakeLaunchctl(): { home: string; library: string; bin: string } {
   dir = mkdtempSync(join(tmpdir(), 'dl-health-'));
@@ -33,6 +35,17 @@ function fakeLaunchctl(): { home: string; library: string; bin: string } {
       `if [ -f "${dir}/error.txt" ]; then cat "${dir}/error.txt" >&2; exit 5; fi`,
       `[ -f "${dir}/print.txt" ] || { echo "Bad request." >&2; echo "Could not find service" >&2; exit 113; }`,
       `cat "${dir}/print.txt"`,
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(bin, 'ps'),
+    [
+      '#!/bin/sh',
+      `echo "$*" >> "${dir}/ps-calls"`,
+      `[ -f "${dir}/etime.txt" ] || exit 1`,
+      `cat "${dir}/etime.txt"`,
       '',
     ].join('\n'),
     { mode: 0o755 },
@@ -63,6 +76,21 @@ describe('npm run health: the login item', () => {
       process.env.PATH = path;
     }
     expect(readFileSync(join(dir, 'calls'), 'utf8')).toBe(`print ${service}\n`.repeat(3));
+  });
+
+  it('asks ps how long a process has been up, and gets null when ps cannot tell', () => {
+    const { bin } = fakeLaunchctl();
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path ?? ''}`;
+    try {
+      writeFileSync(join(dir, 'etime.txt'), '  3-04:05:06\n');
+      expect(processElapsed(4321)).toBe('3-04:05:06');
+      rmSync(join(dir, 'etime.txt'));
+      expect(processElapsed(4321)).toBeNull();
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(readFileSync(join(dir, 'ps-calls'), 'utf8')).toBe('-o etime= -p 4321\n'.repeat(2));
   });
 
   /**
@@ -132,6 +160,21 @@ describe('npm run health: the login item', () => {
     expect(stdout).toContain('The login item com.dancelibrary.app is not loaded');
     // At the next login launchd loads that plist, and after a restart it can't open those files.
     expect(stdout).toContain('The login item writes its own output into the library');
+  });
+
+  it('npm run health tells an old crash loop by how long the running process has been up', () => {
+    const stdout = runHealth(() => {
+      writeFileSync(join(dir, 'etime.txt'), '2-01:00:00\n');
+      return launchctlPrint('\tstate = running\n\tpid = 4321\n\truns = 9\n\tlast exit code = 1');
+    });
+    expect(stdout).toContain(
+      'Login item:    loaded, running, pid 4321, 9 run(s); last exit code 1',
+    );
+    expect(stdout).toContain(
+      'The login item runs, and an old run exited with code 1: launchd has started it 9 times, but this run has ' +
+        'been up for 2 day(s)',
+    );
+    expect(readFileSync(join(dir, 'ps-calls'), 'utf8')).toBe('-o etime= -p 4321\n');
   });
 
   it('a plist it cannot read does not stop npm run health: the error log is looked for where 1.2.0 puts it', () => {
