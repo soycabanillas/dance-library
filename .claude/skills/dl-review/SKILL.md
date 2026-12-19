@@ -21,8 +21,10 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
   review (step 4), the last reviewed commit `X`.
 - **The reviewers' checkout:** a detached worktree of exactly `H`, outside the repository, so the reviewers see
   only the reviewed commit and your own work can go on:
-  `git worktree add --detach <scratchpad>/review-<N>-<H short> <H>`. It has no `node_modules`; reviewers read, CI
-  runs the checks. Remove it at the end (`git worktree remove <path>`).
+  `git worktree add --detach <scratchpad>/review-<N>-<H short> <H>`, then link your `node_modules` into it
+  (`ln -s "$PWD/node_modules" <path>/node_modules`; git ignores the link), so reviewers can run read-only scripts
+  such as `node scripts/check-titles-only.ts`. CI runs the tests. Remove it at the end
+  (`git worktree remove <path>`: the link goes, your `node_modules` stays).
 - **Kind:**
   - **docs-only:** every file that any commit on the branch changed ends in `.md` (docs, README, CHANGELOG,
     skills' `SKILL.md`), with renames counted under both names, and fewer than 100 files changed (GitHub lists only

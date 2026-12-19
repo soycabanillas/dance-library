@@ -30,28 +30,29 @@ login. The real library is `~/Movies/Dance Library`.
 
 ## Commands
 
-| Command                   | What it does                                                                                            |
-| ------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `npm run dev`             | Server on :4748 using the gitignored `./dev-library`, plus the Vite dev server on http://127.0.0.1:5173 |
-| `npm start`               | Builds the client, then runs the production server on http://localhost:4747 (real library)              |
-| `npm run check:fast`      | typecheck + lint + design + format + unit tests + traceability (~15 s; the pre-commit hook runs it)     |
-| `npm run verify`          | **Before asking for "merge".** Fast checks + privacy + integration + E2E (~3 min)                       |
-| `npm test`                | Unit + integration tests (Vitest)                                                                       |
-| `npm run test:e2e`        | Builds the client, then Playwright: `chrome`, `webkit`, `iphone`, `pixel` projects, temp libraries      |
-| `npm run test:live`       | Opt-in network tests against real YouTube via yt-dlp. **Not** part of verify                            |
-| `npm run test:visual`     | Screenshot tests (Linux only: CI's job "Screenshots (Linux)"; `docs/testing.md` › Screenshots)          |
-| `npm run trace`           | Every active requirement ID (phases and § 12) has a spec entry and a test, or is deferred               |
-| `npm run trace:report`    | Writes `docs/traceability.md` (ID → tests matrix)                                                       |
-| `npm run migrations:lock` | Records the checksum of a **new** migration in `src/server/db/migrations.lock.json`                     |
-| `npm run check:design`    | Colours through the CSS variables, spacing on the scale (`docs/design.md`)                              |
-| `npm run check:privacy`   | Personal-data patterns in the tracked files (`--staged`, `--history`, `--file <f>` also exist)          |
-| `npm run privacy:refresh` | Rebuilds the private denylist (`.git/info/privacy-denylist`) from the running app and Tailscale         |
-| `npm run check:release`   | The app changed → higher version and a changelog section (CI runs it on PRs)                            |
-| `npm run check:pr -- <N>` | Open, CI green and reviewed at its head: ready for "merge" (the merge guard runs it)                    |
-| `npm run health`          | Read-only report on the running app: login item, version, backups, disk, tools, log errors              |
-| `npm run deploy`          | Main checkout only, after "merge": preflight, DB copy, install, health checks, tag (`/dl-deploy`)       |
-| `npm run rollback`        | Main checkout only: back to the previous tag, asking about the database (`/dl-rollback`)                |
-| `npm run format`          | Prettier write                                                                                          |
+| Command                     | What it does                                                                                                               |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`               | Server on :4748 using the gitignored `./dev-library`, plus the Vite dev server on http://127.0.0.1:5173                    |
+| `npm start`                 | Builds the client, then runs the production server on http://localhost:4747 (real library)                                 |
+| `npm run check:fast`        | typecheck + lint + design + format + unit tests + traceability (~15 s; the pre-commit hook runs it)                        |
+| `npm run verify`            | **Before asking for "merge".** Fast checks + privacy + integration + E2E (~3 min)                                          |
+| `npm test`                  | Unit + integration tests (Vitest)                                                                                          |
+| `npm run test:e2e`          | Builds the client, then Playwright: `chrome`, `webkit`, `iphone`, `pixel` projects, temp libraries                         |
+| `npm run test:live`         | Opt-in network tests against real YouTube via yt-dlp. **Not** part of verify                                               |
+| `npm run test:visual`       | Screenshot tests (Linux only: CI's job "Screenshots (Linux)"; `docs/testing.md` › Screenshots)                             |
+| `npm run trace`             | Every active requirement ID (phases and § 12) has a spec entry and a test, or is deferred; so does each numbered criterion |
+| `npm run trace:report`      | Writes `docs/traceability.md` (ID and criterion → tests); `trace` fails when it's out of date                              |
+| `npm run check:titles-only` | This branch changed existing tests only in their titles (when numbering criteria, `docs/process.md` § 5)                   |
+| `npm run migrations:lock`   | Records the checksum of a **new** migration in `src/server/db/migrations.lock.json`                                        |
+| `npm run check:design`      | Colours through the CSS variables, spacing on the scale (`docs/design.md`)                                                 |
+| `npm run check:privacy`     | Personal-data patterns in the tracked files (`--staged`, `--history`, `--file <f>` also exist)                             |
+| `npm run privacy:refresh`   | Rebuilds the private denylist (`.git/info/privacy-denylist`) from the running app and Tailscale                            |
+| `npm run check:release`     | The app changed → higher version and a changelog section (CI runs it on PRs)                                               |
+| `npm run check:pr -- <N>`   | Open, CI green and reviewed at its head: ready for "merge" (the merge guard runs it)                                       |
+| `npm run health`            | Read-only report on the running app: login item, version, backups, disk, tools, log errors                                 |
+| `npm run deploy`            | Main checkout only, after "merge": preflight, DB copy, install, health checks, tag (`/dl-deploy`)                          |
+| `npm run rollback`          | Main checkout only: back to the previous tag, asking about the database (`/dl-rollback`)                                   |
+| `npm run format`            | Prettier write                                                                                                             |
 
 ## Architecture in one screen
 
@@ -82,8 +83,10 @@ login. The real library is `~/Movies/Dance Library`.
 1. **Update the spec before the code.** Requirements live in `docs/requirements.md` (IDs like `ORG-3`; new ones in
    § 12 "Since 1.0.0"); acceptance criteria in `docs/specs/<area>.md`. Change those first, then tests, then code.
 2. **Every requirement ID needs tests.** Test titles start with the ID: `it('ORG-3: lists videos without a value…')`.
-   Several IDs: `'ADD-1, LNK-6: …'`. `npm run trace` fails if an active ID has no test, unless `docs/plan.md` defers
-   it with a reason; CI refuses `In progress` rows.
+   Several IDs: `'ADD-1, LNK-6: …'`. Where a spec file numbers its criteria (`<!-- criteria -->`, ORG and PHN so
+   far), unit and integration titles cite those instead (`'ORG-4.2, ORG-4.4: …'`) and each criterion needs a test
+   (`docs/process.md` § 5). `npm run trace` fails if an active ID or criterion has no test, unless `docs/plan.md`
+   defers it with a reason; CI refuses `In progress` rows. After changing a title, run `npm run trace:report`.
 3. **Never weaken, skip or delete a test to get green**, locally or in CI. Fix the code, or change the requirement
    first (`/dl-change-requirement`) and name the removed test in the PR. `.only` fails the traceability check;
    `.skip` does not count as coverage.

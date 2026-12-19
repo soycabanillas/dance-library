@@ -181,7 +181,26 @@ Each release after 1.0.0 is one PR, built by the protocol in `docs/process.md`.
 
 ## Deferred
 
-Requirement IDs listed here are allowed to have no test. Each needs a reason. An `In progress (<branch>)` row is
-allowed only while that branch is being built: CI refuses it (`docs/process.md` § 5).
+Requirement IDs listed here are allowed to have no test, and so are criteria of a spec file that numbers them. Each
+needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug #<issue>:`. An `In progress
+(<branch>)` row is allowed only while that branch is being built: CI refuses it (`docs/process.md` § 5).
 
-None: every requirement ID has tests.
+| ID       | Reason                                                                                                                                                          |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PHN-1.2  | By hand: the forwarding is your own Tailscale setup, which tests never change; Settings › Phones shows whether `tailscale serve` forwards to this app (PHN-1.7) |
+| PHN-1.4  | Later: #19: typing the address in Settings › Phones, and the account then left empty                                                                            |
+| PHN-1.7  | Later: #19: the panel's forwarding line and "Tailscale isn't installed on this Mac" (the API is tested)                                                         |
+| PHN-1.8  | Later: #19: the fixed places the CLI is looked for                                                                                                              |
+| PHN-2.1  | Later: #19: menu › Upload, and picking several videos                                                                                                           |
+| PHN-2.2  | Later: #19: each file's size, progress bar, percent and MB sent                                                                                                 |
+| PHN-2.3  | Later: #19: the status labels as shown                                                                                                                          |
+| PHN-2.6  | Later: #19: bytes sent of total (files done of total is tested)                                                                                                 |
+| PHN-2.8  | Later: #19: uploads going on while you're on another page                                                                                                       |
+| PHN-2.9  | Later: #19: the screen kept on (wake lock), and the message's text (that it shows is tested)                                                                    |
+| PHN-2.17 | Bug #18: the code keeps `.m4v`, `.3gp`, `.webm` and `.mkv` from the type, where the spec says `.mp4`                                                            |
+| PHN-3.1  | Bug #17: some buttons other than the player's are under 44 px tall on touch screens                                                                             |
+| PHN-3.3  | Later: #19: their place next to the speed menu (tapping them is tested)                                                                                         |
+| PHN-3.4  | Later: #19: press and hold in the New view and the offline list (the library is tested)                                                                         |
+| PHN-3.7  | By hand: on an iPhone, press and hold a card: no system menu and no image drag (the WebKit tests can't show iOS's menu)                                         |
+| PHN-3.10 | Later: #19: the A/B loop in the window-filling full screen on iPhone                                                                                            |
+| PHN-3.12 | Later: #19: the Offline screen at 360 px                                                                                                                        |

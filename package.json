@@ -24,6 +24,7 @@
     "test:visual": "node scripts/visual.ts",
     "trace": "node scripts/check-traceability.ts",
     "trace:report": "node scripts/check-traceability.ts --write-report",
+    "check:titles-only": "node scripts/check-titles-only.ts",
     "migrations:lock": "node scripts/lock-migrations.ts",
     "check:fast": "npm run typecheck && npm run lint && npm run check:design && npm run format:check && npm run test:unit && npm run trace",
     "check:design": "node scripts/check-design.ts",

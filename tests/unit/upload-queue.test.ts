@@ -153,7 +153,7 @@ function setup(mac = new FakeMac()) {
 }
 
 describe('upload queue', () => {
-  it('PHN-2: sends one file at a time in chunks and ends Added with the new video', async () => {
+  it('PHN-2.3, PHN-2.7: sends one file at a time in chunks and ends Added with the new video', async () => {
     const { mac, q, states } = setup();
     const a = file(25, 'One.mov');
     const b = file(12, 'Two.mp4');
@@ -173,7 +173,7 @@ describe('upload queue', () => {
     expect(states).toEqual(['waiting', 'checking', 'uploading', 'finishing', 'added']);
   });
 
-  it('PHN-2: after a dropped connection it asks the Mac how much it has and continues from there', async () => {
+  it('PHN-2.10: after a dropped connection it asks the Mac how much it has and continues from there', async () => {
     const { mac, q, sleeps, states } = setup();
     // Chunk 2 never arrives; chunk 3 arrives but its answer is lost.
     mac.failSend = (n) =>
@@ -193,7 +193,7 @@ describe('upload queue', () => {
     expect(mac.uploads.get('u1')!.data).toEqual(f.bytes);
   });
 
-  it('PHN-2: waits 1, 2, 4, 8, 16 and then every 30 seconds while the Mac stays unreachable', async () => {
+  it('PHN-2.10: waits 1, 2, 4, 8, 16 and then every 30 seconds while the Mac stays unreachable', async () => {
     const { mac, q, sleeps } = setup();
     mac.failSend = (n) => (n === 1 ? { error: new TransferError(0, 'down'), stored: false } : null);
     mac.failGet = (n) => (n <= 7 ? new TransferError(0, 'down') : null);
@@ -204,7 +204,7 @@ describe('upload queue', () => {
     expect(q.items()[0]!.state).toBe('added');
   });
 
-  it('PHN-2: a 502 from the Mac or the proxy is retried like a dropped connection', async () => {
+  it('PHN-2.10: a 502 from the Mac or the proxy is retried like a dropped connection', async () => {
     const { mac, q, sleeps } = setup();
     mac.failCreate = (n) => (n === 1 ? new TransferError(502, 'Bad gateway') : null);
     q.add([file(5)]);
@@ -213,7 +213,7 @@ describe('upload queue', () => {
     expect(q.items()[0]!.state).toBe('added');
   });
 
-  it('PHN-2: follows the offset of a 409 instead of resending what the Mac already has', async () => {
+  it('PHN-2.10, PHN-2.11: follows the offset of a 409 instead of resending what the Mac already has', async () => {
     const { mac, q } = setup();
     // The Mac already has 20 bytes from an earlier page (resume by fingerprint), and one answer says busy.
     mac.resumeOffset = 20;
@@ -225,7 +225,7 @@ describe('upload queue', () => {
     expect(q.items()[0]!.state).toBe('added');
   });
 
-  it('PHN-2: a wrong offset is corrected from the 409 the Mac sends', async () => {
+  it('PHN-2.10: a wrong offset is corrected from the 409 the Mac sends', async () => {
     const mac = new FakeMac();
     const { q } = setup(mac);
     // The answer to chunk 1 is lost after the Mac stored it; the client is told to go on at 10 by the 409.
@@ -239,7 +239,7 @@ describe('upload queue', () => {
     expect(q.items()[0]!.state).toBe('added');
   });
 
-  it('PHN-2, ADD-7: a file already in the library is not uploaded at all', async () => {
+  it('PHN-2.12, ADD-7: a file already in the library is not uploaded at all', async () => {
     const { mac, q } = setup();
     mac.duplicateBefore = { videoId: 'v1', title: 'Shim sham' };
     q.add([file(30)]);
@@ -251,7 +251,7 @@ describe('upload queue', () => {
     });
   });
 
-  it('PHN-2, ADD-7: a duplicate found by the full hash after the upload shows Already in library', async () => {
+  it('PHN-2.13, ADD-7: a duplicate found by the full hash after the upload shows Already in library', async () => {
     const { mac, q } = setup();
     mac.duplicateAfter = { videoId: 'v9', title: 'Tranky doo' };
     q.add([file(12)]);
@@ -259,7 +259,7 @@ describe('upload queue', () => {
     expect(q.items()[0]).toMatchObject({ state: 'duplicate', duplicateOf: { videoId: 'v9' } });
   });
 
-  it('PHN-2: a refusal ends Failed with the reason, and Retry starts it again', async () => {
+  it('PHN-2.5: a refusal ends Failed with the reason, and Retry starts it again', async () => {
     const { mac, q } = setup();
     mac.failCreate = (n) =>
       n === 1 ? new TransferError(507, 'Not enough space on the Mac') : null;
@@ -271,7 +271,7 @@ describe('upload queue', () => {
     expect(q.items()[0]!.state).toBe('added');
   });
 
-  it('PHN-2: an upload that expired on the Mac is started again once', async () => {
+  it('PHN-2.10: an upload that expired on the Mac is started again once', async () => {
     const { mac, q } = setup();
     mac.failSend = (n) => {
       if (n === 2) mac.uploads.delete('u1');
@@ -289,7 +289,7 @@ describe('upload queue', () => {
     expect(q.items()[0]!.state).toBe('added');
   });
 
-  it('PHN-2: Cancel stops the upload and deletes it on the Mac; the next file goes on', async () => {
+  it('PHN-2.5, PHN-2.7: Cancel stops the upload and deletes it on the Mac; the next file goes on', async () => {
     const mac = new FakeMac();
     const sleeps: number[] = [];
     const q = new UploadQueue(mac, {
@@ -309,7 +309,7 @@ describe('upload queue', () => {
     expect(mac.sends.filter((s) => s.id === 'u1').length).toBeLessThanOrEqual(2);
   });
 
-  it('PHN-2: nudge() cuts a backoff wait short when the network comes back', async () => {
+  it('PHN-2.10: nudge() cuts a backoff wait short when the network comes back', async () => {
     const mac = new FakeMac();
     let woken = 0;
     const q = new UploadQueue(mac, {
@@ -328,5 +328,18 @@ describe('upload queue', () => {
     await q.idle();
     expect(woken).toBe(1);
     expect(q.items()[0]!.state).toBe('added');
+  });
+
+  it('PHN-2.5: Cancel on a file still waiting takes it out before anything is sent', async () => {
+    const { mac, q } = setup();
+    mac.failSend = (n) => {
+      if (n === 1) void q.cancel(q.items()[1]!.key);
+      return null;
+    };
+    q.add([file(5, 'First.mov'), file(5, 'Waiting.mov')]);
+    await q.idle();
+    expect(q.items().map((i) => i.state)).toEqual(['added', 'cancelled']);
+    expect(mac.creates).toBe(1);
+    expect(mac.sends.every((x) => x.id === 'u1')).toBe(true);
   });
 });

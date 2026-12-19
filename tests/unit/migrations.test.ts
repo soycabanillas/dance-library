@@ -83,7 +83,7 @@ describe('database migrations', () => {
     db.close();
   });
 
-  it('ORG-1: a new library starts with the four groups and their values, in order', () => {
+  it('ORG-1.1: a new library starts with the four groups and their values, in order', () => {
     const db = new Db(join(tmp(), 'd.sqlite'));
     migrate(db);
     const groups = db.all<{ name: string; key: string }>(

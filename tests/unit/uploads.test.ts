@@ -27,7 +27,7 @@ const bytes = (n: number, seed = 1) => {
 };
 
 describe('quick fingerprint', () => {
-  it('PHN-2: is SHA-256 of the size, the first MiB and the last MiB (whole file up to 2 MiB)', async () => {
+  it('PHN-2.12: is SHA-256 of the size, the first MiB and the last MiB (whole file up to 2 MiB)', async () => {
     expect(fingerprintRanges(10)).toEqual([[0, 10]]);
     expect(fingerprintRanges(2 * FINGERPRINT_PART)).toEqual([[0, 2 * FINGERPRINT_PART]]);
     const big = 5 * FINGERPRINT_PART + 3;
@@ -60,7 +60,7 @@ describe('quick fingerprint', () => {
     expect(await blobFingerprint(new Blob([start]))).not.toBe(got);
   });
 
-  it('PHN-2: the phone (Blob) and the Mac (file on disk) compute the same value', async () => {
+  it('PHN-2.12, PHN-2.14: the phone (Blob) and the Mac (file on disk) compute the same value', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dl-fp-'));
     dirs.push(dir);
     for (const n of [1, 1000, 2 * FINGERPRINT_PART, 2 * FINGERPRINT_PART + 1, 3_456_789]) {
@@ -73,7 +73,7 @@ describe('quick fingerprint', () => {
 });
 
 describe('upload rules', () => {
-  it('PHN-2: keeps a safe file name with a video extension', () => {
+  it('PHN-2.17: keeps a safe file name with a video extension', () => {
     const name = (raw: string, type?: string) => uploadFileName(raw, type, VIDEO_EXTENSIONS);
     expect(name('IMG_1234.MOV', 'video/quicktime')).toBe('IMG_1234.MOV');
     expect(name('../../etc/passwd')).toBe('passwd.mp4');
@@ -89,7 +89,16 @@ describe('upload rules', () => {
     expect(long.endsWith('.mp4')).toBe(true);
   });
 
-  it('PHN-2: reads Upload-Offset and checks each chunk against what the Mac has', () => {
+  it("PHN-2.17: a name without a video extension gets .mov for QuickTime, .mp4 for MP4 and for a type it doesn't know", () => {
+    const name = (raw: string, type?: string) => uploadFileName(raw, type, VIDEO_EXTENSIONS);
+    expect(name('Social', 'video/quicktime')).toBe('Social.mov');
+    expect(name('Social', 'video/mp4')).toBe('Social.mp4');
+    expect(name('Social', 'application/octet-stream')).toBe('Social.mp4');
+    expect(name('Social', 'video/x-unknown')).toBe('Social.mp4');
+    expect(name('Social.m4v', 'video/quicktime')).toBe('Social.m4v');
+  });
+
+  it('PHN-2.21, PHN-2.22, PHN-2.23: reads Upload-Offset and checks each chunk against what the Mac has', () => {
     expect(parseUploadOffset('0')).toBe(0);
     expect(parseUploadOffset(' 8388608 ')).toBe(8388608);
     for (const bad of [undefined, '', '-1', '1.5', 'abc', '1e3'])

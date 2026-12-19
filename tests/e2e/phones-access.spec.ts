@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const PHONE = 'dance-mac.tailnet-example.ts.net';
 
-test('PHN-1: on the Mac, find the Tailscale address and turn phone access on and off', async ({
+test('PHN-1.3, PHN-1.4, PHN-1.5, PHN-1.7, PHN-1.10: on the Mac, find the Tailscale address and turn phone access on and off', async ({
   page,
   request,
 }) => {

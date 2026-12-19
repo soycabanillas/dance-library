@@ -20,7 +20,8 @@ Runbook: docs/runbook.md › A new feature. Rules: `docs/process.md` (§ numbers
 1. Pick the area and the next free ID in it (§ 5), for example `MAC-4`. A new area gets a new three-letter code.
 2. Add the requirement to § 12 "Since 1.0.0" of `docs/requirements.md`, marked `_(added in X.Y.0)_` (the next minor
    version after `package.json`'s).
-3. Add `### <ID> — <title>` with acceptance criteria to `docs/specs/<area>.md`, each one checkable by a test.
+3. Add `### <ID> — <title>` with acceptance criteria to `docs/specs/<area>.md`, each one checkable by a test. If
+   the file has `<!-- criteria -->`, number each one (`` `MAC-4.1` ``, § 5 › Numbered criteria).
 4. Add `| <ID> | In progress (<branch>) |` to the Deferred table in `docs/plan.md`, so `npm run trace` passes.
 5. Commit the spec (`Spec: <ID> …`).
 6. **Spec gate:** show the user the requirement and the criteria in plain words, plus any choice you made, and
@@ -28,13 +29,14 @@ Runbook: docs/runbook.md › A new feature. Rules: `docs/process.md` (§ numbers
 
 ## 2. Build
 
-1. Write the tests first, titled with the ID (`it('MAC-4: …')`), and run them: they must fail for the right reason.
+1. Write the tests first, titled with the ID (`it('MAC-4: …')`), or with the criteria they check where the spec
+   file numbers them (`it('MAC-4.1, MAC-4.2: …')`), and run them: they must fail for the right reason.
 2. Write the code, following the layer rules and the matching recipe in `docs/architecture.md` (an endpoint, a
    service, an adapter and its fake, a migration, a page, a job, a setting, a translation key, an offline API).
    Keep logic pure in `src/server/domain` where possible; external tools only through adapters; every user-visible
    string in `en` and `es`; colours, spacing and sizes from `docs/design.md`. `npm run lint` names a broken layer
    rule, `npm run check:design` a colour or spacing off the guide.
-3. Remove the `In progress` row from `docs/plan.md`.
+3. Remove the `In progress` row from `docs/plan.md`, and run `npm run trace:report`.
 4. Docs: README for anything the user does, `docs/architecture.md` or a new ADR for a lasting decision, the runbook
    and the matching `dl-` skill if a procedure changes.
 5. Keep the compatibility rules (§ 9): new migrations only (`npm run migrations:lock`), `backup-v1` untouched, the

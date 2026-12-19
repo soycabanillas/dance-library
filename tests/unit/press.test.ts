@@ -22,7 +22,7 @@ function run(inputs: PressInput[]): { state: PressState; effects: PressEffect[][
 }
 
 describe('press and hold', () => {
-  it('PHN-3: holds after 400 ms without moving more than 10 px', () => {
+  it('PHN-3.4: holds after 400 ms without moving more than 10 px', () => {
     expect(HOLD_MS).toBe(400);
     expect(MOVE_TOLERANCE_PX).toBe(10);
     const r = run([
@@ -34,19 +34,19 @@ describe('press and hold', () => {
     expect(r.state.phase).toBe('holding');
   });
 
-  it('PHN-3: lifting after a hold stops the preview and swallows the click that would open the video', () => {
+  it('PHN-3.4, PHN-3.5: lifting after a hold stops the preview and swallows the click that would open the video', () => {
     const r = run([{ type: 'down', x: 0, y: 0 }, { type: 'timer' }, { type: 'up' }]);
     expect(r.effects[2]).toEqual(['hidePreview', 'swallowClick']);
     expect(r.state).toEqual(PRESS_IDLE);
   });
 
-  it('PHN-3: a short tap is left alone, so it opens the video as before', () => {
+  it('PHN-3.5: a short tap is left alone, so it opens the video as before', () => {
     const r = run([{ type: 'down', x: 0, y: 0 }, { type: 'up' }, { type: 'timer' }]);
     expect(r.effects).toEqual([['startTimer'], ['clearTimer'], []]);
     expect(r.state).toEqual(PRESS_IDLE);
   });
 
-  it('PHN-3: moving the finger (scrolling) or a cancelled touch drops the press', () => {
+  it('PHN-3.6: moving the finger (scrolling) or a cancelled touch drops the press', () => {
     const moved = run([
       { type: 'down', x: 50, y: 50 },
       { type: 'move', x: 50, y: 61 },
@@ -58,7 +58,7 @@ describe('press and hold', () => {
     expect(cancelled.effects).toEqual([['startTimer'], ['clearTimer'], []]);
   });
 
-  it('PHN-3: while holding, moving keeps the preview; a cancel hides it without swallowing a click', () => {
+  it('PHN-3.4: while holding, moving keeps the preview; a cancel hides it without swallowing a click', () => {
     const r = run([
       { type: 'down', x: 0, y: 0 },
       { type: 'timer' },
@@ -68,7 +68,7 @@ describe('press and hold', () => {
     expect(r.effects).toEqual([['startTimer'], ['showPreview'], [], ['hidePreview']]);
   });
 
-  it('PHN-3: a second finger while one is down changes nothing', () => {
+  it('PHN-3.4: a second finger while one is down changes nothing', () => {
     const r = run([
       { type: 'down', x: 0, y: 0 },
       { type: 'down', x: 200, y: 200 },

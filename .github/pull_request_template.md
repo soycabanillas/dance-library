@@ -35,7 +35,7 @@ Reviewers: rules (Fable, fresh subagent); bugs (`/code-review <level>`, fresh su
 ## Definition of done (docs/process.md § 6)
 
 - [ ] Requirement and acceptance criteria match the code (features and requirement changes: approved at the spec gate)
-- [ ] Every new or changed ID has tests titled with it, seen failing first (bug fix: a test that reproduces it)
+- [ ] Every new or changed ID has tests titled with it or its numbered criteria, seen failing first (bug fix: a test that reproduces it)
 - [ ] No test weakened, skipped or deleted to get green (a test removed with its requirement is named above)
 - [ ] `npm run verify` green on the Mac, CI green
 - [ ] Compatibility rules hold: new migrations only, `backup-v1` untouched, the previous phone app still works

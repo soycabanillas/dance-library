@@ -15,7 +15,9 @@
 - **Traceability:** test titles start with requirement IDs (`'BRW-2: …'`). `npm run trace` fails when an active
   ID (phases 1–3 and § 12 of the requirements) has no test or spec entry, unless `docs/plan.md` defers it with a
   reason; `npm run trace -- --release` (CI) also fails on an `In progress` row. `.only` is an error; `.skip`
-  doesn't count.
+  doesn't count. A spec file with `<!-- criteria -->` numbers its criteria: unit and integration titles cite them
+  (`'ORG-4.1: …'`), each needs a test or a reason, and `docs/traceability.md` must be current (`docs/process.md`
+  § 5, `tests/unit/criteria.test.ts`).
 - **No binary fixtures.** Videos are generated at test time (`tests/helpers/media.ts`: ffmpeg `testsrc` +
   `sine`, 1–6 s, tiny sizes). Text fixtures (sidecars, backup manifests) are fine. The one exception is the
   screenshot tests' pictures (`tests/visual/__screenshots__`, § Screenshots).
@@ -170,7 +172,8 @@ pre-commit hook runs them.
 ## Adding a feature
 
 1. Add or modify the requirement (`docs/requirements.md`) and its acceptance criteria (`docs/specs/<area>.md`).
-2. Write the failing test(s), titled with the ID.
+2. Write the failing test(s), titled with the ID, or with its criteria where the spec file numbers them
+   (`docs/process.md` § 5); then `npm run trace:report`.
 3. Implement, following the layer rules and the matching recipe in `docs/architecture.md`. Keep logic pure in
    `domain/` when possible.
 4. `npm run verify`, then commit. The whole procedure, with its two gates, is `/dl-new-feature` (`docs/runbook.md`).

@@ -23,7 +23,7 @@ const sidecar = (id: string) =>
   JSON.parse(readFileSync(h.ctx.paths.sidecar(id), 'utf8')) as SidecarV1;
 
 describe('categories', () => {
-  it('ORG-1: the starting groups are listed in order with their values and paths', async () => {
+  it('ORG-1.1: the starting groups are listed in order with their values and paths', async () => {
     const gs = await groups();
     expect(gs.map((g) => g.name)).toEqual([
       'Solo or Couple',
@@ -41,7 +41,7 @@ describe('categories', () => {
     expect(gs[3]!.values).toEqual([]);
   });
 
-  it('ORG-2: several values in one group are saved; filtering by a parent matches its children', async () => {
+  it('ORG-2.1, ORG-2.2, ORG-2.3: several values in one group are saved; filtering by a parent matches its children', async () => {
     const a = makeVideo(h, 'A');
     const b = makeVideo(h, 'B');
     const d = await setCats(a, [V.lindy, V.balboa, V.class]);
@@ -60,7 +60,7 @@ describe('categories', () => {
     ]);
   });
 
-  it('ORG-3: "Uncategorized" in a group lists videos without a value in that group only', async () => {
+  it('ORG-3.1: "Uncategorized" in a group lists videos without a value in that group only', async () => {
     const a = makeVideo(h, 'A');
     const b = makeVideo(h, 'B');
     makeVideo(h, 'C');
@@ -75,7 +75,7 @@ describe('categories', () => {
     expect(gs.find((g) => g.id === G.style)!.values.find((v) => v.id === V.lindy)!.count).toBe(1);
   });
 
-  it('ORG-4: groups can be added, renamed, reordered and deleted', async () => {
+  it('ORG-4.1, ORG-4.5: groups can be added, renamed, reordered and deleted', async () => {
     const { id } = await h.api<{ id: number }>('POST', '/api/groups', { name: 'Venue' });
     await h.api('PATCH', `/api/groups/${id}`, { name: 'Event' });
     await h.api('PUT', '/api/groups/order', {
@@ -93,7 +93,7 @@ describe('categories', () => {
     expect((await detail(v)).categories.map((c) => c.path)).toEqual(['Class']);
   });
 
-  it('ORG-4: renaming a value updates every video and its sidecar', async () => {
+  it('ORG-4.2, ORG-4.3: renaming a value updates every video and its sidecar', async () => {
     const v = makeVideo(h, 'V');
     await setCats(v, [V.lindy]);
     await h.api('PATCH', `/api/values/${V.lindy}`, { name: 'Lindy' });
@@ -101,7 +101,7 @@ describe('categories', () => {
     expect(sidecar(v).categories[0]!.path).toEqual(['Swing', 'Lindy']);
   });
 
-  it('ORG-4: values can be added, moved under another parent, reordered and deleted with their children', async () => {
+  it('ORG-4.2, ORG-4.5: values can be added, moved under another parent, reordered and deleted with their children', async () => {
     const { id: blues } = await h.api<{ id: number }>('POST', '/api/values', {
       groupId: G.style,
       name: 'Blues',
@@ -132,11 +132,11 @@ describe('categories', () => {
     );
   });
 
-  it('ORG-4: a value cannot become its own descendant', async () => {
+  it('ORG-4.2: a value cannot become its own descendant', async () => {
     await h.api('PATCH', `/api/values/${V.swing}`, { parentId: V.lindy }, 400);
   });
 
-  it('ORG-4: merging A into B gives B to A videos (no duplicates), moves children and deletes A', async () => {
+  it('ORG-4.2, ORG-4.4: merging A into B gives B to A videos (no duplicates), moves children and deletes A', async () => {
     const { id: east } = await h.api<{ id: number }>('POST', '/api/values', {
       groupId: G.style,
       name: 'East Coast',
@@ -160,7 +160,7 @@ describe('categories', () => {
 });
 
 describe('tags', () => {
-  it('ORG-5: tags are unique ignoring case; suggestions by prefix then substring, most used first', async () => {
+  it('ORG-5.1, ORG-5.2: tags are unique ignoring case; suggestions by prefix then substring, most used first', async () => {
     const a = makeVideo(h, 'A');
     const b = makeVideo(h, 'B');
     const c = makeVideo(h, 'C');
@@ -185,7 +185,7 @@ describe('tags', () => {
     ]);
   });
 
-  it('ORG-5: renaming updates every video; renaming to an existing tag merges them; merge several', async () => {
+  it('ORG-5.3, ORG-5.4: renaming updates every video; renaming to an existing tag merges them; merge several', async () => {
     const a = makeVideo(h, 'A');
     const b = makeVideo(h, 'B');
     await h.api('PUT', `/api/videos/${a}/tags`, { tags: ['swingot', 'circle'] });
@@ -208,7 +208,7 @@ describe('tags', () => {
 });
 
 describe('details', () => {
-  it('ORG-6: title, notes, song and date are editable; source information is kept', async () => {
+  it('ORG-6.1: title, notes, song and date are editable; source information is kept', async () => {
     const id = makeVideo(h, 'Original', {
       source_url: 'https://www.youtube.com/watch?v=aaaaaaaaaa1',
       source_site: 'youtube',
@@ -249,7 +249,7 @@ describe('details', () => {
 });
 
 describe('bulk edit', () => {
-  it('ORG-7: add/remove values and tags, add to practice and delete for many videos at once', async () => {
+  it('ORG-7.1: add/remove values and tags, add to practice and delete for many videos at once', async () => {
     const a = makeVideo(h, 'A');
     const b = makeVideo(h, 'B');
     const c = makeVideo(h, 'C');

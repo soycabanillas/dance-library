@@ -43,7 +43,7 @@ async function turnOn(h: Harness): Promise<void> {
 }
 
 describe('phone access through Tailscale', () => {
-  it('PHN-1: the phone address is refused until phone access is turned on on the Mac', async () => {
+  it('PHN-1.3, PHN-1.4, PHN-1.5, PHN-1.7, PHN-1.10: the phone address is refused until phone access is turned on on the Mac', async () => {
     const h = await harness();
     h.tailscale.servePort = h.ctx.config.port;
     const app = await h.app();
@@ -78,7 +78,7 @@ describe('phone access through Tailscale', () => {
     expect((await h.api<PhoneAccessStatus>('GET', '/api/phones')).host).toBe(PHONE);
   });
 
-  it('PHN-1: without Tailscale identity, or as someone else, the phone address is refused', async () => {
+  it('PHN-1.5, PHN-1.10, PHN-1.11: without Tailscale identity, or as someone else, the phone address is refused', async () => {
     const h = await harness();
     await turnOn(h);
     const app = await h.app();
@@ -98,7 +98,37 @@ describe('phone access through Tailscale', () => {
     ).toBe(403);
   });
 
-  it('PHN-1: a phone can change data from the phone origin, but never phone access itself', async () => {
+  it('PHN-1.5: turning phone access off keeps the address and the account for next time', async () => {
+    const h = await harness();
+    await turnOn(h);
+    await h.api('PUT', '/api/phones', { enabled: false });
+    expect(await h.api<PhoneAccessStatus>('GET', '/api/phones')).toMatchObject({
+      enabled: false,
+      host: PHONE,
+      login: 'dancer@example.test',
+    });
+  });
+
+  it('PHN-1.11: a request that is refused says only your own devices can use Dance Library', async () => {
+    const h = await harness();
+    const app = await h.app();
+    const off = await app.inject(fromPhone('GET', '/api/videos'));
+    expect(off.statusCode).toBe(403);
+    expect(JSON.parse(off.body)).toEqual({
+      error: 'forbidden',
+      message: 'Only your own devices can use Dance Library',
+    });
+    await turnOn(h);
+    const stranger = await app.inject(
+      fromPhone('GET', '/api/videos', { login: 'friend@example.test' }),
+    );
+    expect(JSON.parse(stranger.body)).toEqual({
+      error: 'forbidden',
+      message: 'Only your own devices can use Dance Library',
+    });
+  });
+
+  it('PHN-1.6, PHN-1.12: a phone can change data from the phone origin, but never phone access itself', async () => {
     const h = await harness();
     await turnOn(h);
     const v = makeVideo(h, 'From the phone');
@@ -133,7 +163,7 @@ describe('phone access through Tailscale', () => {
     expect((await app.inject(fromPhone('GET', '/api/phones'))).statusCode).toBe(200);
   });
 
-  it('PHN-1: detection copes with Tailscale missing, stopped, or not serving this app', async () => {
+  it('PHN-1.7: detection copes with Tailscale missing, stopped, or not serving this app', async () => {
     const h = await harness();
     h.tailscale.installed = false;
     expect(await h.api<TailscaleDetection>('POST', '/api/phones/detect')).toEqual({
@@ -160,7 +190,7 @@ describe('phone access through Tailscale', () => {
     });
   });
 
-  it('PHN-1: a typed address is checked; access needs an address; no account means any tailnet user', async () => {
+  it('PHN-1.4, PHN-1.10: a typed address is checked; access needs an address; no account means any tailnet user', async () => {
     const h = await harness();
     await h.api('PUT', '/api/phones', { enabled: true }, 400);
     await h.api('PUT', '/api/phones', { enabled: true, host: 'not an address' }, 400);
