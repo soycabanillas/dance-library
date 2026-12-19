@@ -85,10 +85,18 @@ export function healthFindings(h: HealthInput): string[] {
 // ---------------------------------------------------------------------------------------------------------------
 // The login item (MAC-1): what launchd says about it, and its own error output
 
+/**
+ * What `launchctl print gui/<uid>/com.dancelibrary.app` gave: its text; null when launchd doesn't know the service
+ * (exit 113, "Could not find service"); or what else went wrong (launchctl missing, another error).
+ */
+export type LaunchctlPrint = string | null | { error: string };
+
 /** What `launchctl print gui/<uid>/com.dancelibrary.app` says about the login item. */
 export interface LoginItem {
-  /** launchd knows the service. When false, nothing starts the app at login. */
-  loaded: boolean;
+  /** launchd knows the service; false: nothing starts the app at login; null: launchd couldn't be asked. */
+  loaded: boolean | null;
+  /** Why launchd couldn't be asked, when `loaded` is null. */
+  error: string | null;
   /** launchd's word for it: "running", "not running", "spawn scheduled"… */
   state: string | null;
   pid: number | null;
@@ -104,14 +112,12 @@ export interface LoginItem {
   stderrPath: string | null;
 }
 
-/**
- * Reads the service's own fields from `launchctl print` (the nested blocks, such as its environment, are skipped).
- * `null`, when launchd doesn't know the service, means the login item isn't loaded.
- */
-export function parseLaunchctlPrint(text: string | null): LoginItem {
+/** Reads the service's own fields from `launchctl print` (the nested blocks, such as its environment, are skipped). */
+export function parseLaunchctlPrint(print: LaunchctlPrint): LoginItem {
+  const text = typeof print === 'string' ? print : '';
   const fields = new Map<string, string>();
   let depth = 0;
-  for (const raw of (text ?? '').split('\n')) {
+  for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (line === '}') depth--;
     else if (line.endsWith('{')) depth++;
@@ -125,7 +131,8 @@ export function parseLaunchctlPrint(text: string | null): LoginItem {
     return m ? Number(m[0]) : null;
   };
   return {
-    loaded: text !== null,
+    loaded: typeof print === 'string' ? true : print === null ? false : null,
+    error: print !== null && typeof print === 'object' ? print.error : null,
     state: fields.get('state') ?? null,
     pid: int('pid'),
     runs: int('runs'),
@@ -138,31 +145,54 @@ export function parseLaunchctlPrint(text: string | null): LoginItem {
 }
 
 const TROUBLESHOOTING = 'docs/runbook.md › Troubleshooting';
+const EXPLAIN_78 =
+  'launchd could not set it up, usually because it could not open its output files, service.out.log and service.err.log';
 
-/** What needs attention about the login item, in plain words. Empty when it is loaded and never failed. */
+/**
+ * What needs attention about the login item, in plain words. Empty when it is loaded and its last run ended well (or
+ * hasn't ended). launchd keeps the last exit code or signal until the service is loaded again, so when the service
+ * runs, they belong to an earlier run: a note when launchd restarted it once, a possible crash loop when more often.
+ * A signal while it runs and was restarted at most once (stopping it by hand) is not flagged.
+ */
 export function loginItemFindings(item: LoginItem, libraryRoot: string): string[] {
+  if (item.loaded === null)
+    return [
+      `launchd could not be asked about the login item (launchctl print: ${item.error ?? 'failed'}), so this ` +
+        `report can't tell whether it is loaded: try \`launchctl print gui/$(id -u)/com.dancelibrary.app\` (${TROUBLESHOOTING}).`,
+    ];
   if (!item.loaded)
     return [
       `The login item com.dancelibrary.app is not loaded, so nothing starts the app at login (${TROUBLESHOOTING}).`,
     ];
   const out: string[] = [];
   const code = item.lastExitCode;
-  if (code && item.state === 'running')
-    // launchd keeps the last exit code until the service is loaded again, so it may be a run from days ago.
+  const signal = code === null ? item.lastSignal : null;
+  const runs = item.runs ?? 0;
+  const running = item.state === 'running';
+  const ended = code
+    ? `exited with code ${code}${code === 78 ? ` (${EXPLAIN_78})` : ''}`
+    : signal
+      ? `was stopped by a signal (${signal})`
+      : null;
+  if (ended && running && runs > 2)
     out.push(
-      `The login item runs, but an earlier run exited with code ${code} and launchd started it again ` +
-        `(the code stays until the service is reloaded)${code === 78 ? '' : ': the last lines of service.err.log may say why'}.`,
+      `The login item runs right now, but launchd has started it ${runs} times and its last run ${ended}: it may ` +
+        `keep stopping and starting again. The last lines of service.err.log may say why (${TROUBLESHOOTING}).`,
     );
-  else if (code === 78)
+  else if (ended && running && code)
     out.push(
-      'The login item last exited with code 78: launchd could not set it up, usually because it could not open its ' +
-        `output files (service.out.log, service.err.log), so the app never started (${TROUBLESHOOTING}).`,
+      `The login item runs, but an earlier run ${ended} and launchd started it again (the code stays until the ` +
+        `service is reloaded; ${TROUBLESHOOTING}).`,
     );
-  else if (code)
+  else if (code === 78 && !running)
     out.push(
-      `The login item last exited with code ${code}` +
-        `${item.runs && item.runs > 1 ? ` (launchd has started it ${item.runs} times)` : ''}: ` +
-        'the last lines of service.err.log say why.',
+      `The login item last exited with code 78: ${EXPLAIN_78}, so the app never started (${TROUBLESHOOTING}).`,
+    );
+  else if (ended && !running)
+    out.push(
+      `The login item's last run ${ended} and it is not running` +
+        `${runs > 1 ? ` (launchd has started it ${runs} times)` : ''}: the last lines of service.err.log may say ` +
+        `why (${TROUBLESHOOTING}).`,
     );
   const root = libraryRoot.replace(/\/+$/, '');
   if ([item.stdoutPath, item.stderrPath].some((p) => p?.startsWith(`${root}/`)))
@@ -175,6 +205,7 @@ export function loginItemFindings(item: LoginItem, libraryRoot: string): string[
 
 /** The report's line about the login item. */
 export function loginItemSummary(item: LoginItem): string {
+  if (item.loaded === null) return `UNKNOWN (launchctl print failed: ${item.error ?? '?'})`;
   if (!item.loaded) return 'NOT LOADED (launchd does not know com.dancelibrary.app)';
   const parts = [item.state ?? 'state unknown'];
   if (item.pid !== null) parts.push(`pid ${item.pid}`);

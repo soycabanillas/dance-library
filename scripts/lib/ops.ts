@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadConfig } from '../../src/server/config.ts';
-import type { ServiceLogTail } from './health.ts';
+import type { LaunchctlPrint, ServiceLogTail } from './health.ts';
 import { logErrorsSince } from './release.ts';
 
 export const ROOT = resolve(import.meta.dirname, '..', '..');
@@ -154,9 +154,21 @@ export function launchdService(): string {
   return `gui/${process.getuid?.() ?? 501}/${SERVICE_LABEL}`;
 }
 
-/** What `launchctl print` says about the login item (read only); null when launchd doesn't know it. */
-export function printService(): string | null {
-  return out('launchctl', ['print', launchdService()]);
+/**
+ * What `launchctl print` says about the login item (read only): its text; null when launchd doesn't know it (exit
+ * 113, "Could not find service"); otherwise what went wrong, so the report doesn't call it "not loaded".
+ */
+export function printService(): LaunchctlPrint {
+  const r = spawnSync('launchctl', ['print', launchdService()], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  if (r.status === 0) return r.stdout.trim();
+  if (r.status === 113 || /could not find service/i.test(r.stderr ?? '')) return null;
+  if (r.error) return { error: (r.error as NodeJS.ErrnoException).code ?? r.error.message };
+  const said = `${r.stderr ?? ''}\n${r.stdout ?? ''}`.trim().split('\n')[0];
+  return { error: said || `exit ${r.status ?? r.signal}` };
 }
 
 /**
@@ -167,17 +179,22 @@ export function readTail(path: string, maxBytes = 32 * 1024): ServiceLogTail | s
   if (!existsSync(path)) return null;
   try {
     const { size, mtime } = statSync(path);
-    const length = Math.min(size, maxBytes);
-    const buf = Buffer.alloc(length);
+    const start = Math.max(0, size - maxBytes);
+    // One byte more before the window, to tell whether the window starts at the start of a line.
+    const from = start > 0 ? start - 1 : 0;
+    const buf = Buffer.alloc(size - from);
     const fd = openSync(path, 'r');
+    let read: number;
     try {
-      readSync(fd, buf, 0, length, size - length);
+      read = readSync(fd, buf, 0, buf.length, from);
     } finally {
       closeSync(fd);
     }
-    let tail = buf.toString('utf8');
-    if (length < size) {
-      // Drop the cut first line; with no line break, at least the character the cut split.
+    // The file may have shrunk since statSync: only the bytes read count.
+    const bytes = buf.subarray(0, read);
+    let tail = bytes.subarray(start > 0 ? 1 : 0).toString('utf8');
+    if (start > 0 && bytes[0] !== 0x0a) {
+      // The window starts inside a line: drop that part; with no line break, at least the character the cut split.
       const nl = tail.indexOf('\n');
       tail = nl >= 0 ? tail.slice(nl + 1) : tail.replace(/^\uFFFD+/, '');
     }

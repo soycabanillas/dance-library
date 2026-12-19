@@ -1,0 +1,134 @@
+// npm run health (scripts/health-report.ts) and its launchd helper, run for real against a fake launchctl first on
+// PATH, a temp home and library, and a port nobody listens on. Tooling, so the tests carry no requirement ID. The
+// rules behind the report are unit-tested in tests/unit/health.test.ts.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { renderPlist } from '../../scripts/launchd/render-plist.ts';
+import type { LaunchctlPrint } from '../../scripts/lib/health.ts';
+import { printService } from '../../scripts/lib/ops.ts';
+import { EXIT_78_FIELDS, launchctlPrint, RUNNING } from '../helpers/launchctl.ts';
+
+let dir = '';
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  dir = '';
+});
+
+/**
+ * A fake launchctl in a temp folder. It logs its arguments to `<dir>/calls` and answers what `answer()` set: the
+ * text of `print` (exit 0), launchd's answer for an unknown service (exit 113), or another error (exit 5).
+ */
+function fakeLaunchctl(): { home: string; library: string; bin: string } {
+  dir = mkdtempSync(join(tmpdir(), 'dl-health-'));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'launchctl'),
+    [
+      '#!/bin/sh',
+      `echo "$*" >> "${dir}/calls"`,
+      `if [ -f "${dir}/error.txt" ]; then cat "${dir}/error.txt" >&2; exit 5; fi`,
+      `[ -f "${dir}/print.txt" ] || { echo "Bad request." >&2; echo "Could not find service" >&2; exit 113; }`,
+      `cat "${dir}/print.txt"`,
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  return { home: join(dir, 'home'), library: join(dir, 'library'), bin };
+}
+
+function answer(print: LaunchctlPrint): void {
+  if (typeof print === 'string') writeFileSync(join(dir, 'print.txt'), print);
+  else if (print) writeFileSync(join(dir, 'error.txt'), `${print.error}\n`);
+}
+
+const service = `gui/${process.getuid?.() ?? 501}/com.dancelibrary.app`;
+
+describe('npm run health: the login item', () => {
+  it('asks launchctl print only, and tells an unknown service from another failure', () => {
+    const { bin } = fakeLaunchctl();
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path ?? ''}`;
+    try {
+      answer(RUNNING);
+      expect(printService()).toBe(RUNNING.trim());
+      rmSync(join(dir, 'print.txt'));
+      expect(printService()).toBeNull();
+      answer({ error: 'Operation not permitted' });
+      expect(printService()).toEqual({ error: 'Operation not permitted' });
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(readFileSync(join(dir, 'calls'), 'utf8')).toBe(`print ${service}\n`.repeat(3));
+  });
+
+  /**
+   * Runs the real script with the fake launchctl first on PATH, a temp home and library, and a port nobody listens
+   * on. The real launchd service, the real logs and the running app are never touched.
+   */
+  function runHealth(setup: (home: string, library: string) => LaunchctlPrint) {
+    const { home, library, bin } = fakeLaunchctl();
+    mkdirSync(home);
+    answer(setup(home, library));
+    const run = spawnSync(process.execPath, ['scripts/health-report.ts'], {
+      encoding: 'utf8',
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, DL_LIBRARY_ROOT: library, DL_PORT: '9' },
+      timeout: 30_000,
+    });
+    expect(run.status, run.stderr).toBe(0);
+    expect(readFileSync(join(dir, 'calls'), 'utf8')).toBe(`print ${service}\n`);
+    return run.stdout;
+  }
+
+  it('npm run health asks launchd (print only) and reads the error log where launchd says it is', () => {
+    const stdout = runHealth((home) => {
+      const logs = join(home, 'Library', 'Logs', 'Dance Library');
+      mkdirSync(logs, { recursive: true });
+      writeFileSync(
+        join(logs, 'service.err.log'),
+        Array.from({ length: 15 }, (_, i) => `err ${i + 1}`).join('\n') + '\n',
+      );
+      return launchctlPrint(EXIT_78_FIELDS, logs);
+    });
+    expect(stdout).toContain('DOES NOT ANSWER');
+    expect(stdout).toContain(
+      'Login item:    loaded, spawn scheduled, 52 run(s); last exit code 78: EX_CONFIG',
+    );
+    expect(stdout).toContain(
+      'Service log:   ~/Library/Logs/Dance Library/service.err.log, 96 B, last changed ',
+    );
+    expect(stdout).toContain('its last 10 line(s):\n    | err 6\n');
+    expect(stdout).toContain('    | err 15\n');
+    expect(stdout).not.toContain('| err 5\n');
+    expect(stdout).toContain('The login item last exited with code 78');
+  });
+
+  it('when launchd does not know the login item, npm run health reads the error log its plist names', () => {
+    // A release before 1.2.0, booted out: its plist still says the library's logs folder.
+    const stdout = runHealth((home, library) => {
+      const agents = join(home, 'Library', 'LaunchAgents');
+      mkdirSync(agents, { recursive: true });
+      mkdirSync(join(library, 'logs'), { recursive: true });
+      writeFileSync(join(library, 'logs', 'service.err.log'), 'Error: listen EADDRINUSE\n');
+      writeFileSync(
+        join(agents, 'com.dancelibrary.app.plist'),
+        renderPlist({
+          node: '/opt/homebrew/bin/node',
+          projectDir: '/Users/someone/Dance Videos',
+          logDir: join(library, 'logs'),
+          path: '/usr/bin',
+        }),
+      );
+      return null; // launchd doesn't know the service
+    });
+    expect(stdout).toContain('Login item:    NOT LOADED');
+    expect(stdout).toContain(
+      `Service log:   ${join(dir, 'library', 'logs', 'service.err.log')}, 25 B,`,
+    );
+    expect(stdout).toContain('    | Error: listen EADDRINUSE\n');
+    expect(stdout).toContain('The login item com.dancelibrary.app is not loaded');
+  });
+});

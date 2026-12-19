@@ -12,7 +12,7 @@ needs the user's OK in the chat.
 
 1. `npm run health` and `curl -s http://127.0.0.1:4747/api/health`. The report also shows the login item (loaded or
    not, its state and last exit code, from `launchctl print`) and the size and last lines of its error log, and
-   flags a non-zero exit code. Run it from your worktree, up to date with `main`: after a rollback the main checkout
+   flags a last run that ended badly (an exit code or a signal). Run it from your worktree, up to date with `main`: after a rollback the main checkout
    holds the older release's copy of the script, which may not show the login item yet.
 2. For more detail, `launchctl print gui/$(id -u)/com.dancelibrary.app` (read only).
 3. The service's own output: `~/Library/Logs/Dance Library/service.err.log` and `service.out.log` (MAC-1; before

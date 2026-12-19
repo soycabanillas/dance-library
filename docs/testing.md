@@ -159,7 +159,9 @@ layer rules and their lint rule), `design.test.ts` (`check:design`: colours, spa
 and manifest colours, `docs/design.md` naming every variable), `checks-in-step.test.ts` (CI runs what `check:fast`
 and `verify` run), `screenshots.test.ts` (CI's Playwright image follows `@playwright/test`; the screenshot tests
 stay out of `verify`; every picture belongs to a screen), `release.test.ts` (versions, changelog, deploy copies,
-rollback), `health.test.ts`, `runbook-skills.test.ts` (the runbook and the `dl-` skills agree; the npm scripts and
+rollback), `health.test.ts` (the health report's rules, and `readTail` on temp files), the integration test
+`health-report.test.ts` (the real `npm run health`, and `printService()`, against a fake `launchctl` first on `PATH`
+with a temp home and library), `runbook-skills.test.ts` (the runbook and the `dl-` skills agree; the npm scripts and
 files they name exist) and the rollback test in
 `migrations.test.ts` (an older release starts on a database a newer one migrated). `tests/setup/safety.ts` removes
 git's `GIT_*` variables, so tests that create git repositories in temp folders never reach this one, even when the

@@ -26,6 +26,15 @@ import {
 } from './lib/ops.ts';
 import { releaseTags } from './lib/release.ts';
 
+/** A text file's content; null when it is missing or can't be read (the report goes on without it). */
+function readIfPossible(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 const prod = production();
 const now = new Date();
 const base = `http://127.0.0.1:${prod.port}`;
@@ -54,7 +63,7 @@ const loginItem = parseLaunchctlPrint(printService());
 const plist = join(homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`);
 const errLogPath =
   loginItem.stderrPath ??
-  plistStderrPath(existsSync(plist) ? readFileSync(plist, 'utf8') : null) ??
+  plistStderrPath(readIfPossible(plist)) ??
   join(serviceLogDir(), 'service.err.log');
 const errLog = serviceLogReport(errLogPath, readTail(errLogPath), homedir());
 
