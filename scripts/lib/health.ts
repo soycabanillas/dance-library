@@ -42,6 +42,10 @@ export interface HealthInput {
   loginItem: LoginItem;
   /** The production library, to tell a login item that writes its output into it (releases before 1.2.0). */
   libraryRoot: string;
+  /** The output paths of the login item's plist in ~/Library/LaunchAgents, for when launchd doesn't know it. */
+  plist: PlistOutput;
+  /** When the login item's error log last changed (ISO); null when there is none. */
+  errLogChangedAt: string | null;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -51,7 +55,12 @@ export const LOW_DISK_BYTES = 20 * 1024 ** 3;
 export function healthFindings(h: HealthInput): string[] {
   const out: string[] = [];
   // The login item is read from launchd, not from the app, so it explains an app that doesn't answer.
-  const service = loginItemFindings(h.loginItem, h.libraryRoot);
+  const service = loginItemFindings(h.loginItem, {
+    libraryRoot: h.libraryRoot,
+    plist: h.plist,
+    errLogChangedAt: h.errLogChangedAt,
+    now: h.now,
+  });
   if (!h.running)
     return [
       'The app does not answer on this Mac (see docs/runbook.md › Troubleshooting).',
@@ -147,55 +156,98 @@ export function parseLaunchctlPrint(print: LaunchctlPrint): LoginItem {
 const TROUBLESHOOTING = 'docs/runbook.md › Troubleshooting';
 const EXPLAIN_78 =
   'launchd could not set it up, usually because it could not open its output files, service.out.log and service.err.log';
+/** A crash loop whose error log hasn't changed for this long is an old one. */
+const OLD_LOOP_DAYS = 7;
+
+/** The output paths a login item plist names; null where it names none. */
+export interface PlistOutput {
+  stdout: string | null;
+  stderr: string | null;
+}
+
+/** What the login item's findings need besides what launchd says. */
+export interface LoginItemContext {
+  libraryRoot: string;
+  /** The plist's output paths, read when launchd doesn't know the service. */
+  plist: PlistOutput;
+  /** When the error log last changed (ISO); null when there is none. */
+  errLogChangedAt: string | null;
+  now: Date;
+}
 
 /**
- * What needs attention about the login item, in plain words. Empty when it is loaded and its last run ended well (or
- * hasn't ended). launchd keeps the last exit code or signal until the service is loaded again, so when the service
- * runs, they belong to an earlier run: a note when launchd restarted it once, a possible crash loop when more often.
- * A signal while it runs and was restarted at most once (stopping it by hand) is not flagged.
+ * What needs attention about the login item, in plain words. Empty when it is loaded, runs, and its last run ended
+ * well (or hasn't ended). launchd keeps the last exit code or signal, and the run count, until the service is loaded
+ * again, so while the service runs they may be old:
+ * - after one restart, they belong to an earlier run: a note;
+ * - after more, it may be a crash loop caught while it was up, unless the error log hasn't changed for a week: then
+ *   an old one, a note;
+ * - a signal after at most one restart is what stopping it by hand looks like: not flagged.
+ * The two notes say "earlier" or "old"; `/dl-maintenance` puts every other finding under "Needs you".
  */
-export function loginItemFindings(item: LoginItem, libraryRoot: string): string[] {
+export function loginItemFindings(item: LoginItem, ctx: LoginItemContext): string[] {
   if (item.loaded === null)
     return [
       `launchd could not be asked about the login item (launchctl print: ${item.error ?? 'failed'}), so this ` +
         `report can't tell whether it is loaded: try \`launchctl print gui/$(id -u)/com.dancelibrary.app\` (${TROUBLESHOOTING}).`,
     ];
-  if (!item.loaded)
-    return [
-      `The login item com.dancelibrary.app is not loaded, so nothing starts the app at login (${TROUBLESHOOTING}).`,
-    ];
   const out: string[] = [];
-  const code = item.lastExitCode;
-  const signal = code === null ? item.lastSignal : null;
-  const runs = item.runs ?? 0;
-  const running = item.state === 'running';
-  const ended = code
-    ? `exited with code ${code}${code === 78 ? ` (${EXPLAIN_78})` : ''}`
-    : signal
-      ? `was stopped by a signal (${signal})`
-      : null;
-  if (ended && running && runs > 2)
+  if (!item.loaded)
     out.push(
-      `The login item runs right now, but launchd has started it ${runs} times and its last run ${ended}: it may ` +
-        `keep stopping and starting again. The last lines of service.err.log may say why (${TROUBLESHOOTING}).`,
+      `The login item com.dancelibrary.app is not loaded, so nothing starts the app at login (${TROUBLESHOOTING}).`,
     );
-  else if (ended && running && code)
-    out.push(
-      `The login item runs, but an earlier run ${ended} and launchd started it again (the code stays until the ` +
-        `service is reloaded; ${TROUBLESHOOTING}).`,
-    );
-  else if (code === 78 && !running)
-    out.push(
-      `The login item last exited with code 78: ${EXPLAIN_78}, so the app never started (${TROUBLESHOOTING}).`,
-    );
-  else if (ended && !running)
-    out.push(
-      `The login item's last run ${ended} and it is not running` +
-        `${runs > 1 ? ` (launchd has started it ${runs} times)` : ''}: the last lines of service.err.log may say ` +
-        `why (${TROUBLESHOOTING}).`,
-    );
-  const root = libraryRoot.replace(/\/+$/, '');
-  if ([item.stdoutPath, item.stderrPath].some((p) => p?.startsWith(`${root}/`)))
+  else {
+    const code = item.lastExitCode;
+    const signal = code === null ? item.lastSignal : null;
+    const runs = item.runs ?? 0;
+    const running = item.state === 'running';
+    const ended = code
+      ? `exited with code ${code}${code === 78 ? ` (${EXPLAIN_78})` : ''}`
+      : signal
+        ? `was stopped by a signal (${signal})`
+        : null;
+    const quietDays =
+      ctx.errLogChangedAt === null
+        ? null
+        : Math.floor((ctx.now.getTime() - Date.parse(ctx.errLogChangedAt)) / DAY);
+    if (ended && running && runs > 2 && quietDays !== null && quietDays >= OLD_LOOP_DAYS)
+      out.push(
+        `The login item runs, and an old run ${ended}: launchd has started it ${runs} times, but service.err.log ` +
+          `hasn't changed for ${quietDays} days, so that was probably an old crash loop (the count and code stay ` +
+          `until the service is reloaded; ${TROUBLESHOOTING}).`,
+      );
+    else if (ended && running && runs > 2)
+      out.push(
+        `The login item runs right now, but launchd has started it ${runs} times and its last run ${ended}: it may ` +
+          `keep stopping and starting again. The last lines of service.err.log may say why (${TROUBLESHOOTING}).`,
+      );
+    else if (ended && running && code)
+      out.push(
+        `The login item runs, but an earlier run ${ended} and launchd started it again (the code stays until the ` +
+          `service is reloaded; ${TROUBLESHOOTING}).`,
+      );
+    else if (code === 78 && !running)
+      out.push(
+        `The login item last exited with code 78: ${EXPLAIN_78}, so the app never started (${TROUBLESHOOTING}).`,
+      );
+    else if (ended && !running)
+      out.push(
+        `The login item's last run ${ended} and it is not running` +
+          `${runs > 1 ? ` (launchd has started it ${runs} times)` : ''}: the last lines of service.err.log may say ` +
+          `why (${TROUBLESHOOTING}).`,
+      );
+    else if (!ended && item.state !== null && !running)
+      out.push(
+        `The login item is loaded but not running (launchd says "${item.state}"), although its last run ended ` +
+          `well: the last lines of service.err.log may say why (${TROUBLESHOOTING}).`,
+      );
+  }
+  // Where it writes its own output: launchd's word when it knows the service, else the plist it would load at login.
+  const paths = item.loaded
+    ? [item.stdoutPath, item.stderrPath]
+    : [ctx.plist.stdout, ctx.plist.stderr];
+  const root = ctx.libraryRoot.replace(/\/+$/, '');
+  if (paths.some((p) => p?.startsWith(`${root}/`)))
     out.push(
       'The login item writes its own output into the library, as releases before 1.2.0 did: after the next Mac ' +
         `restart it may not start (exit code 78). Running 1.2.0 or later fixes it (${TROUBLESHOOTING}).`,
@@ -222,14 +274,16 @@ export function loginItemSummary(item: LoginItem): string {
 }
 
 /**
- * The `StandardErrorPath` of a login item plist (`~/Library/LaunchAgents/com.dancelibrary.app.plist`), for when
- * launchd doesn't know the service: a release before 1.2.0 wrote it into the library. Null when there is none.
+ * The `StandardOutPath` and `StandardErrorPath` of a login item plist (`~/Library/LaunchAgents/com.dancelibrary.app
+ * .plist`), for when launchd doesn't know the service: a release before 1.2.0 wrote them into the library.
  */
-export function plistStderrPath(xml: string | null): string | null {
-  const m = /<key>StandardErrorPath<\/key>\s*<string>([^<]*)<\/string>/.exec(xml ?? '');
-  if (!m) return null;
+export function plistOutput(xml: string | null): PlistOutput {
   const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-  return m[1]!.replace(/&(amp|lt|gt|quot|apos);/g, (_, e: string) => entities[e]!);
+  const value = (key: string) => {
+    const m = new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`).exec(xml ?? '');
+    return m ? m[1]!.replace(/&(amp|lt|gt|quot|apos);/g, (_, e: string) => entities[e]!) : null;
+  };
+  return { stdout: value('StandardOutPath'), stderr: value('StandardErrorPath') };
 }
 
 /** The end of the login item's error log, as read from disk. */

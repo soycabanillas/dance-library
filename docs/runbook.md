@@ -220,13 +220,15 @@ Skill: `/dl-troubleshoot`. Claude looks first and asks before restarting anythin
 
 - **The app doesn't answer:** `npm run health` shows whether the login item is loaded, its state and last exit code,
   and the last lines of `~/Library/Logs/Dance Library/service.err.log` (the login item's own output, outside the
-  library); it flags a last run that ended badly. After a rollback, run it from a worktree up to date with `main`: the main
-  checkout then holds the older release's copy, which may not show the login item. With your OK,
-  `sh scripts/launchd/install-login-item.sh` rebuilds and restarts it.
+  library); it flags a last run that ended badly, or a login item loaded but not running. `UNKNOWN` means launchd
+  couldn't be asked: Claude then runs `launchctl print` by hand. After a rollback, run it from a worktree up to date
+  with `main`: the main checkout then holds the older release's copy, which may not show the login item. With your
+  OK, `sh scripts/launchd/install-login-item.sh` rebuilds and restarts it.
 - **A release before 1.2.0 doesn't start after a restart** (exit code 78, for example after a rollback): its login
   item writes its output into `<library>/logs`, and after a restart macOS stops launchd from opening those files.
-  With your OK, Claude renames the two files there (`service.out.log`, `service.err.log`) aside and restarts the
-  service. That lasts until the next restart; running 1.2.0 or later again fixes it for good.
+  With your OK, Claude renames the two files there (`service.out.log`, `service.err.log`) aside, with the time in
+  their new names, and restarts the service. That lasts until the next restart; running 1.2.0 or later again fixes
+  it for good.
 - **Logs:** `<library>/logs/app.log` (moves to `app.1.log` above 5 MB). `info` and `warn` lines are normal; `error`
   lines are not. Diagnostics shows the latest lines.
 - **A phone can't reach the app:** the Mac on and awake, Tailscale connected on both. Settings › Phones shows the

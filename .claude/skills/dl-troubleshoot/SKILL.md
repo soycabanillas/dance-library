@@ -12,8 +12,10 @@ needs the user's OK in the chat.
 
 1. `npm run health` and `curl -s http://127.0.0.1:4747/api/health`. The report also shows the login item (loaded or
    not, its state and last exit code, from `launchctl print`) and the size and last lines of its error log, and
-   flags a last run that ended badly (an exit code or a signal). Run it from your worktree, up to date with `main`: after a rollback the main checkout
-   holds the older release's copy of the script, which may not show the login item yet.
+   flags a last run that ended badly (an exit code or a signal) or a login item loaded but not running. `UNKNOWN`
+   means `launchctl print` itself failed: run it by hand (step 2) and read its error. Run the report from your
+   worktree, up to date with `main`: after a rollback the main checkout holds the older release's copy of the
+   script, which may not show the login item yet.
 2. For more detail, `launchctl print gui/$(id -u)/com.dancelibrary.app` (read only).
 3. The service's own output: `~/Library/Logs/Dance Library/service.err.log` and `service.out.log` (MAC-1; before
    1.2.0 they were in `<library>/logs`). Last exit code 78 with nothing new in them means launchd couldn't open them,
@@ -34,8 +36,9 @@ service exits with code 78 every 10 s and the app stays down (MAC-1).
    with code 78 (or `launchctl print`: `stdout path` in the library, `last exit code = 78`). `ls -la@ "<library>/logs"`
    shows `com.apple.macl` on the two files.
 2. Tell the user what you found and that the stopgap renames two files and restarts the app. Only with their OK, in
-   `<library>/logs`, rename the two files aside (renamed, not deleted; leave `app.log` and `app.1.log` alone):
-   `mv service.out.log service.out.before-<YYYY-MM-DD>.log` and the same for `service.err.log`.
+   `<library>/logs`, rename the two files aside (renamed, not deleted; leave `app.log` and `app.1.log` alone), with
+   the time in the new name and `-n`, so a second restart on the same day never overwrites the first copy:
+   `mv -n service.out.log "service.out.before-$(date +%Y-%m-%d-%H%M).log"` and the same for `service.err.log`.
 3. Reload the service: from the main checkout, `sh scripts/launchd/install-login-item.sh` (the running release's own
    script: it renders its plist, restarts the service and waits for the app). launchd also retries every 10 s by
    itself, so the app may already be up. Check with `npm run health`.

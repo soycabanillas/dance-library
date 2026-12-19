@@ -130,5 +130,21 @@ describe('npm run health: the login item', () => {
     );
     expect(stdout).toContain('    | Error: listen EADDRINUSE\n');
     expect(stdout).toContain('The login item com.dancelibrary.app is not loaded');
+    // At the next login launchd loads that plist, and after a restart it can't open those files.
+    expect(stdout).toContain('The login item writes its own output into the library');
+  });
+
+  it('a plist it cannot read does not stop npm run health: the error log is looked for where 1.2.0 puts it', () => {
+    const stdout = runHealth((home) => {
+      mkdirSync(join(home, 'Library', 'LaunchAgents', 'com.dancelibrary.app.plist'), {
+        recursive: true,
+      });
+      return null;
+    });
+    expect(stdout).toContain('Login item:    NOT LOADED');
+    expect(stdout).toContain(
+      'Service log:   ~/Library/Logs/Dance Library/service.err.log: none yet',
+    );
+    expect(stdout).not.toContain('writes its own output into the library');
   });
 });

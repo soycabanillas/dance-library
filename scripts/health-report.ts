@@ -11,7 +11,7 @@ import {
   healthFindings,
   loginItemSummary,
   parseLaunchctlPrint,
-  plistStderrPath,
+  plistOutput,
   serviceLogReport,
   summarizeLog,
 } from './lib/health.ts';
@@ -60,12 +60,12 @@ const latestTag = releaseTags((git('tag', '--list', 'v*') ?? '').split('\n')).at
 // The login item (MAC-1). Its error log is where launchd says; when launchd doesn't know it, where its plist says (a
 // release before 1.2.0 wrote it into the library), else where the install script puts it.
 const loginItem = parseLaunchctlPrint(printService());
-const plist = join(homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`);
-const errLogPath =
-  loginItem.stderrPath ??
-  plistStderrPath(readIfPossible(plist)) ??
-  join(serviceLogDir(), 'service.err.log');
-const errLog = serviceLogReport(errLogPath, readTail(errLogPath), homedir());
+const plist = plistOutput(
+  readIfPossible(join(homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`)),
+);
+const errLogPath = loginItem.stderrPath ?? plist.stderr ?? join(serviceLogDir(), 'service.err.log');
+const errLogTail = readTail(errLogPath);
+const errLog = serviceLogReport(errLogPath, errLogTail, homedir());
 
 const appUp = health?.ok === true;
 const findings = healthFindings({
@@ -86,6 +86,8 @@ const findings = healthFindings({
   log,
   loginItem,
   libraryRoot: prod.libraryRoot,
+  plist,
+  errLogChangedAt: typeof errLogTail === 'object' && errLogTail ? errLogTail.modifiedAt : null,
 });
 
 const gb = (n: number | null | undefined) => (n == null ? '?' : `${(n / 1024 ** 3).toFixed(1)} GB`);

@@ -8,10 +8,11 @@ import {
   loginItemFindings,
   loginItemSummary,
   parseLaunchctlPrint,
-  plistStderrPath,
+  plistOutput,
   serviceLogReport,
   summarizeLog,
   type HealthInput,
+  type LoginItemContext,
 } from '../../scripts/lib/health.ts';
 import { renderPlist } from '../../scripts/launchd/render-plist.ts';
 import { readTail } from '../../scripts/lib/ops.ts';
@@ -26,6 +27,13 @@ afterEach(() => {
 const LIBRARY = '/Users/someone/Movies/Dance Library';
 
 const now = new Date('2027-01-01T10:00:00Z');
+/** No plist paths (launchd knows the service) and no error log. */
+const CTX: LoginItemContext = {
+  libraryRoot: LIBRARY,
+  plist: { stdout: null, stderr: null },
+  errLogChangedAt: null,
+  now,
+};
 const healthy: HealthInput = {
   now,
   running: { version: '1.1.0', commit: 'abc1234' },
@@ -38,6 +46,8 @@ const healthy: HealthInput = {
   log: { errors: 0, warnings: 3, lastError: null },
   loginItem: parseLaunchctlPrint(RUNNING),
   libraryRoot: LIBRARY,
+  plist: { stdout: null, stderr: null },
+  errLogChangedAt: null,
 };
 
 describe('health report', () => {
@@ -134,7 +144,7 @@ describe('health report: the login item', () => {
     const item = parseLaunchctlPrint(null);
     expect(item).toMatchObject({ loaded: false, state: null, lastExitCode: null });
     expect(loginItemSummary(item)).toBe('NOT LOADED (launchd does not know com.dancelibrary.app)');
-    expect(loginItemFindings(item, LIBRARY)).toEqual([
+    expect(loginItemFindings(item, CTX)).toEqual([
       'The login item com.dancelibrary.app is not loaded, so nothing starts the app at login ' +
         '(docs/runbook.md › Troubleshooting).',
     ]);
@@ -146,7 +156,7 @@ describe('health report: the login item', () => {
     expect(loginItemSummary(item)).toBe(
       'UNKNOWN (launchctl print failed: Operation not permitted)',
     );
-    expect(loginItemFindings(item, LIBRARY)).toEqual([
+    expect(loginItemFindings(item, CTX)).toEqual([
       'launchd could not be asked about the login item (launchctl print: Operation not permitted), so this ' +
         "report can't tell whether it is loaded: try `launchctl print gui/$(id -u)/com.dancelibrary.app` " +
         '(docs/runbook.md › Troubleshooting).',
@@ -177,8 +187,8 @@ describe('health report: the login item', () => {
 
   it('flags a last run that ended badly: while it is down, a crash loop, and an earlier run once it runs', () => {
     const findings = (fields: string) =>
-      loginItemFindings(parseLaunchctlPrint(launchctlPrint(fields)), LIBRARY);
-    expect(loginItemFindings(parseLaunchctlPrint(RUNNING), LIBRARY)).toEqual([]);
+      loginItemFindings(parseLaunchctlPrint(launchctlPrint(fields)), CTX);
+    expect(loginItemFindings(parseLaunchctlPrint(RUNNING), CTX)).toEqual([]);
     // Not running: an exit code, or a signal with no exit code.
     expect(findings('\tstate = not running\n\truns = 4\n\tlast exit code = 1')).toEqual([
       "The login item's last run exited with code 1 and it is not running (launchd has started it 4 times): the " +
@@ -201,6 +211,18 @@ describe('health report: the login item', () => {
     ).toEqual([
       expect.stringMatching(/^The login item runs right now, but launchd has started it 5 times/),
     ]);
+    // The same, but the error log hasn't changed for a week: an old crash loop (launchd keeps the count).
+    const loop = parseLaunchctlPrint(
+      launchctlPrint('\tstate = running\n\tpid = 7\n\truns = 9\n\tlast exit code = 1'),
+    );
+    expect(loginItemFindings(loop, { ...CTX, errLogChangedAt: '2026-12-22T09:00:00Z' })).toEqual([
+      'The login item runs, and an old run exited with code 1: launchd has started it 9 times, but ' +
+        "service.err.log hasn't changed for 10 days, so that was probably an old crash loop (the count and code " +
+        'stay until the service is reloaded; docs/runbook.md › Troubleshooting).',
+    ]);
+    expect(loginItemFindings(loop, { ...CTX, errLogChangedAt: '2026-12-31T09:00:00Z' })).toEqual([
+      expect.stringMatching(/^The login item runs right now, but launchd has started it 9 times/),
+    ]);
     // Running after one restart: launchd keeps the last exit code until the service is reloaded, so it is a past run.
     expect(findings('\tstate = running\n\tpid = 7\n\truns = 2\n\tlast exit code = 1')).toEqual([
       'The login item runs, but an earlier run exited with code 1 and launchd started it again (the code stays ' +
@@ -219,24 +241,47 @@ describe('health report: the login item', () => {
         '\tstate = running\n\tpid = 7\n\truns = 2\n\tlast terminating signal = Terminated: 15',
       ),
     ).toEqual([]);
+    // Loaded but not running, although its last run ended well.
+    expect(findings('\tstate = not running\n\truns = 1\n\tlast exit code = 0')).toEqual([
+      'The login item is loaded but not running (launchd says "not running"), although its last run ended well: ' +
+        'the last lines of service.err.log may say why (docs/runbook.md › Troubleshooting).',
+    ]);
+  });
+
+  it('flags a login item that writes its output into the library, loaded or only in its plist', () => {
+    const LIBRARY_PATHS = {
+      stdout: `${LIBRARY}/logs/service.out.log`,
+      stderr: `${LIBRARY}/logs/service.err.log`,
+    };
+    const intoLibrary =
+      'The login item writes its own output into the library, as releases before 1.2.0 did: after the next Mac ' +
+      'restart it may not start (exit code 78). Running 1.2.0 or later fixes it (docs/runbook.md › Troubleshooting).';
     // A release before 1.2.0: launchd writes into <library>/logs, and after a restart it can't open those files.
     expect(
-      loginItemFindings(
-        parseLaunchctlPrint(launchctlPrint(EXIT_78_FIELDS, `${LIBRARY}/logs`)),
-        `${LIBRARY}/`,
-      ),
+      loginItemFindings(parseLaunchctlPrint(launchctlPrint(EXIT_78_FIELDS, `${LIBRARY}/logs`)), {
+        ...CTX,
+        libraryRoot: `${LIBRARY}/`,
+      }),
     ).toEqual([
       expect.stringMatching(
         /^The login item last exited with code 78: launchd could not set it up/,
       ),
-      'The login item writes its own output into the library, as releases before 1.2.0 did: after the next Mac ' +
-        'restart it may not start (exit code 78). Running 1.2.0 or later fixes it (docs/runbook.md › Troubleshooting).',
+      intoLibrary,
     ]);
+    // Not loaded: its plist on disk, which launchd loads at the next login, still says the library.
+    expect(loginItemFindings(parseLaunchctlPrint(null), { ...CTX, plist: LIBRARY_PATHS })).toEqual([
+      expect.stringMatching(/^The login item com.dancelibrary.app is not loaded/),
+      intoLibrary,
+    ]);
+    // While launchd knows it, its own paths count, not the plist's.
+    expect(
+      loginItemFindings(parseLaunchctlPrint(RUNNING), { ...CTX, plist: LIBRARY_PATHS }),
+    ).toEqual([]);
     // A folder whose name only starts like the library's is not inside it.
     expect(
       loginItemFindings(
         parseLaunchctlPrint(launchctlPrint('\tstate = running', `${LIBRARY} logs`)),
-        LIBRARY,
+        CTX,
       ),
     ).toEqual([]);
   });
@@ -271,18 +316,22 @@ describe('health report: the login item', () => {
     ]);
   });
 
-  it('reads the error log path from a login item plist', () => {
+  it('reads the output paths from a login item plist', () => {
     const xml = renderPlist({
       node: '/opt/homebrew/bin/node',
       projectDir: '/Users/someone/Dance Videos',
       logDir: '/Users/someone/Movies/Dance & <Library>/logs',
       path: '/usr/bin',
     });
-    expect(plistStderrPath(xml)).toBe(
-      '/Users/someone/Movies/Dance & <Library>/logs/service.err.log',
-    );
-    expect(plistStderrPath('<plist version="1.0"><dict/></plist>')).toBeNull();
-    expect(plistStderrPath(null)).toBeNull();
+    expect(plistOutput(xml)).toEqual({
+      stdout: '/Users/someone/Movies/Dance & <Library>/logs/service.out.log',
+      stderr: '/Users/someone/Movies/Dance & <Library>/logs/service.err.log',
+    });
+    expect(plistOutput('<plist version="1.0"><dict/></plist>')).toEqual({
+      stdout: null,
+      stderr: null,
+    });
+    expect(plistOutput(null)).toEqual({ stdout: null, stderr: null });
   });
 
   it('reads the end of the error log from the start of a line, without a character the cut split', () => {
