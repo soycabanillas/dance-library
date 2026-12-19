@@ -47,16 +47,39 @@ const load = async ($: EngineInterface): Promise<void> => {
   await update($, isLoaded, () => true)
 }
 
-// Changes run one after another, so the store gets the lists in the order
-// they were made, never an older one over a newer one.
+// Loads and changes run one after another, so the store gets the lists in the
+// order they were made, never an older one over a newer one, and a change
+// never meets a load of another session halfway.
 let queue: Promise<unknown> = Promise.resolve()
 
-// Resolves to whether the change was made.
+const inTurn = <T,>(run: () => Promise<T>): Promise<T> => {
+  const done = queue.then(run)
+  queue = done.catch(() => undefined)
+
+  return done
+}
+
+// Reads the session's stored list into the atom. Until it can, the atom is
+// empty and nothing is written.
+const reload = ($: EngineInterface): Promise<void> =>
+  inTurn(async () => {
+    await update($, isLoaded, () => false)
+    try {
+      await load($)
+    } catch {
+      await update($, notes, () => [])
+      $.ui.toast('Notes: the saved notes of this session could not be read.')
+    }
+  })
+
+// Resolves to whether the change was made and saved.
 const change = (
   $: EngineInterface,
   fn: (list: Note[]) => Note[],
-): Promise<boolean> => {
-  const run = async (): Promise<boolean> => {
+): Promise<boolean> =>
+  inTurn(async () => {
+    const key = await storeKey($)
+
     if (!(await read($, isLoaded))) {
       try {
         await load($)
@@ -66,23 +89,24 @@ const change = (
         return false
       }
     }
-    await update($, notes, list => fn(list))
-    const list = await read($, notes)
-    const key = await storeKey($)
+    const before = await read($, notes)
+    const list = fn(before)
 
-    if (list.length === 0) {
-      await $.store.delete(key)
-    } else {
-      await $.store.set(key, list)
+    try {
+      if (list.length === 0) {
+        await $.store.delete(key)
+      } else {
+        await $.store.set(key, list)
+      }
+    } catch {
+      $.ui.toast('Notes: the note could not be saved.')
+
+      return false
     }
+    await update($, notes, () => list)
 
     return true
-  }
-  const done = queue.then(run)
-  queue = done.catch(() => undefined)
-
-  return done
-}
+  })
 
 const add = async ($: EngineInterface, text: string): Promise<void> => {
   const trimmed = text.trim()
@@ -119,16 +143,22 @@ const rewrite = async (
   const trimmed = text.trim()
 
   if (trimmed !== '') {
-    await change($, list =>
+    const isSaved = await change($, list =>
       list.map(one => (one.id === id ? { ...one, text: trimmed } : one)),
     )
+
+    // Not saved: the field stays open with what was typed.
+    if (!isSaved) {
+      return
+    }
   }
   await update($, editing, () => null)
 }
 
 const remove = async ($: EngineInterface, id: string): Promise<void> => {
-  await change($, list => list.filter(one => one.id !== id))
-  await update($, editing, now => (now === id ? null : now))
+  if (await change($, list => list.filter(one => one.id !== id))) {
+    await update($, editing, now => (now === id ? null : now))
+  }
 }
 
 // Puts the note after whatever the prompt box holds, never over it, and sends
@@ -164,12 +194,7 @@ export const register: Register = on => {
     } catch {
       $.ui.toast('Notes: the /notes command could not be added.')
     }
-    try {
-      await update($, isLoaded, () => false)
-      await load($)
-    } catch {
-      $.ui.toast('Notes: the saved notes of this session could not be read.')
-    }
+    await reload($)
 
     return next(e)
   })

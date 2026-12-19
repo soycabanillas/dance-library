@@ -26,6 +26,9 @@ Notes are kept per session, in the mod's own store under `~/.claude`, not in the
 - The mod API is early access and can change between releases.
 - Notes are plain text on this computer and are never cleaned up: the notes of an old
   session stay in the store. Do not paste a secret into one.
+- If the saved notes cannot be read or written, a toast says so and nothing is
+  changed: the pane shows no notes until they can be read, and never writes an
+  empty or older list over the stored one.
 - A session that gets a new id (after `/clear`, or a fork) starts with an empty list;
   the earlier notes stay under the old session.
 

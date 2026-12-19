@@ -29,6 +29,8 @@ const engine = (
     isBusy: false,
     isStoreBroken: false,
     isRegisterBroken: false,
+    isWriteBroken: false,
+    session,
     opened: 0,
     // When set, the next store.set waits for it: a slow write.
     hold: null as Promise<void> | null,
@@ -46,7 +48,7 @@ const engine = (
     return { value: { isPlaced: true } }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.id', () => ({ value: session }))
+  on('session.id', () => ({ value: box.session }))
   on('clock.now', () => ({ value: 1000 }))
   on('store.get', (_, e) => {
     if (box.isStoreBroken) {
@@ -60,6 +62,9 @@ const engine = (
     box.hold = null
     if (wait) {
       await wait
+    }
+    if (box.isWriteBroken) {
+      throw new Error('disk full')
     }
     kept[e.key] = e.value
 
@@ -403,7 +408,14 @@ test('two quick changes are saved in the order they were made', async ($, on) =>
   })
   const first = $.command.run(NOTES('first'))
   const second = $.command.run(NOTES('second'))
-  await new Promise(resolve => setTimeout(resolve, 10))
+  // Let both changes run as far as they can before the first write lands.
+  // The test runner has timers; the mod's own types leave them out.
+  const { setTimeout: later } = globalThis as unknown as {
+    setTimeout: (run: () => void, ms: number) => unknown
+  }
+  await new Promise<void>(resolve => {
+    later(resolve, 10)
+  })
   release()
   await Promise.all([first, second])
 
@@ -411,4 +423,66 @@ test('two quick changes are saved in the order they were made', async ($, on) =>
     { id: '1000-0', text: 'first', createdAt: 1000, isDone: false },
     { id: '1000-1', text: 'second', createdAt: 1000, isDone: false },
   ])
+})
+
+test('a note that cannot be saved is not shown as saved, and the field keeps it', async ($, on) => {
+  const kept: Kept = {}
+  const box = engine(on, kept)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  box.isWriteBroken = true
+
+  const ui = await $.ui.mount(PANE)
+  await ui.input({ key: 'new-note-0', text: 'lost?', kind: 'submit' })
+
+  expect(await ui.find({ type: 'Text', text: /lost/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Input', key: 'new-note-0' })).toBeDefined()
+  expect(toasts).toEqual(['Notes: the note could not be saved.'])
+  await ui.unmount()
+})
+
+test('an edit that cannot be saved stays open', async ($, on) => {
+  const kept: Kept = {
+    'notes:session-a': [
+      { id: '1-0', text: 'first draft', createdAt: 1, isDone: false },
+    ],
+  }
+  const box = engine(on, kept)
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'edit-button-1-0' })
+  box.isWriteBroken = true
+  await ui.input({ key: 'edit-1-0', text: 'second draft', kind: 'submit' })
+
+  expect(await ui.find({ type: 'Input', key: 'edit-1-0' })).toBeDefined()
+  expect(kept['notes:session-a']).toEqual([
+    { id: '1-0', text: 'first draft', createdAt: 1, isDone: false },
+  ])
+  await ui.unmount()
+})
+
+test('a new session whose notes cannot be read shows none of the last session\'s', async ($, on) => {
+  const kept: Kept = {
+    'notes:session-a': [
+      { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
+    ],
+  }
+  const box = engine(on, kept)
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  box.session = 'session-b'
+  box.isStoreBroken = true
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+
+  expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
+  await ui.unmount()
 })
