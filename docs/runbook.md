@@ -70,8 +70,8 @@ Skill: `/dl-fix-bug`. The app doesn't do what its spec says.
 
 Skill: `/dl-small-change`. Wording, layout, a refactor, a test, docs or tooling: nothing a requirement describes.
 
-1. Claude makes the change on a branch. If a requirement would read differently afterwards, it becomes a
-   requirement change instead.
+1. Claude makes the change on a branch; a layout change follows `docs/design.md`. If a requirement would read
+   differently afterwards, it becomes a requirement change instead.
 2. If it changes what the app runs, it gets a patch version and is deployed; docs, tests, skills or CI only get no
    version, and the merge just updates the main checkout.
 3. PR, then **your "merge"**.

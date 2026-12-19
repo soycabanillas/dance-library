@@ -240,6 +240,7 @@ have another account active, so:
 | Committed migrations and `backup-v1` never change     | pre-commit               | blocks edits to those files                 | migrations lock test      | —             |
 | Every requirement ID has spec + tests                 | pre-commit (`trace`)     | —                                           | `trace --release`         | —             |
 | Layer rules (`docs/architecture.md`)                  | pre-commit (`lint`)      | —                                           | `lint`                    | —             |
+| Colours and spacing (`docs/design.md`)                | pre-commit               | —                                           | `check:design`            | —             |
 | Screens look as in their pictures (`docs/testing.md`) | —                        | —                                           | job "Screenshots (Linux)" | CI green      |
 | Version + changelog when the app changes              | —                        | —                                           | `check:release`           | preflight     |
 | Privacy patterns                                      | pre-commit               | —                                           | `check:privacy`           | —             |
@@ -314,9 +315,10 @@ asks you to allow the merge.
   `core.hooksPath=.githooks`). The rules are in `scripts/lib/guards.ts` (unit-tested in
   `tests/unit/guards.test.ts`); `scripts/guards/` holds the entry points the git hooks and the Claude Code hook call.
   The checks run without git's `GIT_*` hook variables, so a test's temporary repository can never write to this one.
-- **Fast checks** (`npm run check:fast`): typecheck, lint, format, unit tests, traceability. **Full check**
-  (`npm run verify`): fast checks plus integration and E2E tests, run before asking for "merge". CI runs everything
-  that works on Linux; what only works on macOS stays in the local `npm run verify` (listed in `docs/testing.md`).
+- **Fast checks** (`npm run check:fast`): typecheck, lint, the design check, format, unit tests, traceability.
+  **Full check** (`npm run verify`): fast checks plus integration and E2E tests, run before asking for "merge". CI
+  runs everything that works on Linux; what only works on macOS stays in the local `npm run verify` (listed in
+  `docs/testing.md`).
 - **GitHub itself doesn't protect `main`:** branch protection and rulesets need GitHub Pro for a private
   repository (checked when the repository was created, 16 Dec 2026). The rules above are enforced on this Mac
   instead: the pre-push hook refuses pushes to `main`, rewritten history and deleted or moved tags; the Claude Code

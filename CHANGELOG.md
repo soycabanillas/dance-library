@@ -3,6 +3,13 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.2.1] - 2026-12-19
+
+### Changed
+
+- Nothing looks different. Behind the scenes, every colour of the app now comes from one named set, and its spacing
+  from one scale, both written down in `docs/design.md`, so new screens match the old ones.
+
 ## [1.2.0] - 2026-12-17
 
 ### Changed

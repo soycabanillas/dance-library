@@ -38,7 +38,11 @@ export function Filters({
               className={`chip${value.values.includes(v.id) ? ' on' : ''}`}
               aria-pressed={value.values.includes(v.id)}
               onClick={() => onChange({ ...value, values: toggle(value.values, v.id) })}
-              style={{ marginLeft: v.parentId ? 14 : 2 }}
+              style={{
+                marginLeft: v.parentId
+                  ? 14
+                  : 2 /* design-allow: a child value: the chip's 2px and 12px of indent */,
+              }}
             >
               {v.name} <span className="count">{v.count}</span>
             </button>

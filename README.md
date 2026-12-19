@@ -159,6 +159,7 @@ tag). [docs/runbook.md](docs/runbook.md) lists every procedure, from a new featu
 | `npm run test:visual`                  | Screenshot tests (Linux only: CI's job "Screenshots (Linux)" runs them)                        |
 | `npm run test:live`                    | Real yt-dlp against YouTube (network; not part of verify)                                      |
 | `DL_LIVE_ACCOUNTS=1 npm run test:live` | Also your accounts: Liked videos, Instagram Saved (first page), one download (Keychain prompt) |
+| `npm run check:design`                 | Colours and spacing follow `docs/design.md` (part of `check:fast`)                             |
 | `npm run trace`                        | Check every requirement ID has a test (`trace:report` writes a matrix)                         |
 | `npm run migrations:lock`              | Record the checksum of a new database migration                                                |
 | `npm run health`                       | Read-only report on the running app: version, backups, disk, tools, log errors                 |

@@ -57,7 +57,14 @@ describe('the checks stay in step', () => {
   it('verify starts with check:fast, so a check added there runs in both', () => {
     expect(runs('verify')[0]).toBe('check:fast');
     expect(runs('check:fast')).toEqual(
-      expect.arrayContaining(['typecheck', 'lint', 'format:check', 'test:unit', 'trace']),
+      expect.arrayContaining([
+        'typecheck',
+        'lint',
+        'check:design',
+        'format:check',
+        'test:unit',
+        'trace',
+      ]),
     );
   });
 

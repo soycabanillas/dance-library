@@ -1,5 +1,7 @@
-/* Mobile-first styles. Breakpoints: 720px (tablet), 1024px (desktop). */
+/* Mobile-first styles. Breakpoints: 720px (tablet), 1024px (desktop). The look's rules are in docs/design.md;
+   npm run check:design checks the colours and the spacing. */
 :root {
+  /* Colours: the only place they're written out (docs/design.md › Colours). */
   --bg: #15121f;
   --panel: #1f1b2e;
   --panel-2: #2a2540;
@@ -8,9 +10,21 @@
   --muted: #a89fc2;
   --accent: #f5b942;
   --accent-ink: #1b1407;
+  --accent-soft: rgb(245 185 66 / 0.3);
   --danger: #ff6b6b;
   --ok: #5fd39a;
+  --ok-ink: #06210f;
   --link: #7cc4ff;
+  --link-soft: rgb(124 196 255 / 0.3);
+  --warning-bg: #4a3410;
+  --media-bg: #000;
+  --scrim: rgb(0 0 0 / 0.7);
+  --scrim-strong: rgb(0 0 0 / 0.75);
+  --badge-ink: #fff;
+  --badge-link: #2f6fb3;
+  --badge-downloaded: #1f7a4d;
+  --badge-queued: #6b5a1f;
+  /* Sizes (docs/design.md › Spacing and › Shapes). */
   --radius: 10px;
   --gap: 12px;
   color-scheme: dark;
@@ -47,7 +61,7 @@ h2 {
 }
 h3 {
   font-size: 1rem;
-  margin: 14px 0 6px;
+  margin: 14px 0 6px; /* design-allow: older than the scale; 12 or 16 would move every h3 */
 }
 small,
 .muted {
@@ -61,7 +75,7 @@ button,
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 7px 12px;
+  padding: 7px 12px; /* design-allow: with the 1px border, 8px around the text */
   min-height: 36px;
   cursor: pointer;
   display: inline-flex;
@@ -108,7 +122,7 @@ textarea {
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 7px 10px;
+  padding: 7px 10px; /* design-allow: with the 1px border, 8px around the text, as buttons */
   min-height: 36px;
   max-width: 100%;
 }
@@ -133,7 +147,7 @@ label {
   display: block;
   font-size: 0.85rem;
   color: var(--muted);
-  margin-bottom: 3px;
+  margin-bottom: 3px; /* design-allow: older than the scale; keeps a label close to its field */
 }
 .field input:not([type='checkbox']),
 .field select {
@@ -162,7 +176,7 @@ label {
   color: var(--ok);
 }
 .warning {
-  background: #4a3410;
+  background: var(--warning-bg);
   border: 1px solid var(--accent);
   border-radius: var(--radius);
   padding: 8px 12px;
@@ -229,7 +243,7 @@ label {
 }
 .lang-switch button {
   min-height: 30px;
-  padding: 3px 8px;
+  padding: 3px 8px; /* design-allow: with the 1px border, 4px around the text */
 }
 .backup-pill {
   font-size: 0.8rem;
@@ -299,7 +313,7 @@ main {
   gap: 4px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 3px 10px;
+  padding: 3px 10px; /* design-allow: with the 1px border, 4px around the text */
   margin: 2px;
   font-size: 0.85rem;
   cursor: pointer;
@@ -335,7 +349,7 @@ main {
 .card .thumb {
   position: relative;
   aspect-ratio: 16 / 9;
-  background: #000;
+  background: var(--media-bg);
   display: block;
 }
 .card .thumb img,
@@ -385,15 +399,15 @@ main {
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 6px;
-  background: rgb(0 0 0 / 0.7);
-  color: #fff;
+  background: var(--scrim);
+  color: var(--badge-ink);
 }
 .badge.practice {
   background: var(--accent);
   color: var(--accent-ink);
 }
 .badge.link {
-  background: #2f6fb3;
+  background: var(--badge-link);
 }
 .badge.error {
   background: var(--danger);
@@ -403,8 +417,8 @@ main {
   right: 6px;
   bottom: 6px;
   font-size: 0.75rem;
-  background: rgb(0 0 0 / 0.75);
-  padding: 1px 5px;
+  background: var(--scrim-strong);
+  padding: 1px 5px; /* design-allow: the smallest label, over a thumbnail's corner */
   border-radius: 4px;
 }
 .card .select-box {
@@ -433,7 +447,7 @@ main {
   gap: var(--gap);
 }
 .player {
-  background: #000;
+  background: var(--media-bg);
   border-radius: var(--radius);
   overflow: hidden;
   position: relative;
@@ -442,7 +456,7 @@ main {
   width: 100%;
   max-height: 70vh;
   display: block;
-  background: #000;
+  background: var(--media-bg);
 }
 .player.mirrored video {
   transform: scaleX(-1);
@@ -479,7 +493,7 @@ main {
   position: absolute;
   top: 8px;
   height: 12px;
-  background: rgb(245 185 66 / 0.3);
+  background: var(--accent-soft);
   border: 1px solid var(--accent);
   border-radius: 3px;
 }
@@ -496,7 +510,7 @@ main {
   position: absolute;
   top: 6px;
   height: 16px;
-  background: rgb(124 196 255 / 0.3);
+  background: var(--link-soft);
   border: 1px solid var(--link);
   border-radius: 3px;
 }
@@ -585,7 +599,7 @@ main {
   aspect-ratio: 16/9;
   object-fit: cover;
   border-radius: 6px;
-  background: #000;
+  background: var(--media-bg);
 }
 .progress {
   height: 6px;
@@ -714,16 +728,16 @@ main {
   background: var(--danger);
 }
 .badge.status-downloaded {
-  background: #1f7a4d;
+  background: var(--badge-downloaded);
 }
 .badge.status-linked {
-  background: #2f6fb3;
+  background: var(--badge-link);
 }
 .badge.status-queued {
-  background: #6b5a1f;
+  background: var(--badge-queued);
 }
 .badge.status-not-in-library {
-  background: rgb(0 0 0 / 0.7);
+  background: var(--scrim);
 }
 .coll-item .thumb {
   border: 0;
@@ -781,7 +795,7 @@ main {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgb(0 0 0 / 0.75);
+  background: var(--scrim-strong);
   display: grid;
   place-items: center;
   padding: 10px;
@@ -798,7 +812,7 @@ main {
 .embed {
   position: relative;
   aspect-ratio: 16 / 9;
-  background: #000;
+  background: var(--media-bg);
 }
 .embed iframe {
   position: absolute;
@@ -873,8 +887,8 @@ main {
   select {
     -webkit-appearance: none;
     appearance: none;
-    padding-right: 30px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23a29db3'/%3E%3C/svg%3E");
+    padding-right: 30px; /* design-allow: the 10px arrow, 12px from the edge, and 8px before the text */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23a29db3'/%3E%3C/svg%3E"); /* design-allow: a data URL can't read variables; the arrow's grey */
     background-repeat: no-repeat;
     background-position: right 12px center;
   }
@@ -940,7 +954,7 @@ html.player-fills-window body {
 }
 .badge.offline {
   background: var(--ok);
-  color: #06210f;
+  color: var(--ok-ink);
 }
 fieldset.plain {
   border: 0;
