@@ -18,6 +18,9 @@ const notes = atom({ plugin: 'session-notes', key: 'notes' } as const, [], {
 // field.
 const saves = atom({ plugin: 'session-notes', key: 'saves' } as const, 0)
 const editing = atom({ plugin: 'session-notes', key: 'editing' } as const, null)
+// Whether this session's stored list has been read. Until it has, nothing is
+// written: a write would put the list in the atom over the one in the store.
+const isLoaded = atom({ plugin: 'session-notes', key: 'isLoaded' } as const, false)
 
 // One store key per session, so each session shows its own list.
 const storeKey = async ($: EngineInterface): Promise<string> =>
@@ -41,21 +44,44 @@ const load = async ($: EngineInterface): Promise<void> => {
   const kept = await $.store.get(await storeKey($))
   const list = Array.isArray(kept) ? kept.filter(isNote) : []
   await update($, notes, () => list)
+  await update($, isLoaded, () => true)
 }
 
-const change = async (
+// Changes run one after another, so the store gets the lists in the order
+// they were made, never an older one over a newer one.
+let queue: Promise<unknown> = Promise.resolve()
+
+// Resolves to whether the change was made.
+const change = (
   $: EngineInterface,
   fn: (list: Note[]) => Note[],
-): Promise<void> => {
-  await update($, notes, list => fn(list))
-  const list = await read($, notes)
-  const key = await storeKey($)
+): Promise<boolean> => {
+  const run = async (): Promise<boolean> => {
+    if (!(await read($, isLoaded))) {
+      try {
+        await load($)
+      } catch {
+        $.ui.toast('Notes: the saved notes could not be read, so nothing was changed.')
 
-  if (list.length === 0) {
-    await $.store.delete(key)
-  } else {
-    await $.store.set(key, list)
+        return false
+      }
+    }
+    await update($, notes, list => fn(list))
+    const list = await read($, notes)
+    const key = await storeKey($)
+
+    if (list.length === 0) {
+      await $.store.delete(key)
+    } else {
+      await $.store.set(key, list)
+    }
+
+    return true
   }
+  const done = queue.then(run)
+  queue = done.catch(() => undefined)
+
+  return done
 }
 
 const add = async ($: EngineInterface, text: string): Promise<void> => {
@@ -65,7 +91,7 @@ const add = async ($: EngineInterface, text: string): Promise<void> => {
     return
   }
   const now = await $.clock.now()
-  await change($, list => {
+  const isAdded = await change($, list => {
     // Two notes never share an id, even saved in the same millisecond after a
     // delete: the buttons of a note are found by it.
     let serial = list.length
@@ -78,7 +104,10 @@ const add = async ($: EngineInterface, text: string): Promise<void> => {
       { id: `${now}-${serial}`, text: trimmed, createdAt: now, isDone: false },
     ]
   })
-  await update($, saves, count => count + 1)
+
+  if (isAdded) {
+    await update($, saves, count => count + 1)
+  }
 }
 
 // An edit left blank changes nothing: deleting is its own button.
@@ -124,13 +153,19 @@ const open = ($: EngineInterface) =>
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    // The session starts whatever happens here: a store that cannot be read
-    // costs the notes, said once, and nothing else.
+    // The session starts whatever happens here. Each failure is said once,
+    // and one does not stop the other: a list that cannot be read is read
+    // again before the first change, and never written over.
     try {
       await $.command.register({
         name: 'notes',
         description: 'Open the notes of this session',
       })
+    } catch {
+      $.ui.toast('Notes: the /notes command could not be added.')
+    }
+    try {
+      await update($, isLoaded, () => false)
       await load($)
     } catch {
       $.ui.toast('Notes: the saved notes of this session could not be read.')

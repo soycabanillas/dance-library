@@ -24,8 +24,22 @@ const engine = (
   kept: Kept,
   session = 'session-a',
 ) => {
-  const box = { text: '', isBusy: false, isStoreBroken: false, opened: 0 }
-  on('command.register', () => ({ value: { command: 'notes' } }))
+  const box = {
+    text: '',
+    isBusy: false,
+    isStoreBroken: false,
+    isRegisterBroken: false,
+    opened: 0,
+    // When set, the next store.set waits for it: a slow write.
+    hold: null as Promise<void> | null,
+  }
+  on('command.register', () => {
+    if (box.isRegisterBroken) {
+      throw new Error('name taken')
+    }
+
+    return { value: { command: 'notes' } }
+  })
   on('ui.open', () => {
     box.opened += 1
 
@@ -41,7 +55,12 @@ const engine = (
 
     return { value: kept[e.key] }
   })
-  on('store.set', (_, e) => {
+  on('store.set', async (_, e) => {
+    const wait = box.hold
+    box.hold = null
+    if (wait) {
+      await wait
+    }
     kept[e.key] = e.value
 
     return { value: undefined }
@@ -308,4 +327,88 @@ test('a store that cannot be read does not stop the session from starting', asyn
 
   expect(started.cwd).toBe('/')
   expect(toasts.length).toBe(1)
+})
+
+const NOTES = (args: string) => ({
+  command: 'notes',
+  args,
+  origin: { kind: 'composer' },
+  presentation: { isFullscreen: true, columns: 80 },
+} as const)
+
+test('a store that could not be read at the start is never overwritten', async ($, on) => {
+  const kept: Kept = {
+    'notes:session-a': [
+      { id: '1-0', text: 'older', createdAt: 1, isDone: false },
+    ],
+  }
+  const box = engine(on, kept)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  box.isStoreBroken = true
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('while broken'))
+
+  // Still unreadable: nothing is written over the stored list.
+  expect(kept['notes:session-a']).toEqual([
+    { id: '1-0', text: 'older', createdAt: 1, isDone: false },
+  ])
+  expect(toasts.length).toBe(2)
+
+  // Readable again: the stored notes are loaded first, then the new one added.
+  box.isStoreBroken = false
+  await $.command.run(NOTES('after'))
+
+  expect(kept['notes:session-a']).toEqual([
+    { id: '1-0', text: 'older', createdAt: 1, isDone: false },
+    { id: '1000-1', text: 'after', createdAt: 1000, isDone: false },
+  ])
+})
+
+test('a /notes that cannot be added still loads the notes, and says which failed', async ($, on) => {
+  const kept: Kept = {
+    'notes:session-a': [
+      { id: '1-0', text: 'older', createdAt: 1, isDone: false },
+    ],
+  }
+  const box = engine(on, kept)
+  box.isRegisterBroken = true
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+
+  expect((await ui.find({ type: 'Text', text: /older/ }))?.text).toBe('older')
+  expect(toasts).toEqual(['Notes: the /notes command could not be added.'])
+  await ui.unmount()
+})
+
+test('two quick changes are saved in the order they were made', async ($, on) => {
+  const kept: Kept = {}
+  const box = engine(on, kept)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  let release = () => {}
+  box.hold = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const first = $.command.run(NOTES('first'))
+  const second = $.command.run(NOTES('second'))
+  await new Promise(resolve => setTimeout(resolve, 10))
+  release()
+  await Promise.all([first, second])
+
+  expect(kept['notes:session-a']).toEqual([
+    { id: '1000-0', text: 'first', createdAt: 1000, isDone: false },
+    { id: '1000-1', text: 'second', createdAt: 1000, isDone: false },
+  ])
 })

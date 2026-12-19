@@ -14,6 +14,8 @@ declare module 'claude-code' {
       saves: number
       /** The id of the note being edited, or null. */
       editing: string | null
+      /** Whether this session's stored list has been read; nothing is written until it has. */
+      isLoaded: boolean
     }
   }
 }
