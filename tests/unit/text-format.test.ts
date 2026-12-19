@@ -26,7 +26,7 @@ describe('search text', () => {
     expect(fileStem('social.night.mp4')).toBe('social.night');
   });
 
-  it('ORG-2: a parent value also matches all its descendants', () => {
+  it('ORG-2.3: a parent value also matches all its descendants', () => {
     const values = [
       { id: 3, groupId: 2, parentId: null },
       { id: 4, groupId: 2, parentId: 3 },
