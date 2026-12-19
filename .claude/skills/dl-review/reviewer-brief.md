@@ -9,7 +9,9 @@ this change, and you get nothing from the session that did: judge the change onl
 
 - The repository, checked out at the PR's head, at `{{WORKTREE}}`. **Read only:** don't edit, create or delete files
   there, don't commit, don't switch branches, don't install or build anything (CI runs the checks). Reading files,
-  `git log`, `git show`, `git diff` and `grep` are fine.
+  `git log`, `git show`, `git diff` and `grep` are fine, and so are the read-only scripts `node scripts/<name>.ts`
+  that check files (`check-titles-only`, `check-design`, `check-traceability` without `--write-report`): its
+  `node_modules` is linked in. Don't run npm or the tests.
 - The change: `git -C {{WORKTREE}} diff {{BASE}}...{{HEAD}}` (and `--stat`, and `git log {{BASE}}..{{HEAD}}`).
 - Kind: {{KIND}}. Requirement IDs it names: {{IDS}}.
 - The rules: `CLAUDE.md`, `docs/process.md`, `docs/architecture.md`, `docs/testing.md`, `docs/runbook.md`, the
@@ -21,8 +23,9 @@ this change, and you get nothing from the session that did: judge the change onl
 
 1. **Correctness.** Does the code do what its requirement's acceptance criteria say? Edge cases, errors, races,
    anything that would surprise the user. For tooling: does the script do what its docs say, and fail safely?
-2. **Spec ↔ tests ↔ code.** Every new or changed requirement ID has tests whose titles start with the ID, and the
-   assertions really check the criteria (not only that something renders). No test was weakened, skipped or
+2. **Spec ↔ tests ↔ code.** Every new or changed requirement ID has tests whose titles start with the ID (or cite
+   its numbered criteria, `docs/process.md` § 5), and the assertions really check the criteria (not only that
+   something renders). No test was weakened, skipped or
    deleted: compare the test hunks of the diff. A test removed with its requirement is named in the description.
 3. **Architecture** (`CLAUDE.md` › Architecture and Rules; `docs/architecture.md`): domain logic pure; shared code
    without Node or DOM APIs; routes thin, calling services; external tools only through adapters, each with a
@@ -123,3 +126,14 @@ from the repository or the PR into the comment. Then answer with the same text.
   nothing. `index.html`, the manifest and
   `icon.svg` repeat variables' values (`tests/unit/design.test.ts` pins which). A new variable gets a row in
   `docs/design.md` (a test checks every variable is named there).
+- Numbered criteria (`docs/process.md` § 5 › Numbered criteria, `scripts/lib/criteria.ts`): a spec file with
+  `<!-- criteria -->` numbers each criterion (`` `ORG-4.1` ``); every bullet under a requirement is a criterion, a
+  `Note:` or a group label; unit and integration titles cite criteria; each criterion has a test or a Deferred row
+  starting `By hand:`, `Later: #`, `Bug #` or `In progress`; `docs/traceability.md` is current (`npm run trace`
+  checks all of it). What trace can't see is yours: a bullet turned into a `Note:` that is really a requirement, a
+  split that rewords instead of cutting at a sentence or semicolon, a title citing a criterion its assertions don't
+  check, and a Deferred row on a criterion that has tests: it must name a part those tests don't check (and go once
+  a test checks it). **A PR that numbers an area's criteria:** run `node scripts/check-titles-only.ts --base {{BASE}}` in the
+  checkout (existing tests changed only their titles); check about 10 of the new title-to-criterion mappings against
+  the assertions; repeat about 5 of the breaks the PR's mutation comment lists (read the code: would the new test
+  fail?); and check the description lists every split and deferral.

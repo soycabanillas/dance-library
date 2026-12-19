@@ -12,7 +12,7 @@ describe('local-only checks', () => {
     expect(hostName(undefined)).toBe('');
   });
 
-  it('MAC-2: changes from other sites are refused; reads and same-site requests are fine', () => {
+  it('MAC-2, PHN-1.12: changes from other sites are refused; reads and same-site requests are fine', () => {
     expect(isCrossSite(req('POST', { origin: 'https://evil.example' }))).toBe(true);
     expect(isCrossSite(req('DELETE', { 'sec-fetch-site': 'cross-site' }))).toBe(true);
     expect(isCrossSite(req('POST', { origin: 'null' }))).toBe(true);

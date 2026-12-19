@@ -95,7 +95,7 @@ async function openReady(page: Page, id: string) {
     .toBeGreaterThanOrEqual(2);
 }
 
-test('PHN-3: press and hold a thumbnail plays its preview; lifting stays, a tap opens the video', async ({
+test('PHN-3.4, PHN-3.5, PHN-3.6, PHN-3.7: press and hold a thumbnail plays its preview; lifting stays, a tap opens the video', async ({
   page,
   request,
   browserName,
@@ -138,7 +138,7 @@ test('PHN-3: press and hold a thumbnail plays its preview; lifting stays, a tap 
   await expect(page).toHaveURL(new RegExp(`#/video/${id}$`));
 });
 
-test('PHN-3: large player controls, and every practice tool works by touch', async ({
+test('PHN-3.1, PHN-3.2, PHN-3.3, PHN-3.9, PHN-3.10: large player controls, and every practice tool works by touch', async ({
   page,
   request,
 }, info) => {
@@ -242,7 +242,7 @@ test('PHN-3: large player controls, and every practice tool works by touch', asy
   }
 });
 
-test('PHN-3: dragging the timeline with a finger seeks without scrolling the page', async ({
+test('PHN-3.2: dragging the timeline with a finger seeks without scrolling the page', async ({
   page,
   request,
   browserName,
@@ -263,7 +263,7 @@ test('PHN-3: dragging the timeline with a finger seeks without scrolling the pag
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
 });
 
-test('PHN-3: the practice list reorders by touch, and phone screens fit 360 px', async ({
+test('PHN-3.11, PHN-3.12: the practice list reorders by touch, and phone screens fit 360 px', async ({
   page,
   request,
 }) => {

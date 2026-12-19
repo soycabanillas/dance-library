@@ -12,7 +12,9 @@ Runbook: docs/runbook.md › Changing a requirement. Rules: `docs/process.md` §
 1. Worktree and branch (§ 3): keep the session's branch, or create `change/<issue>-<slug>`.
 2. Edit the requirement where it is in `docs/requirements.md` and mark it `_(changed in X.Y.0)_`; add one line to
    § 12's change list saying what changed and why. Removing it: strike it through and mark `_(removed in X.Y.0)_`.
-3. Update its acceptance criteria in `docs/specs/<area>.md`.
+3. Update its acceptance criteria in `docs/specs/<area>.md`. Where the file numbers them (§ 5 › Numbered criteria),
+   an edited criterion keeps its number, a new one takes the next free number, and a removed one's number is never
+   used again.
 4. **Spec gate:** show the user the old and the new wording and criteria side by side, and **stop until they say
    OK**.
 

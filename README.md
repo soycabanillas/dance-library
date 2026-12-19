@@ -160,7 +160,8 @@ tag). [docs/runbook.md](docs/runbook.md) lists every procedure, from a new featu
 | `npm run test:live`                    | Real yt-dlp against YouTube (network; not part of verify)                                      |
 | `DL_LIVE_ACCOUNTS=1 npm run test:live` | Also your accounts: Liked videos, Instagram Saved (first page), one download (Keychain prompt) |
 | `npm run check:design`                 | Colours and spacing follow `docs/design.md` (part of `check:fast`)                             |
-| `npm run trace`                        | Check every requirement ID has a test (`trace:report` writes a matrix)                         |
+| `npm run trace`                        | Check every requirement ID (or numbered criterion) has a test (`trace:report` writes a matrix) |
+| `npm run check:titles-only`            | Check a branch changed existing tests only in their titles (when numbering criteria)           |
 | `npm run migrations:lock`              | Record the checksum of a new database migration                                                |
 | `npm run health`                       | Read-only report on the running app: version, backups, disk, tools, log errors                 |
 | `npm run deploy`                       | Deploy `main` to the running app (main checkout, after a merge; see the runbook)               |
@@ -173,7 +174,8 @@ tag). [docs/runbook.md](docs/runbook.md) lists every procedure, from a new featu
 - `src/shared` — types, link parsing, player logic, translations
 - `docs/` — requirements, specs per area (Given/When/Then per ID), decisions (ADRs), plan, process, runbook,
   testing; `docs/history/` has the build phases' log
-- `tests/` — unit, integration, e2e and live tests; titles start with the requirement ID they cover
+- `tests/` — unit, integration, e2e and live tests; titles start with the requirement ID they cover, or its
+  criterion (`ORG-4.1`)
   ([docs/traceability.md](docs/traceability.md) lists them per ID)
 - `scripts/launchd/` — login item template and install/uninstall scripts
 - `scripts/make-icons.ts` — redraws the home-screen icons in `src/client/public/icons` from `icon.svg`

@@ -51,9 +51,10 @@ to and starts the right skill with your words.
 Skill: `/dl-new-feature`. A new requirement: two stops for you.
 
 1. Claude writes the requirement (next free ID in its area, for example `MAC-4`) and its acceptance criteria, and
-   **stops for your OK**. Check that it says what you want, in words you'd use.
-2. Claude writes failing tests titled with the ID, then the code, updates the docs, bumps the minor version and
-   writes the changelog line. `npm run verify` must be green.
+   **stops for your OK** (in the areas that number their criteria, each gets its number, such as `ORG-4.1`). Check
+   that it says what you want, in words you'd use.
+2. Claude writes failing tests titled with the ID or its criteria, then the code, updates the docs, bumps the minor
+   version and writes the changelog line. `npm run verify` must be green.
 3. Claude opens the PR, waits for CI and **stops for your "merge"**. Check the summary, what was tested where, and
    "Decisions you should know about".
 4. After "merge": the deploy (below). Done when the new version runs and the issue is closed.
@@ -82,7 +83,8 @@ Skill: `/dl-change-requirement`. An existing behaviour should work differently, 
 
 1. Claude edits the requirement where it is (marked "changed in X.Y.0") and its acceptance criteria, shows you the
    old and the new side by side, and **stops for your OK**.
-2. Tests first, then the code; a test removed with its requirement is named in the PR. Minor version.
+2. Tests first, then the code; a test removed with its requirement is named in the PR. A changed criterion keeps
+   its number; a new one takes the next, and a removed one's number is never reused. Minor version.
 3. PR, then **your "merge"**, then the deploy.
 
 ### Independent review
