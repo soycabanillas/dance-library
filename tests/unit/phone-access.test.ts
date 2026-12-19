@@ -29,7 +29,7 @@ const phone = (extra: Record<string, string> = {}) => ({
 });
 
 describe('phone access (ADR 0010)', () => {
-  it('PHN-1: reads a phone address however it is typed or detected', () => {
+  it('PHN-1.4: reads a phone address however it is typed or detected', () => {
     expect(normalizePhoneHost('dance-mac.tail1234.ts.net')).toBe(HOST);
     expect(normalizePhoneHost('  https://Dance-Mac.Tail1234.ts.net/ ')).toBe(HOST);
     expect(normalizePhoneHost('dance-mac.tail1234.ts.net.')).toBe(HOST);
@@ -46,7 +46,7 @@ describe('phone access (ADR 0010)', () => {
       expect(normalizePhoneHost(bad), bad).toBeNull();
   });
 
-  it('PHN-1: local requests work as before; the phone address only while phone access is on', () => {
+  it('PHN-1.9, PHN-1.10, PHN-1.11: local requests work as before; the phone address only while phone access is on', () => {
     expect(checkAccess(req('GET', { host: 'localhost:4747' }), PHONE_ACCESS_OFF)).toEqual({
       ok: true,
       via: 'local',
@@ -69,7 +69,7 @@ describe('phone access (ADR 0010)', () => {
     expect(checkAccess(req('GET', phone({ host: 'evil.example' })), ON).ok).toBe(false);
   });
 
-  it("PHN-1: the phone address needs Tailscale's identity header, matching your account when saved", () => {
+  it("PHN-1.10: the phone address needs Tailscale's identity header, matching your account when saved", () => {
     const noLogin = phone();
     delete (noLogin as Record<string, string>)['tailscale-user-login'];
     // Funnel (public internet) traffic and tagged devices have no identity header.
@@ -93,7 +93,7 @@ describe('phone access (ADR 0010)', () => {
     expect(checkAccess(req('GET', noLogin), ANY_USER).ok).toBe(false);
   });
 
-  it('PHN-1: a proxied request with a local Host is held to the phone rules too', () => {
+  it('PHN-1.6, PHN-1.10: a proxied request with a local Host is held to the phone rules too', () => {
     // If `tailscale serve` passed Host 127.0.0.1, its X-Forwarded-For still marks it as proxied.
     const proxied = { host: '127.0.0.1:4747', 'x-forwarded-for': '100.64.0.2' };
     expect(checkAccess(req('GET', proxied), PHONE_ACCESS_OFF)).toEqual({
@@ -109,7 +109,7 @@ describe('phone access (ADR 0010)', () => {
     expect(isLocalRequest(req('GET', phone()))).toBe(false);
   });
 
-  it('PHN-1: changes are accepted from the phone origin only while phone access is on', () => {
+  it('PHN-1.12: changes are accepted from the phone origin only while phone access is on', () => {
     const post = (origin: string, a: PhoneAccess) => isCrossSite(req('POST', { origin }), a);
     expect(post(`https://${HOST}`, ON)).toBe(false);
     expect(post(`https://${HOST}:443`, ON)).toBe(false);
@@ -125,7 +125,27 @@ describe('phone access (ADR 0010)', () => {
     expect(checkAccess(req('POST', phone({ 'sec-fetch-site': 'cross-site' })), ON).ok).toBe(false);
   });
 
-  it('PHN-1: reads the Tailscale CLI JSON defensively', () => {
+  it('PHN-1.10: the phone address is matched in any letter case', () => {
+    expect(checkAccess(req('GET', phone({ host: HOST.toUpperCase() })), ON)).toEqual({
+      ok: true,
+      via: 'phone',
+    });
+    expect(checkAccess(req('GET', phone({ host: 'Dance-Mac.Tail1234.TS.net:443' })), ON).ok).toBe(
+      true,
+    );
+  });
+
+  it('PHN-1.12: POST, PUT, PATCH and DELETE are checked, a null Origin is refused, local origins on any port pass, reads are not checked', () => {
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      expect(isCrossSite(req(method, { origin: 'https://evil.example' }), ON)).toBe(true);
+      expect(isCrossSite(req(method, { origin: 'null' }), ON)).toBe(true);
+      expect(isCrossSite(req(method, { origin: 'http://127.0.0.1:5173' }), ON)).toBe(false);
+      expect(isCrossSite(req(method, { origin: 'http://localhost:4748' }), ON)).toBe(false);
+    }
+    expect(isCrossSite(req('GET', { origin: 'https://evil.example' }), ON)).toBe(false);
+  });
+
+  it('PHN-1.4, PHN-1.7, PHN-1.8: reads the Tailscale CLI JSON defensively', () => {
     expect(
       parseTailscaleStatus({
         BackendState: 'Running',
@@ -160,7 +180,7 @@ describe('phone access (ADR 0010)', () => {
 });
 
 describe('Tailscale CLI adapter', () => {
-  it('PHN-1: runs `status --json` and `serve status --json` read only, and copes with a missing CLI', async () => {
+  it('PHN-1.4, PHN-1.7, PHN-1.8: runs `status --json` and `serve status --json` read only, and copes with a missing CLI', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dl-tailscale-'));
     const bin = join(dir, 'tailscale');
     const log = join(dir, 'calls.log');

@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 describe('only this Mac', () => {
-  it('MAC-2: the server listens on 127.0.0.1 only', async () => {
+  it('MAC-2, PHN-1.1: the server listens on 127.0.0.1 only', async () => {
     const h = await harness();
     expect(h.ctx.config.host).toBe('127.0.0.1');
     const app = await h.app();
@@ -41,7 +41,7 @@ describe('only this Mac', () => {
       expect((await app.inject({ url: '/api/videos', headers: { host } })).statusCode).toBe(200);
   });
 
-  it('MAC-2: data-changing requests from another site get 403 and change nothing', async () => {
+  it('MAC-2, PHN-1.12: data-changing requests from another site get 403 and change nothing', async () => {
     const h = await harness();
     const id = makeVideo(h, 'Keep me');
     const app = await h.app();

@@ -24,7 +24,7 @@ function watchUploads(page: Page) {
   return calls;
 }
 
-test('PHN-2: uploads with progress, survives a dropped connection and a lost answer, and lands in New', async ({
+test('PHN-2.1, PHN-2.3, PHN-2.4, PHN-2.6, PHN-2.7, PHN-2.8, PHN-2.10, PHN-2.12, PHN-2.15: uploads with progress, survives a dropped connection and a lost answer, and lands in New', async ({
   page,
 }, info) => {
   const name = unique(`Upload jam ${info.project.name} `);
@@ -92,7 +92,7 @@ test('PHN-2: uploads with progress, survives a dropped connection and a lost ans
   expect(calls.slice(before).filter((c) => c.method === 'PATCH')).toEqual([]);
 });
 
-test('PHN-2: after the page is reloaded, choosing the same file again continues where it stopped', async ({
+test('PHN-2.3, PHN-2.8, PHN-2.9, PHN-2.10, PHN-2.11: after the page is reloaded, choosing the same file again continues where it stopped', async ({
   page,
   request,
 }, info) => {
@@ -129,7 +129,9 @@ test('PHN-2: after the page is reloaded, choosing the same file again continues 
   expect(found.items.map((v) => v.title)).toEqual([name]);
 });
 
-test('PHN-2: Cancel stops an upload and a failed one can be retried', async ({ page }, info) => {
+test('PHN-2.5, PHN-2.19: Cancel stops an upload and a failed one can be retried', async ({
+  page,
+}, info) => {
   const name = unique(`Cancel jam ${info.project.name} `);
   const file = info.outputPath(`${name}.mp4`);
   await testVideo(file, `${info.project.name}-cancel-${Date.now()}`);

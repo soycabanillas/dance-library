@@ -117,7 +117,7 @@ test('PLY-4, PLY-6: markers on the timeline and keyboard shortcuts', async ({ pa
   await expect(page.getByTestId('marker-label')).toHaveValue('m');
 });
 
-test('THM-1, THM-2: use a frame or one of 12 as thumbnail; cards play the preview on hover', async ({
+test('THM-1, THM-2, PHN-3.8: use a frame or one of 12 as thumbnail; cards play the preview on hover', async ({
   page,
   request,
 }) => {

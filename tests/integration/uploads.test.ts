@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeTestVideo } from '../../src/server/adapters/fakes/test-media.ts';
 import type { FakeClock } from '../../src/server/adapters/fakes/index.ts';
 import { blobFingerprint } from '../../src/shared/fingerprint.ts';
@@ -60,7 +60,7 @@ async function sendAll(h: Harness, id: string, data: Uint8Array, from = 0, chunk
 }
 
 describe('phone upload', () => {
-  it('PHN-2: a chunked upload is imported like an Inbox file: original kept, shrunk, in the New view', async () => {
+  it('PHN-2.7, PHN-2.15, PHN-2.20, PHN-2.24, PHN-2.25: a chunked upload is imported like an Inbox file: original kept, shrunk, in the New view', async () => {
     const h = await harness();
     const v = await phoneVideo(h, 'IMG_0420.MOV');
     const up = await h.api<UploadInfo>('POST', '/api/uploads', {
@@ -97,7 +97,7 @@ describe('phone upload', () => {
     expect(readdirSync(h.ctx.paths.uploads)).toEqual([]);
   });
 
-  it('PHN-2: a connection cut mid-chunk stores nothing of that chunk; the upload continues from the Mac’s offset', async () => {
+  it('PHN-2.11, PHN-2.20, PHN-2.21: a connection cut mid-chunk stores nothing of that chunk; the upload continues from the Mac’s offset', async () => {
     const h = await harness();
     const v = await phoneVideo(h, 'cut.mp4');
     const up = await h.api<UploadInfo>('POST', '/api/uploads', {
@@ -141,7 +141,7 @@ describe('phone upload', () => {
     expect(readFileSync(join(h.ctx.paths.originals, 'cut.mp4'))).toEqual(Buffer.from(v.data));
   });
 
-  it('PHN-2: wrong offsets, chunks past the end and unknown uploads are refused, telling the offset', async () => {
+  it('PHN-2.21, PHN-2.22, PHN-2.23, PHN-2.26: wrong offsets, chunks past the end and unknown uploads are refused, telling the offset', async () => {
     const h = await harness();
     const v = await phoneVideo(h, 'offsets.mp4');
     const up = await h.api<UploadInfo>('POST', '/api/uploads', {
@@ -180,7 +180,7 @@ describe('phone upload', () => {
     expect(late).toMatchObject({ status: 409, body: { offset: v.data.length } });
   });
 
-  it('PHN-2, ADD-7: a video already in the library is reported before uploading, with its title', async () => {
+  it('PHN-2.12, PHN-2.14, PHN-2.20, PHN-2.25, ADD-7: a video already in the library is reported before uploading, with its title', async () => {
     const h = await harness();
     const id = await importTestVideo(h, 'Already here');
     const copy = await phoneCopy(original(h, 'Already here.mp4'));
@@ -197,7 +197,7 @@ describe('phone upload', () => {
     expect(await h.api<UploadInfo>('GET', `/api/uploads/${dup.id}`)).toEqual(dup);
   });
 
-  it('PHN-2, ADD-7: without a fingerprint match, the full hash after uploading still finds the duplicate', async () => {
+  it('PHN-2.13, PHN-2.14, PHN-2.24, ADD-7: without a fingerprint match, the full hash after uploading still finds the duplicate', async () => {
     const h = await harness();
     const id = await importTestVideo(h, 'Old import');
     // An original imported before phase 3 whose file was already removed: no quick fingerprint on record.
@@ -219,7 +219,7 @@ describe('phone upload', () => {
     expect((await h.api<VideoPage>('GET', '/api/videos')).total).toBe(1);
   });
 
-  it('PHN-2: originals imported before phase 3 get their fingerprint when the app starts', async () => {
+  it('PHN-2.14: originals imported before phase 3 get their fingerprint when the app starts', async () => {
     const h = await harness();
     const id = await importTestVideo(h, 'Before phase 3');
     h.ctx.db.run('UPDATE originals SET quick_hash = NULL');
@@ -233,7 +233,7 @@ describe('phone upload', () => {
     expect(dup.duplicateOf?.videoId).toBe(id);
   });
 
-  it('PHN-2: refuses empty, huge or badly fingerprinted files, and uploads that would fill the Mac', async () => {
+  it('PHN-2.16, PHN-2.18: refuses empty, huge or badly fingerprinted files, and uploads that would fill the Mac', async () => {
     const h = await harness();
     const q = 'a'.repeat(64);
     await h.api('POST', '/api/uploads', { name: 'a.mp4', size: 0, quickHash: q }, 400);
@@ -255,7 +255,7 @@ describe('phone upload', () => {
     expect(ok.status).toBe('uploading');
   });
 
-  it('PHN-2: cancel deletes the partial file; unfinished uploads expire after 7 days without progress', async () => {
+  it('PHN-2.11, PHN-2.19, PHN-2.25, PHN-2.26: cancel deletes the partial file; unfinished uploads expire after 7 days without progress', async () => {
     const h = await harness({ clock: 'fake' });
     const clock = h.clock as FakeClock;
     const v = await phoneVideo(h, 'expire.mp4');
@@ -277,5 +277,105 @@ describe('phone upload', () => {
     expect(await h.ctx.services.uploads.purgeStale()).toBe(1);
     await h.api('GET', `/api/uploads/${a.id}`, undefined, 404);
     expect(readdirSync(h.ctx.paths.uploads)).toEqual([]);
+  });
+
+  it('PHN-2.13: an upload the full hash finds in the library is recorded as a duplicate original, as for the Inbox', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Old import');
+    h.ctx.db.run("UPDATE originals SET quick_hash = NULL, removed_at = '2026-01-01T00:00:00.000Z'");
+    const copy = await phoneCopy(original(h, 'Old import.mp4'));
+    const up = await h.api<UploadInfo>('POST', '/api/uploads', {
+      name: 'copy.mp4',
+      size: copy.data.length,
+      quickHash: copy.quickHash,
+    });
+    await sendAll(h, up.id, copy.data);
+    const list = (await h.api<{ originals: Original[] }>('GET', '/api/originals')).originals;
+    expect(list.filter((o) => o.duplicateOf === id)).toEqual([
+      expect.objectContaining({ videoId: null, duplicateOf: id, duplicateTitle: 'Old import' }),
+    ]);
+  });
+
+  it('PHN-2.14: when the app starts, it fingerprints older originals still in Originals/ by itself', async () => {
+    const h = await harness();
+    await importTestVideo(h, 'Before phase 3');
+    h.ctx.db.run('UPDATE originals SET quick_hash = NULL');
+    h.ctx.startBackground();
+    await vi.waitFor(
+      () =>
+        expect(
+          h.ctx.db.get<{ n: number }>(
+            'SELECT COUNT(*) AS n FROM originals WHERE quick_hash IS NULL',
+          )?.n,
+        ).toBe(0),
+      { timeout: 5000 },
+    );
+  });
+
+  it('PHN-2.19: the app deletes uploads left 7 days without progress by itself, when it starts', async () => {
+    const h = await harness({ clock: 'fake' });
+    const up = await h.api<UploadInfo>('POST', '/api/uploads', {
+      name: 'left.mp4',
+      size: 10,
+      quickHash: 'd'.repeat(64),
+    });
+    await patch(h, up.id, 0, new Uint8Array(5));
+    (h.clock as FakeClock).advanceMs(8 * 24 * 3600 * 1000);
+    h.ctx.startBackground();
+    await vi.waitFor(() => expect(existsSync(h.ctx.paths.uploadPart(up.id))).toBe(false), {
+      timeout: 5000,
+    });
+    await h.api('GET', `/api/uploads/${up.id}`, undefined, 404);
+  });
+
+  it('PHN-2.21: a chunk over 16 MiB, or of another content type, is refused and nothing is stored', async () => {
+    const h = await harness();
+    const up = await h.api<UploadInfo>('POST', '/api/uploads', {
+      name: 'big.mp4',
+      size: 20 * 1024 ** 2,
+      quickHash: 'e'.repeat(64),
+    });
+    const tooBig = await (
+      await h.app()
+    ).inject({
+      method: 'PATCH',
+      url: `/api/uploads/${up.id}`,
+      headers: {
+        host: 'localhost:4747',
+        'content-type': 'application/offset+octet-stream',
+        'upload-offset': '0',
+      },
+      payload: Buffer.alloc(16 * 1024 ** 2 + 1),
+    });
+    expect(tooBig.statusCode).toBe(413);
+    const asJson = await (
+      await h.app()
+    ).inject({
+      method: 'PATCH',
+      url: `/api/uploads/${up.id}`,
+      headers: { host: 'localhost:4747', 'content-type': 'application/json', 'upload-offset': '0' },
+      payload: '{}',
+    });
+    expect(asJson.statusCode).toBe(400);
+    expect((await h.api<UploadInfo>('GET', `/api/uploads/${up.id}`)).offset).toBe(0);
+    const exactly = await patch(h, up.id, 0, new Uint8Array(16 * 1024 ** 2));
+    expect(exactly.status).toBe(200);
+  });
+
+  it('PHN-2.23: a chunk that arrives while another of the same upload is being stored gets busy with the offset', async () => {
+    const h = await harness();
+    const up = await h.api<UploadInfo>('POST', '/api/uploads', {
+      name: 'twice.mp4',
+      size: 10,
+      quickHash: 'f'.repeat(64),
+    });
+    const uploads = h.ctx.services.uploads;
+    const first = uploads.append(up.id, 0, new Uint8Array(5));
+    await expect(uploads.append(up.id, 0, new Uint8Array(5))).rejects.toMatchObject({
+      status: 409,
+      code: 'busy',
+      offset: 0,
+    });
+    expect((await first).offset).toBe(5);
   });
 });

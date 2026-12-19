@@ -181,7 +181,14 @@ Each release after 1.0.0 is one PR, built by the protocol in `docs/process.md`.
 
 ## Deferred
 
-Requirement IDs listed here are allowed to have no test. Each needs a reason. An `In progress (<branch>)` row is
-allowed only while that branch is being built: CI refuses it (`docs/process.md` § 5).
+Requirement IDs listed here are allowed to have no test, and so are criteria of a spec file that numbers them. Each
+needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug #<issue>:`. An `In progress
+(<branch>)` row is allowed only while that branch is being built: CI refuses it (`docs/process.md` § 5).
 
-None: every requirement ID has tests.
+| ID       | Reason                                                                                                                                                          |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PHN-1.2  | By hand: the forwarding is your own Tailscale setup, which tests never change; Settings › Phones shows whether `tailscale serve` forwards to this app (PHN-1.7) |
+| PHN-2.2  | In progress (change/criteria-check): an E2E test, or a `Later:` issue                                                                                           |
+| PHN-2.17 | Bug #18: the code keeps `.m4v`, `.3gp`, `.webm` and `.mkv` from the type, where the spec says `.mp4`                                                            |
+| PHN-3.1  | Bug #17: some buttons other than the player's are under 44 px tall on touch screens                                                                             |
+| PHN-3.7  | By hand: on an iPhone, press and hold a card: no system menu and no image drag (the WebKit tests can't show iOS's menu)                                         |

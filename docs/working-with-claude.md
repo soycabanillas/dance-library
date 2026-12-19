@@ -111,7 +111,8 @@ On <device>: <what happens>, since <when>. The Mac is <on/asleep>, Tailscale is 
 Claude stops and shows the requirement and its acceptance criteria. Check:
 
 - it says what you want, in words you'd use;
-- each criterion is something you could check yourself in the app;
+- each criterion is something you could check yourself in the app (in the areas that number them, each has its
+  own number, such as `ORG-4.1`, which the tests name);
 - nothing you need is missing, and nothing you don't want is in it.
 
 Answer **OK** to build it, or say what to change.

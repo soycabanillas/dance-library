@@ -50,7 +50,7 @@ const lines = [
       .filter((c) => c.criterion.requirement === id)
       .map(
         (c) =>
-          `| ${c.criterion.id} | ${files(c.files) || `— ${(c.deferred ?? '').replaceAll('|', '\\|')}`.trim()} |`,
+          `| ${c.criterion.id} | ${[files(c.files) || '—', c.deferred?.replaceAll('|', '\\|')].filter(Boolean).join(' ')} |`,
       ),
   ]),
   '',

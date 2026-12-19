@@ -84,6 +84,50 @@ skill has the prefix and is named in `docs/runbook.md`, and that the runbook nam
   `In progress (<branch>)`, so the traceability check passes. The commit that adds their tests removes the row. CI
   runs `npm run trace -- --release`, which fails on any `In progress` row, so it can't be merged that way.
 
+### Numbered criteria
+
+A spec file that has the line `<!-- criteria -->` numbers its acceptance criteria, and `npm run trace` checks each
+one (`scripts/lib/criteria.ts`). ORG and PHN do; the other areas follow one batch at a time, and then every file
+does.
+
+- **Each bullet under `### ID — title` is one of three things:**
+  - a **criterion**: it starts with its number in backticks, `` `ORG-4.1` ``: the requirement's ID, a dot and a
+    number from 1. Its sub-bullets are all criteria (each with a number) or all details of it (none with one). A
+    criterion with numbered sub-bullets still says something checkable itself;
+  - a **note**: it starts with `Note:` (the user's own steps, a design decision); it isn't checked;
+  - a **group label**: no number, and every sub-bullet is a criterion (`**Limits:**`).
+
+  Text that isn't a bullet doesn't go inside a requirement's section. Bullets before the first `### ID` heading
+  (the words a file defines) aren't criteria.
+
+- **Numbers are never reused**, like requirement IDs: a new criterion takes the next number of its requirement, and
+  a removed one's number stays unused. A number is used once in the whole repository.
+- **Numbering never rewords a bullet.** A bullet that holds several checks is split only where a sentence or a
+  semicolon ends, and a subject that has to be repeated goes in brackets: `` `ORG-4.1` I can add, rename, reorder
+and delete groups; `` then `` `ORG-4.2` [I can] add, rename, move (change parent), reorder, merge and delete
+values. `` The PR lists every split.
+- **Test titles cite criteria:** `it('ORG-4.2, ORG-4.4: merging A into B …')`. In a file that numbers its criteria,
+  a unit or integration title cites criteria, never the bare requirement ID. An E2E journey may keep the bare ID,
+  which counts for the requirement only. A criterion is covered only by a title that cites it.
+- **A criterion without a test** has its own row in the Deferred table of `docs/plan.md`, whose reason starts with:
+  - `By hand: <where it's checked>`: no automated test can check it;
+  - `Later: #<issue>`: a test will come, and the issue says what it checks;
+  - `Bug #<issue>:` the app doesn't do it yet. The fix adds the failing test and removes the row (never `.skip`);
+  - `In progress (<branch>)`: it's being built (as above).
+
+  A whole requirement of such a file is deferred only as `In progress (<branch>)`.
+
+- **`docs/traceability.md`** lists each criterion under its requirement, with the tests that cite it or its
+  deferral. `npm run trace` fails when the file is out of date: run `npm run trace:report` after changing a test
+  title or a criterion.
+- **A PR that numbers an area's criteria** changes test titles, not tests:
+  - `npm run check:titles-only` shows that existing test files changed only their titles (and gained whole new
+    tests). The reviewer runs it too;
+  - a new test for something that already works is first seen failing: break the code on purpose, watch the test
+    fail, undo the break. A PR comment records each break;
+  - its merge gate fits on one screen: the number of criteria, of tests retitled and of tests added; the splits; the
+    deferrals for the user to approve. `Later:` issues are opened once the user approves them.
+
 ## 6. Definition of done
 
 A change is done, and its PR can ask for "merge", when all of these hold. The PR template repeats this list.
@@ -239,6 +283,7 @@ have another account active, so:
 | Fast checks green to commit                           | pre-commit (~15 s)       | —                                           | everything                | CI green      |
 | Committed migrations and `backup-v1` never change     | pre-commit               | blocks edits to those files                 | migrations lock test      | —             |
 | Every requirement ID has spec + tests                 | pre-commit (`trace`)     | —                                           | `trace --release`         | —             |
+| Numbered criteria each have a test or a reason (§ 5)  | pre-commit (`trace`)     | —                                           | `trace --release`         | —             |
 | Layer rules (`docs/architecture.md`)                  | pre-commit (`lint`)      | —                                           | `lint`                    | —             |
 | Colours and spacing (`docs/design.md`)                | pre-commit               | —                                           | `check:design`            | —             |
 | Screens look as in their pictures (`docs/testing.md`) | —                        | —                                           | job "Screenshots (Linux)" | CI green      |
