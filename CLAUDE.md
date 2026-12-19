@@ -82,11 +82,12 @@ login. The real library is `~/Movies/Dance Library`.
 
 1. **Update the spec before the code.** Requirements live in `docs/requirements.md` (IDs like `ORG-3`; new ones in
    § 12 "Since 1.0.0"); acceptance criteria in `docs/specs/<area>.md`. Change those first, then tests, then code.
-2. **Every requirement ID needs tests.** Test titles start with the ID: `it('ORG-3: lists videos without a value…')`.
-   Several IDs: `'ADD-1, LNK-6: …'`. Where a spec file numbers its criteria (`<!-- criteria -->`, ORG and PHN so
-   far), unit and integration titles cite those instead (`'ORG-4.2, ORG-4.4: …'`) and each criterion needs a test
-   (`docs/process.md` § 5). `npm run trace` fails if an active ID or criterion has no test, unless `docs/plan.md`
-   defers it with a reason; CI refuses `In progress` rows. After changing a title, run `npm run trace:report`.
+2. **Every requirement ID needs tests.** Test titles start with the ID: `it('MAC-2: listens on 127.0.0.1 only…')`.
+   Several IDs: `'BAK-1, MAC-1: …'`. Where a spec file numbers its criteria (`<!-- criteria -->`: ORG, PHN, ADD, SHR,
+   BRW and LNK so far), unit and integration titles cite those instead (`'ORG-4.2, ORG-4.4: …'`) and each criterion
+   needs a test (`docs/process.md` § 5). `npm run trace` fails if an active ID or criterion has no test, unless
+   `docs/plan.md` defers it with a reason; CI refuses `In progress` rows. After changing a title, run
+   `npm run trace:report`.
 3. **Never weaken, skip or delete a test to get green**, locally or in CI. Fix the code, or change the requirement
    first (`/dl-change-requirement`) and name the removed test in the PR. `.only` fails the traceability check;
    `.skip` does not count as coverage.

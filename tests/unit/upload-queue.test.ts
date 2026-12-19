@@ -239,7 +239,7 @@ describe('upload queue', () => {
     expect(q.items()[0]!.state).toBe('added');
   });
 
-  it('PHN-2.12, ADD-7: a file already in the library is not uploaded at all', async () => {
+  it('PHN-2.12: a file already in the library is not uploaded at all', async () => {
     const { mac, q } = setup();
     mac.duplicateBefore = { videoId: 'v1', title: 'Shim sham' };
     q.add([file(30)]);
@@ -251,7 +251,7 @@ describe('upload queue', () => {
     });
   });
 
-  it('PHN-2.13, ADD-7: a duplicate found by the full hash after the upload shows Already in library', async () => {
+  it('PHN-2.13: a duplicate found by the full hash after the upload shows Already in library', async () => {
     const { mac, q } = setup();
     mac.duplicateAfter = { videoId: 'v9', title: 'Tranky doo' };
     q.add([file(12)]);

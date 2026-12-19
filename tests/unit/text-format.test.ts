@@ -10,18 +10,18 @@ import { withDescendants } from '../../src/server/domain/filters.ts';
 import { formatBytes, formatDuration, parseDuration } from '../../src/shared/format.ts';
 
 describe('search text', () => {
-  it('BRW-3: matching ignores case and accents', () => {
+  it('BRW-3.1: matching ignores case and accents', () => {
     expect(normalizeText('  Peña  ÁLVAREZ\tSwing ')).toBe('pena alvarez swing');
     expect(searchTerms('Lindy  lindy Ñandú')).toEqual(['lindy', 'nandu']);
     expect(searchTerms('')).toEqual([]);
     expect(buildSearchText(['Título', null, 'Música', undefined])).toContain('titulo');
   });
 
-  it('BRW-3: LIKE wildcards in the query are escaped', () => {
+  it('search: LIKE wildcards in the query are escaped', () => {
     expect(escapeLike('100%_a\\b')).toBe('100\\%\\_a\\\\b');
   });
 
-  it('ADD-5: the title of an imported file is its name without extension', () => {
+  it('ADD-5.1: the title of an imported file is its name without extension', () => {
     expect(fileStem('IMG_1234.MOV')).toBe('IMG_1234');
     expect(fileStem('social.night.mp4')).toBe('social.night');
   });

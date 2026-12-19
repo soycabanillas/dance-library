@@ -17,7 +17,7 @@ const list = (qs = '') => h.api<VideoPage>('GET', `/api/videos?${qs}`);
 const detail = (id: string) => h.api<VideoDetail>('GET', `/api/videos/${id}`);
 
 describe('adding links', () => {
-  it('ADD-1: several pasted links each get a result: queued, duplicate or invalid', async () => {
+  it('ADD-1.1: several pasted links each get a result: queued, duplicate or invalid', async () => {
     const results = await add(
       [
         'https://www.youtube.com/watch?v=aaaaaaaaaa1',
@@ -34,7 +34,7 @@ describe('adding links', () => {
     expect(h.downloader.downloads).toHaveLength(2);
   });
 
-  it('ADD-1: any URL form of a video already in the library is a duplicate with its title', async () => {
+  it('ADD-1.1, ADD-1.3, ADD-7.2, LNK-6.2: any URL form of a video already in the library is a duplicate with its title', async () => {
     await add('https://www.youtube.com/watch?v=aaaaaaaaaa1', 'link');
     await h.drain();
     const [r] = await add('https://m.youtube.com/watch?v=aaaaaaaaaa1&t=3s');
@@ -44,7 +44,7 @@ describe('adding links', () => {
     expect((await list()).total).toBe(1);
   });
 
-  it('ADD-1: a playlist creates one video per entry and skips entries already in the library', async () => {
+  it('ADD-1.1, ADD-1.2: a playlist creates one video per entry and skips entries already in the library', async () => {
     await add('https://www.youtube.com/watch?v=plvideo0002', 'link');
     await h.drain();
     const [r] = await add('https://www.youtube.com/playlist?list=PLtest', 'link');
@@ -62,7 +62,7 @@ describe('adding links', () => {
     );
   });
 
-  it('ADD-2: an Instagram link is resolved by the downloader and downloaded', async () => {
+  it('ADD-2.1, ADD-3.1, LNK-6.1: an Instagram link is resolved by the downloader and downloaded', async () => {
     const [r] = await add('https://www.instagram.com/reel/AbCdEf123/');
     expect(r!.status).toBe('queued');
     await h.drain();
@@ -77,7 +77,7 @@ describe('adding links', () => {
     expect(d.sourceChannel).toBe('fake_account');
   });
 
-  it('ADD-2: a link the downloader cannot read fails with its error and can be retried', async () => {
+  it('ADD-2.2, ADD-4.4: a link the downloader cannot read fails with its error and can be retried', async () => {
     h.downloader.set('https://www.youtube.com/watch?v=badvideo001', {
       kind: 'video',
       id: 'badvideo001',
@@ -106,7 +106,7 @@ describe('adding links', () => {
     expect((await detail(failed!.id)).status).toBe('ready');
   });
 
-  it('ADD-2: an unreadable link fails the resolve job with the downloader message', async () => {
+  it('ADD-2.2, ADD-4.4: an unreadable link fails the resolve job with the downloader message', async () => {
     await add('https://www.youtube.com/watch?v=badxxxxxxxx');
     await h.drain();
     const state = await h.api<QueueState>('GET', '/api/jobs');
@@ -116,7 +116,7 @@ describe('adding links', () => {
     expect((await list()).total).toBe(0);
   });
 
-  it('ADD-3: source title, channel, link, upload date and description are kept; chapters become markers', async () => {
+  it('ADD-3.1, ADD-3.2, ADD-3.3, LNK-1.2, LNK-2.3: source title, channel, link, upload date and description are kept; chapters become markers', async () => {
     await add('https://www.youtube.com/watch?v=chapter0001', 'link');
     await h.drain();
     const [card] = (await list()).items;
@@ -139,7 +139,7 @@ describe('adding links', () => {
     expect(renamed).toMatchObject({ title: 'My title', sourceTitle: 'Fake video chapter0001' });
   });
 
-  it('ADD-8: a new video has no categories and is in the New view until it gets one', async () => {
+  it('ADD-8.1, ADD-8.2: a new video has no categories and is in the New view until it gets one', async () => {
     await add('https://www.youtube.com/watch?v=aaaaaaaaaa1', 'link');
     await h.drain();
     const [v] = (await list('view=new')).items;
@@ -152,7 +152,7 @@ describe('adding links', () => {
 });
 
 describe('linked videos', () => {
-  it('LNK-1: link only stores metadata and a small thumbnail, and downloads nothing', async () => {
+  it('LNK-1.1, LNK-1.2, LNK-1.3: link only stores metadata and a small thumbnail, and downloads nothing', async () => {
     const [r] = await add('https://www.youtube.com/watch?v=chapter0002', 'link');
     expect(r!.status).toBe('queued');
     await h.drain();
@@ -171,7 +171,7 @@ describe('linked videos', () => {
     expect(Math.max(thumb.width, thumb.height)).toBeLessThanOrEqual(480);
   });
 
-  it('LNK-6: duplicates are found by source ID across linked and downloaded videos, trashed included', async () => {
+  it('ADD-1.3, LNK-6.2: duplicates are found by source ID across linked and downloaded videos, trashed included', async () => {
     await add('https://www.youtube.com/watch?v=aaaaaaaaaa1', 'link');
     await add('https://www.instagram.com/p/Insta123/');
     await h.drain();
@@ -186,7 +186,7 @@ describe('linked videos', () => {
     expect(again[0]!.status).toBe('duplicate');
   });
 
-  it('LNK-6: a link resolved to a source already in the library (unknown key in URL) creates nothing', async () => {
+  it('ADD-1.3, LNK-6.1, LNK-6.2: a link resolved to a source already in the library (unknown key in URL) creates nothing', async () => {
     const url = 'https://vimeo.com/42';
     const info = {
       kind: 'video' as const,
@@ -214,7 +214,7 @@ describe('linked videos', () => {
 });
 
 describe('queue', () => {
-  it('ADD-4: jobs show type, video, status and progress; a paused network queue starts nothing', async () => {
+  it('ADD-4.1, ADD-4.2: jobs show type, video, status and progress; a paused network queue starts nothing', async () => {
     await h.api('POST', '/api/queues/network/pause');
     await add('https://www.youtube.com/watch?v=aaaaaaaaaa1');
     await new Promise((r) => setTimeout(r, 150));
@@ -235,7 +235,7 @@ describe('queue', () => {
     expect(state.jobs[1]!.videoTitle).toBe('Fake video aaaaaaaaaa1');
   });
 
-  it('ADD-4: a single job can be paused and resumed', async () => {
+  it('ADD-4.3: a single job can be paused and resumed', async () => {
     await h.api('POST', '/api/queues/network/pause');
     const [r] = await add('https://www.youtube.com/watch?v=aaaaaaaaaa1', 'link');
     await h.api('POST', `/api/jobs/${r!.jobId}/pause`);
@@ -247,7 +247,7 @@ describe('queue', () => {
     expect(h.downloader.probes).toHaveLength(1);
   });
 
-  it('ADD-4: downloads are spaced out by the setting', async () => {
+  it('ADD-4.5: downloads are spaced out by the setting', async () => {
     h.ctx.services.settings.set('downloadSpacingSeconds', 1);
     const t0 = Date.now();
     await add(
@@ -262,7 +262,7 @@ describe('queue', () => {
     expect(Date.now() - t0).toBeGreaterThanOrEqual(3000);
   }, 30_000);
 
-  it('ADD-4: jobs that were running when the app stopped run again at the next start', async () => {
+  it('ADD-4.6: jobs that were running when the app stopped run again at the next start', async () => {
     await h.ctx.services.queue.stop();
     const id = h.ctx.services.queue.enqueue('resolve', null, {
       url: 'https://www.youtube.com/watch?v=aaaaaaaaaa1',

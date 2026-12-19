@@ -8,7 +8,7 @@ import {
 } from '../../src/shared/source-url.ts';
 
 describe('source links', () => {
-  it('ADD-1: every YouTube video URL form gives the same source key', () => {
+  it('ADD-1.3, LNK-6.1: every YouTube video URL form gives the same source key', () => {
     const forms = [
       'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       'https://youtube.com/watch?v=dQw4w9WgXcQ&t=42s&list=PL123',
@@ -29,7 +29,7 @@ describe('source links', () => {
     }
   });
 
-  it('ADD-1: playlist URLs are recognized as playlists', () => {
+  it('ADD-1.1: playlist URLs are recognized as playlists', () => {
     expect(parseSourceUrl('https://www.youtube.com/playlist?list=PLabc_123')).toMatchObject({
       kind: 'playlist',
       key: null,
@@ -37,13 +37,13 @@ describe('source links', () => {
     });
   });
 
-  it('ADD-1: text that is not a link is invalid', () => {
+  it('ADD-1.1: text that is not a link is invalid', () => {
     for (const bad of ['', 'hello', 'ftp://example.com/x', 'javascript:alert(1)', 'localhost']) {
       expect(parseSourceUrl(bad), bad).toBeNull();
     }
   });
 
-  it('ADD-1: pasted text gives one candidate per line, or per link when a line has several', () => {
+  it('ADD-1.1: pasted text gives one candidate per line, or per link when a line has several', () => {
     expect(splitPastedLinks(' https://a.com/1\nhttps://b.com/2  https://c.com/3,\n\n')).toEqual([
       'https://a.com/1',
       'https://b.com/2',
@@ -54,7 +54,7 @@ describe('source links', () => {
     ).toEqual(['not a link', 'https://youtu.be/x', 'youtube.com/watch?v=y']);
   });
 
-  it('ADD-2: Instagram, TikTok and Facebook links are accepted', () => {
+  it('ADD-2.1, LNK-6.1: Instagram, TikTok and Facebook links are accepted', () => {
     expect(parseSourceUrl('https://www.instagram.com/reel/C1a2B3c4D5e/?igsh=xyz')).toMatchObject({
       site: 'instagram',
       key: 'instagram:C1a2B3c4D5e',
@@ -78,7 +78,7 @@ describe('source links', () => {
     expect(parseSourceUrl('https://vimeo.com/123456')).toMatchObject({ site: 'other', key: null });
   });
 
-  it('LNK-6: source keys from the downloader: youtube, instagram, tiktok, otherwise extractor:id', () => {
+  it('LNK-6.1: source keys from the downloader: youtube, instagram, tiktok, otherwise extractor:id', () => {
     expect(sourceKeyFromInfo('Youtube', 'abc')).toBe('youtube:abc');
     expect(sourceKeyFromInfo('YoutubeTab', 'abc')).toBe('youtube:abc');
     expect(sourceKeyFromInfo('Instagram', 'C1')).toBe('instagram:C1');
@@ -89,7 +89,7 @@ describe('source links', () => {
     expect(siteFromExtractor('Vimeo')).toBe('other');
   });
 
-  it('LNK-3: a marker on a YouTube video opens YouTube at that time; other sites open the post', () => {
+  it('LNK-3.2, LNK-3.3: a marker on a YouTube video opens YouTube at that time; other sites open the post', () => {
     expect(
       sourceUrlAt(
         { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', key: 'youtube:dQw4w9WgXcQ' },

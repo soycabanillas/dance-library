@@ -29,7 +29,7 @@ async function addOne(url: string, mode: 'download' | 'link'): Promise<string> {
 }
 
 describe('linked videos as library members', () => {
-  it('LNK-2: linked videos take categories, tags, notes, song, markers and loops, and show up everywhere', async () => {
+  it('LNK-2.1, LNK-2.2, LNK-2.3, BRW-3.1: linked videos take categories, tags, notes, song, markers and loops, and show up everywhere', async () => {
     const id = await addOne('https://www.youtube.com/watch?v=chapter0003', 'link');
     await h.api('PUT', `/api/videos/${id}/categories`, { valueIds: [V.lindy] });
     await h.api('PUT', `/api/videos/${id}/tags`, { tags: ['swingout'] });
@@ -65,7 +65,7 @@ describe('linked videos as library members', () => {
     expect((await detail(id)).tags).toEqual(['bulk', 'swingout']);
   });
 
-  it('LNK-3: the source opens in the browser, and markers on YouTube open at their time', async () => {
+  it('LNK-3.2, LNK-3.3: markers on YouTube open at their time; on Instagram they open the post', async () => {
     const id = await addOne('https://youtu.be/chapter0004', 'link');
     const d = await detail(id);
     expect(d.sourceUrl).toBe('https://www.youtube.com/watch?v=chapter0004');
@@ -80,7 +80,7 @@ describe('linked videos as library members', () => {
     );
   });
 
-  it('LNK-4: a downloaded video keeps its source link', async () => {
+  it('LNK-4.1: a downloaded video keeps its source link', async () => {
     const id = await addOne('https://www.youtube.com/watch?v=aaaaaaaaaa9', 'download');
     const d = await detail(id);
     expect(d).toMatchObject({
@@ -93,7 +93,7 @@ describe('linked videos as library members', () => {
 });
 
 describe('switching between link and download', () => {
-  it('LNK-5: Download turns a linked video into a local one with the same ID and all metadata', async () => {
+  it('LNK-5.1, LNK-5.2: Download turns a linked video into a local one with the same ID and all metadata', async () => {
     const id = await addOne('https://www.youtube.com/watch?v=chapter0005', 'link');
     await h.api('PUT', `/api/videos/${id}/categories`, { valueIds: [V.balboa] });
     await h.api('PUT', `/api/videos/${id}/tags`, { tags: ['bal-swing'] });
@@ -123,7 +123,7 @@ describe('switching between link and download', () => {
     await h.api('POST', `/api/videos/${id}/download`, undefined, 400);
   });
 
-  it('LNK-5: Keep as link only moves the file to the trash, keeps metadata, and restoring makes it local again', async () => {
+  it('LNK-5.3, LNK-5.4, LNK-5.5: Keep as link only moves the file to the trash, keeps metadata, and restoring makes it local again', async () => {
     const id = await addOne('https://www.youtube.com/watch?v=chapter0006', 'download');
     await h.api('PUT', `/api/videos/${id}/tags`, { tags: ['keep'] });
     const d = await h.api<VideoDetail>('POST', `/api/videos/${id}/keep-link-only`);
@@ -149,7 +149,7 @@ describe('switching between link and download', () => {
     expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
   });
 
-  it('LNK-5: videos without a source link (Inbox imports) cannot be kept as links', async () => {
+  it('LNK-5.6: videos without a source link (Inbox imports) cannot be kept as links', async () => {
     const id = await importTestVideo(h, 'phone');
     await h.api('POST', `/api/videos/${id}/keep-link-only`, undefined, 400);
     await h.api('POST', `/api/videos/${id}/download`, undefined, 400);

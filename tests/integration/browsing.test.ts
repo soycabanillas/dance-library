@@ -19,7 +19,7 @@ const cats = (id: string, valueIds: number[]) => h.ctx.services.videos.setCatego
 const tags = (id: string, names: string[]) => h.ctx.services.videos.setTags(id, names);
 
 describe('grid', () => {
-  it('BRW-1: cards carry thumbnail, title, length, status, practice position and link kind; pages of results', async () => {
+  it('BRW-1.1, BRW-1.2: cards carry thumbnail, title, length, status, practice position and link kind; pages of results', async () => {
     const a = makeVideo(h, 'Linked one', { duration_ms: 65_000, thumb_version: 1 });
     makeVideo(h, 'Processing', { kind: 'local', status: 'processing' });
     h.ctx.services.practice.add([a]);
@@ -49,7 +49,7 @@ describe('grid', () => {
 });
 
 describe('filters', () => {
-  it('BRW-2: AND across groups, OR within a group (Uncategorized included), tags as one more group', async () => {
+  it('BRW-2.1, BRW-2.2, BRW-2.3, BRW-2.4: AND across groups, OR within a group (Uncategorized included), tags as one more group', async () => {
     const a = makeVideo(h, 'Lindy class');
     const b = makeVideo(h, 'Balboa social');
     const c = makeVideo(h, 'Lindy social');
@@ -79,7 +79,7 @@ describe('filters', () => {
     expect(await sorted(`tags=swingout&values=${V.social}`)).toEqual([]);
   });
 
-  it('BRW-2: views All and New; trashed videos never appear; type filter', async () => {
+  it('BRW-2.5, BRW-2.6: views All and New; trashed videos never appear; type filter', async () => {
     const a = makeVideo(h, 'Categorized');
     makeVideo(h, 'New one');
     const t = makeVideo(h, 'Trashed');
@@ -95,7 +95,7 @@ describe('filters', () => {
 });
 
 describe('search', () => {
-  it('BRW-3: matches title, notes, song, tags, teacher values, source title and channel, ignoring case and accents', async () => {
+  it('BRW-3.1: matches title, notes, song, tags, teacher values, source title and channel, ignoring case and accents', async () => {
     const t = h.ctx.services.categories.createValue(G.teacher, 'Frida Segerdahl');
     const vids = {
       title: makeVideo(h, 'Clase de Balboa en Málaga'),
@@ -120,7 +120,7 @@ describe('search', () => {
     expect(await titles('q=100%25')).toEqual([]);
   });
 
-  it('BRW-3: several words must all match, in any field', async () => {
+  it('BRW-3.2: several words must all match, in any field', async () => {
     const a = makeVideo(h, 'Lindy class', { notes: 'swingout variations' });
     makeVideo(h, 'Lindy social');
     tags(a, ['beginner']);
@@ -131,7 +131,7 @@ describe('search', () => {
 });
 
 describe('sort', () => {
-  it('BRW-4: by date added (default newest first), recorded date (missing last), title and length, reversible', async () => {
+  it('BRW-4.1, BRW-4.2, BRW-4.3: by date added (default newest first), recorded date (missing last), title and length, reversible', async () => {
     const mk = (title: string, recorded: string | null, duration: number) => {
       const id = makeVideo(h, title, { recorded_at: recorded, duration_ms: duration });
       return id;
@@ -153,7 +153,7 @@ describe('sort', () => {
 });
 
 describe('performance', () => {
-  it('BRW-5: a filtered, searched, sorted page from 5,000 videos comes back in under 300 ms', async () => {
+  it('BRW-5.1: a filtered, searched, sorted page from 5,000 videos comes back in under 300 ms', async () => {
     const db = h.ctx.db;
     const words = [
       'lindy',

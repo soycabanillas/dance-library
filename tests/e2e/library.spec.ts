@@ -7,7 +7,7 @@ import {
   waitForQueue,
 } from './helpers.ts';
 
-test('ADD-1, LNK-1, LNK-3: add a link only from the Add page; it shows a link badge and opens in the browser', async ({
+test('ADD-1, LNK-1, LNK-2.4, LNK-3.1, LNK-3.2: add a link only from the Add page; it shows a link badge and opens in the browser', async ({
   page,
   request,
 }) => {

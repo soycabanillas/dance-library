@@ -22,7 +22,7 @@ const originals = () =>
   h.api<{ inboxPath: string; originals: Original[] }>('GET', '/api/originals');
 
 describe('Inbox folder', () => {
-  it('ADD-5: a stable video file in the Inbox is imported with its name and recording date, and shrunk', async () => {
+  it('ADD-5.1: a stable video file in the Inbox is imported with its name and recording date, and shrunk', async () => {
     mkdirSync(inbox(), { recursive: true });
     await makeTestVideo(join(inbox(), 'Social night.MOV'), {
       tag: 'a',
@@ -45,7 +45,7 @@ describe('Inbox folder', () => {
     expect(v.sourceUrl).toBeNull();
   });
 
-  it('ADD-5: hidden files, partial downloads and other files are ignored', async () => {
+  it('ADD-5.2: hidden files, partial downloads and other files are ignored', async () => {
     mkdirSync(inbox(), { recursive: true });
     for (const name of [
       '.hidden.mp4',
@@ -60,7 +60,7 @@ describe('Inbox folder', () => {
     expect(readdirSync(inbox()).sort()).toHaveLength(6);
   });
 
-  it('ADD-5: another Inbox folder can be chosen in Settings', async () => {
+  it('ADD-5.3: another Inbox folder can be chosen in Settings', async () => {
     const other = join(h.base, 'Downloads');
     mkdirSync(other);
     const s = await h.api<Settings>('PATCH', '/api/settings', { inboxPath: other });
@@ -72,7 +72,7 @@ describe('Inbox folder', () => {
     expect(back.inboxPath).toBe(back.defaultInboxPath);
   });
 
-  it('ADD-5: the Inbox is scanned in the background', async () => {
+  it('ADD-5.1: the Inbox is scanned in the background', async () => {
     h.ctx.startBackground();
     await makeTestVideo(join(inbox(), 'bg.mp4'), { tag: 'bg' });
     for (let i = 0; i < 100 && !existsSync(join(h.ctx.paths.originals, 'bg.mp4')); i++)
@@ -80,7 +80,7 @@ describe('Inbox folder', () => {
     expect(existsSync(join(h.ctx.paths.originals, 'bg.mp4'))).toBe(true);
   });
 
-  it('ADD-6: "Confirm & remove" sends ready originals to the Trash and keeps ones still processing', async () => {
+  it('ADD-6.1, ADD-6.2: "Confirm & remove" sends ready originals to the Trash and keeps ones still processing', async () => {
     await h.ctx.services.queue.stop();
     const a = join(h.base, 'a.mp4');
     const b = join(h.base, 'b.mp4');
@@ -111,7 +111,7 @@ describe('Inbox folder', () => {
     expect(existsSync(join(h.ctx.paths.originals, 'b.mp4'))).toBe(false);
   });
 
-  it('ADD-7: a file imported before is not imported again and is listed as already in the library', async () => {
+  it('ADD-6.2, ADD-7.1: a file imported before is not imported again and is listed as already in the library', async () => {
     const a = join(h.base, 'first.mp4');
     await makeTestVideo(a, { tag: 'same' });
     copyFileSync(a, join(h.base, 'copy.mp4'));
