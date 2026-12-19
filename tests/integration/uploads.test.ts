@@ -322,9 +322,11 @@ describe('phone upload', () => {
     await patch(h, up.id, 0, new Uint8Array(5));
     (h.clock as FakeClock).advanceMs(8 * 24 * 3600 * 1000);
     h.ctx.startBackground();
-    await vi.waitFor(() => expect(existsSync(h.ctx.paths.uploadPart(up.id))).toBe(false), {
-      timeout: 5000,
-    });
+    // The purge deletes the file, then the row: wait for both, or the 404 below could see the row.
+    const left = () =>
+      existsSync(h.ctx.paths.uploadPart(up.id)) ||
+      h.ctx.db.get('SELECT id FROM uploads WHERE id = ?', up.id) !== undefined;
+    await vi.waitFor(() => expect(left()).toBe(false), { timeout: 5000 });
     await h.api('GET', `/api/uploads/${up.id}`, undefined, 404);
   });
 
