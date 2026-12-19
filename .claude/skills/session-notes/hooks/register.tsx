@@ -45,7 +45,13 @@ const isNote = (one: unknown): one is Note => {
 }
 
 const load = async ($: EngineInterface): Promise<void> => {
-  const kept = await $.store.get(await storeKey($))
+  const key = await storeKey($)
+  const kept = await $.store.get(key)
+
+  // Another session started while this was read: its own load fills the atom.
+  if ((await storeKey($)) !== key) {
+    return
+  }
   const list = Array.isArray(kept) ? kept.filter(isNote) : []
   await update($, notes, () => list)
   await update($, isLoaded, () => true)
@@ -87,11 +93,14 @@ const reload = ($: EngineInterface): Promise<void> =>
     }
   })
 
-// Resolves to whether the change was made and saved.
+// What became of a change: not made; saved and drawn; or saved under a session
+// that is no longer the one drawn (the pane in front was not touched).
+type Changed = false | 'drawn' | 'saved'
+
 const change = (
   $: EngineInterface,
   fn: (list: Note[]) => Note[],
-): Promise<boolean> =>
+): Promise<Changed> =>
   inTurn(async () => {
     const key = await storeKey($)
 
@@ -105,6 +114,14 @@ const change = (
       }
     }
     const before = await read($, notes)
+
+    // Another session started while this list was read: it may be that
+    // session's list, or none. Nothing is written under this key from it.
+    if ((await storeKey($)) !== key) {
+      $.ui.toast('Notes: a new session started, so nothing was changed.')
+
+      return false
+    }
     const list = fn(before)
 
     try {
@@ -120,11 +137,12 @@ const change = (
     }
     // A session that started meanwhile has its own list: this one is saved
     // under its own session and not drawn.
-    if ((await storeKey($)) === key) {
-      await update($, notes, () => list)
+    if ((await storeKey($)) !== key) {
+      return 'saved'
     }
+    await update($, notes, () => list)
 
-    return true
+    return 'drawn'
   })
 
 // Resolves to whether the note was added and saved.
@@ -135,7 +153,7 @@ const add = async ($: EngineInterface, text: string): Promise<boolean> => {
     return false
   }
   const now = await $.clock.now()
-  const isAdded = await change($, list => {
+  const changed = await change($, list => {
     // Two notes never share an id, even saved in the same millisecond after a
     // delete: the buttons of a note are found by it.
     let serial = list.length
@@ -149,11 +167,12 @@ const add = async ($: EngineInterface, text: string): Promise<boolean> => {
     ]
   })
 
-  if (isAdded) {
+  // Only a note drawn in this pane empties its field.
+  if (changed === 'drawn') {
     await update($, saves, count => count + 1)
   }
 
-  return isAdded
+  return changed !== false
 }
 
 // An edit left blank changes nothing: deleting is its own button.
@@ -165,12 +184,13 @@ const rewrite = async (
   const trimmed = text.trim()
 
   if (trimmed !== '') {
-    const isSaved = await change($, list =>
+    const changed = await change($, list =>
       list.map(one => (one.id === id ? { ...one, text: trimmed } : one)),
     )
 
-    // Not saved: the field stays open with what was typed.
-    if (!isSaved) {
+    // Not saved: the field stays open with what was typed. Saved for a
+    // session no longer in front: this pane's edit is not its to close.
+    if (changed !== 'drawn') {
       return
     }
   }
@@ -178,7 +198,7 @@ const rewrite = async (
 }
 
 const remove = async ($: EngineInterface, id: string): Promise<void> => {
-  if (await change($, list => list.filter(one => one.id !== id))) {
+  if ((await change($, list => list.filter(one => one.id !== id))) === 'drawn') {
     await update($, editing, now => (now === id ? null : now))
   }
 }

@@ -36,6 +36,10 @@ const engine = (
     hold: null as Promise<void> | null,
     // Set while a held store.set waits.
     isHolding: false,
+    // When set, session.id answers `skip` more times, then waits for `wait`
+    // and answers with the session in force once it is released.
+    idGate: null as { skip: number, wait: Promise<void> } | null,
+    isIdHeld: false,
   }
   on('command.register', () => {
     if (box.isRegisterBroken) {
@@ -50,7 +54,22 @@ const engine = (
     return { value: { isPlaced: true } }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.id', () => ({ value: box.session }))
+  on('session.id', async () => {
+    const gate = box.idGate
+
+    if (gate !== null) {
+      if (gate.skip > 0) {
+        gate.skip -= 1
+      } else {
+        box.idGate = null
+        box.isIdHeld = true
+        await gate.wait
+        box.isIdHeld = false
+      }
+    }
+
+    return { value: box.session }
+  })
   on('clock.now', () => ({ value: 1000 }))
   // A real wait, kept short: the mod waits at most this long for a load.
   on('clock.sleep', async () => {
@@ -556,5 +575,83 @@ test('a session that starts while a note is still being saved shows none of the 
   release()
   await saving
   expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a session that starts in the middle of a change never has its list written under the old session', async ($, on) => {
+  const kept: Kept = {
+    'notes:session-a': [
+      { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
+    ],
+    'notes:session-b': [
+      { id: '2-0', text: 'from b', createdAt: 2, isDone: false },
+    ],
+  }
+  const box = engine(on, kept)
+  on('ui.toast', () => ({ value: undefined }))
+  // Session a's list is unread, so the change reads it first.
+  box.isStoreBroken = true
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  box.isStoreBroken = false
+
+  // The change takes session a's key, then waits as it asks for the session
+  // again: session b starts in that moment.
+  let release = () => {}
+  box.idGate = {
+    skip: 1,
+    wait: new Promise<void>(resolve => {
+      release = resolve
+    }),
+  }
+  const saving = $.command.run(NOTES('late'))
+  const { setTimeout: later } = globalThis as unknown as {
+    setTimeout: (run: () => void, ms: number) => unknown
+  }
+  while (!box.isIdHeld) {
+    await new Promise<void>(resolve => {
+      later(resolve, 1)
+    })
+  }
+  box.session = 'session-b'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  release()
+  await saving
+
+  expect(kept['notes:session-a']).toEqual([
+    { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
+  ])
+  expect(kept['notes:session-b']).toEqual([
+    { id: '2-0', text: 'from b', createdAt: 2, isDone: false },
+  ])
+})
+
+test('a save of the last session that lands after a new one started leaves the new field alone', async ($, on) => {
+  const kept: Kept = {}
+  const box = engine(on, kept)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let release = () => {}
+  box.hold = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const saving = $.command.run(NOTES('from a'))
+  const { setTimeout: later } = globalThis as unknown as {
+    setTimeout: (run: () => void, ms: number) => unknown
+  }
+  while (!box.isHolding) {
+    await new Promise<void>(resolve => {
+      later(resolve, 1)
+    })
+  }
+  box.session = 'session-b'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount(PANE)
+  release()
+  await saving
+
+  expect(kept['notes:session-a']).toEqual([
+    { id: '1000-0', text: 'from a', createdAt: 1000, isDone: false },
+  ])
+  // The new session's field was not drawn again, so what is typed there stays.
+  expect(await ui.find({ type: 'Input', key: 'new-note-0' })).toBeDefined()
   await ui.unmount()
 })
