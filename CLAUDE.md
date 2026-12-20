@@ -6,7 +6,8 @@ as the login item `com.dancelibrary.app` on `http://localhost:4747`, serving the
 login. The real library is `~/Movies/Dance Library`.
 
 **Every change follows `docs/process.md`** through the project skills in `.claude/skills/` (all named `dl-…`; typing
-`/dl-` lists them). `docs/runbook.md` is the same procedures written for the user. Start there.
+`/dl-` lists them; the folder also holds `session-notes`, a plug-in for the desktop app, not a skill).
+`docs/runbook.md` is the same procedures written for the user. Start there.
 
 ## How work happens (summary of docs/process.md)
 

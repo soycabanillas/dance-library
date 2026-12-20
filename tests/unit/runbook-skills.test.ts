@@ -5,10 +5,14 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const SKILLS = '.claude/skills';
-const skillDirs = readdirSync(SKILLS, { withFileTypes: true })
+/** A folder holding `.claude-plugin/plugin.json` is a Claude Code plug-in (session-notes), not a skill. */
+const isPlugin = (name: string) => existsSync(join(SKILLS, name, '.claude-plugin', 'plugin.json'));
+const dirs = readdirSync(SKILLS, { withFileTypes: true })
   .filter((d) => d.isDirectory())
   .map((d) => d.name)
   .sort();
+const skillDirs = dirs.filter((d) => !isPlugin(d));
+const pluginDirs = dirs.filter(isPlugin);
 const skill = (name: string) => readFileSync(join(SKILLS, name, 'SKILL.md'), 'utf8');
 const runbook = readFileSync('docs/runbook.md', 'utf8');
 const scripts = Object.keys(
@@ -46,6 +50,13 @@ describe('project skills and the runbook', () => {
       const description = /^description: (.+)$/m.exec(front)?.[1] ?? '';
       expect(description.length, d).toBeGreaterThan(80);
       expect(description.length, d).toBeLessThanOrEqual(1024);
+    }
+  });
+
+  it('a plug-in folder has a README and no SKILL.md', () => {
+    for (const d of pluginDirs) {
+      expect(existsSync(join(SKILLS, d, 'SKILL.md')), d).toBe(false);
+      expect(existsSync(join(SKILLS, d, 'README.md')), d).toBe(true);
     }
   });
 

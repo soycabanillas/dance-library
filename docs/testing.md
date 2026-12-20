@@ -87,12 +87,13 @@ both to be green.
 
 What CI doesn't cover, and where it is checked instead:
 
-| What                                                                | Why not in CI                                                                              |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| MAC-1: the login item plist passes `plutil -lint`                   | `plutil` exists only on macOS. In CI this one test is reported as skipped, with the reason |
-| The login item for real, the Keychain prompt, the Trash             | Never run by tests anywhere (fakes everywhere); checked by hand or by the deploy           |
-| iOS-only behaviour (`-webkit-touch-callout`, full screen on iPhone) | Only the iOS Simulator or a real iPhone shows it (README › Phones checklist)               |
-| Live tests (`npm run test:live`)                                    | Real network and accounts: monthly on the Mac (`/dl-maintenance`), never in CI or verify   |
+| What                                                                              | Why not in CI                                                                                                              |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| MAC-1: the login item plist passes `plutil -lint`                                 | `plutil` exists only on macOS. In CI this one test is reported as skipped, with the reason                                 |
+| The login item for real, the Keychain prompt, the Trash                           | Never run by tests anywhere (fakes everywhere); checked by hand or by the deploy                                           |
+| iOS-only behaviour (`-webkit-touch-callout`, full screen on iPhone)               | Only the iOS Simulator or a real iPhone shows it (README › Phones checklist)                                               |
+| Live tests (`npm run test:live`)                                                  | Real network and accounts: monthly on the Mac (`/dl-maintenance`), never in CI or verify                                   |
+| The session-notes plug-in's tests and validation (`.claude/skills/session-notes`) | They need the Claude desktop app's own `claude`: run by hand when that folder changes, with the two commands in its README |
 
 If a test fails only on Linux, fix the cause (a path, a locale, a tool version); never weaken, skip or delete it to
 get CI green. A test may skip itself on Linux only when the tool it needs doesn't exist there, saying so in its skip
