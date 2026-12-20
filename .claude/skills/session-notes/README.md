@@ -27,7 +27,9 @@ one after each rewind or `/clear`); the notes follow the conversation through th
   list (Claude never reads it, and it is not shown), so a note saved while Claude is idle
   outlasts a quit or a rewind. The list is also kept as a value the engine carries
   through a compaction, which hidden rows older than it do not outlast.
-- If the hidden rows cannot be read at a start, a toast says the list shown may be older.
+- If, when the notes are loaded (at a start, or after a resume, `/clear` or rewind in a
+  terminal), the hidden rows cannot be read or the newest one's list cannot be kept, a
+  toast says the list shown may be older.
 - Each change adds one hidden row with the whole list, so the transcript grows by one
   copy of the list per change until a compaction.
 

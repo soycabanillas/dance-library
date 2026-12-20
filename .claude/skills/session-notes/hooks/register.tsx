@@ -95,7 +95,8 @@ const lastRow = async ($: EngineInterface): Promise<Kept | null | 'unreadable'> 
   try {
     const rows = await $.session.messages({ name: 'session-notes.saved' })
     if (!Array.isArray(rows)) {
-      return 'unreadable'
+      // A refusal is a read that failed; anything else, no rows yet.
+      return typeof rows === 'object' && rows !== null && 'deny' in rows ? 'unreadable' : null
     }
     let best: Kept | null = null
     for (const one of rows) {
@@ -118,7 +119,7 @@ const lastRow = async ($: EngineInterface): Promise<Kept | null | 'unreadable'> 
   }
 }
 
-const UNREAD = 'Notes: the latest notes could not be read; the list shown may be older.'
+const UNREAD = 'Notes: the latest notes could not be loaded; the list shown may be older.'
 
 // Shows the newest row's list unless the kept value is as new or newer.
 const restore = async ($: EngineInterface): Promise<void> => {

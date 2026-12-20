@@ -572,6 +572,24 @@ test('rows that cannot be read are said so at a start', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   expect(toasts).toEqual([
-    'Notes: the latest notes could not be read; the list shown may be older.',
+    'Notes: the latest notes could not be loaded; the list shown may be older.',
   ])
+})
+
+test('a newer row whose list cannot be kept is said so, and nothing is written', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  box.rows.push({ count: 1, notes: [note('7-0', TOO_LONG)] })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(toasts).toEqual([
+    'Notes: the latest notes could not be loaded; the list shown may be older.',
+  ])
+  expect(box.landed).toBe(0)
 })
