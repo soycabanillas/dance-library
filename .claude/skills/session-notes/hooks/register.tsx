@@ -24,12 +24,12 @@ const notes = atom(
 
 // A save draws the new-note field under another key: a field keeps what the
 // person typed until another one is drawn, so the old text goes with the old
-// field. A session start draws a new one too.
+// field. A session other than the one it was drawn for draws a new one too.
 const saves = atom({ plugin: 'session-notes', key: 'saves' } as const, 0)
 const editing = atom({ plugin: 'session-notes', key: 'editing' } as const, null)
-// Whether a session has started before this one: every start after the first
-// draws a new note field.
-const hasStarted = atom({ plugin: 'session-notes', key: 'hasStarted' } as const, false)
+// The session the note field was drawn for (its store key), or null before
+// the first start.
+const fieldFor = atom({ plugin: 'session-notes', key: 'fieldFor' } as const, null)
 
 // One store key per session, so each session shows its own list.
 const storeKey = async ($: EngineInterface): Promise<string> =>
@@ -107,20 +107,25 @@ const shown = async ($: EngineInterface): Promise<Note[]> => {
 }
 
 // Shows a session's own list in place of the last one's: empties the atom,
-// draws a new note field after another session, and reads the list. Waits for
+// draws a new note field if the one drawn was another session's, and reads
+// the list. The same session (a rewind, a reload of the plug-in) keeps its
+// field and what is typed in it. Waits for
 // the read at most START_WAIT_MS (it waits in turn behind any change still
 // being saved), so the session is never held up; the pane redraws when it
 // lands. Nothing here throws.
 const freshStart = async ($: EngineInterface): Promise<void> => {
-  const isAfterAnother = await read($, hasStarted).then(
+  const current = await storeKey($).catch(() => null)
+  const drawnFor = await read($, fieldFor).then(
     value => value,
-    () => true,
+    () => undefined,
   )
   await forget($)
-  await update($, hasStarted, () => true).catch(() => undefined)
-  if (isAfterAnother) {
+  // A field drawn for another session (or one that cannot be told) is drawn
+  // again; the first start draws the field at its first key.
+  if (drawnFor !== null && (current === null || drawnFor !== current)) {
     await update($, saves, count => count + 1).catch(() => undefined)
   }
+  await update($, fieldFor, () => current).catch(() => undefined)
   await Promise.race([
     reload($).catch(() => undefined),
     $.clock.sleep(START_WAIT_MS).catch(() => undefined),
@@ -280,8 +285,9 @@ export const register: Register = on => {
 
   // `/clear`, `/resume` and `/branch` swap the session under a new id with no
   // session start: once the new one is bound, its own list is shown. A rewind
-  // keeps the id: when this session's list is the one in the atom, the list
-  // and the note field stay as they are. Nothing is read ahead of the swap.
+  // keeps the id: when this session's list is the one in the atom, nothing is
+  // done; when it is not read yet, it is read, and the note field stays.
+  // Nothing is read ahead of the swap.
   on('session.load', async ($, e, next) => {
     const result = await next(e)
 

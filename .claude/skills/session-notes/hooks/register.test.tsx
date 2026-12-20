@@ -774,3 +774,29 @@ test('a session id that cannot be read leaves the Notes button drawn', async ($,
   expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (1)')
   await band.unmount()
 })
+
+// A rewind runs the same fresh start from its `session.load` hook when this
+// session's list was never read; a start under the same id drives it here.
+test('the same session started again keeps its note field and reads a list it could not read before', async ($, on) => {
+  const kept: Kept = {
+    'notes:session-a': [
+      { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
+    ],
+  }
+  const box = engine(on, kept)
+  on('ui.toast', () => ({ value: undefined }))
+  box.isStoreBroken = true
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const before = await $.ui.mount(PANE)
+  const fieldA = (await before.find({ type: 'Input' }))?.key
+  await before.unmount()
+  box.isStoreBroken = false
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+
+  expect(fieldA).toBeDefined()
+  expect((await ui.find({ type: 'Input' }))?.key).toBe(fieldA)
+  expect((await ui.find({ type: 'Text', text: /from a/ }))?.text).toBe('from a')
+  await ui.unmount()
+})
