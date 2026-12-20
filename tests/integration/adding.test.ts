@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { FakeClock } from '../../src/server/adapters/fakes/index.ts';
 import { makeTestVideo } from '../../src/server/adapters/fakes/test-media.ts';
 import { SETTING_DEFAULTS } from '../../src/server/services/settings.ts';
@@ -345,7 +345,8 @@ describe('queue', () => {
   });
 
   it('ADD-4.5: after a download, the next network job waits up to half as long again, at random', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    onTestFinished(() => random.mockRestore());
     h.ctx.services.settings.set('downloadSpacingSeconds', 1);
     await add(
       [
