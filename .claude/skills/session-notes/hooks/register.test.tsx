@@ -97,7 +97,7 @@ const engine = (on: On) => {
     const rows = 'name' in e && e.name === 'session-notes.saved' ? box.rows : []
 
     return {
-      value: rows.slice(-20).map((data, index) => ({
+      value: rows.map((data, index) => ({
         role: 'user',
         text: '',
         toolUses: [],
@@ -121,7 +121,7 @@ const engine = (on: On) => {
 }
 
 const stored = (box: ReturnType<typeof engine>): unknown =>
-  box.writes[box.writes.length - 1]?.value
+  (box.writes[box.writes.length - 1]?.value as { notes?: unknown } | undefined)?.notes
 
 // Past the engine's limit for a value kept with the conversation (100,000
 // characters): a write the engine refuses.
@@ -145,7 +145,10 @@ test('a note is written, kept with the conversation, and nothing is sent', async
     'ask about the retry count',
   )
   expect(box.writes).toEqual([
-    { value: [note('1000-0', 'ask about the retry count')], lasts: 'transcript' },
+    {
+      value: { count: 1, notes: [note('1000-0', 'ask about the retry count')] },
+      lasts: 'transcript',
+    },
   ])
   expect(box.text).toBe('')
   // The field the note was typed in is gone: an empty one stands in its place.
@@ -305,8 +308,11 @@ test('a kept list that comes back damaged is drawn with its good notes only', as
       ? {
           value: {
             value: {
-              shape: 'notes-3',
-              value: [{ id: '1-0', text: 'good', createdAt: 1, isDone: false }, { text: 7 }],
+              shape: 'notes-4',
+              value: {
+                count: 1,
+                notes: [{ id: '1-0', text: 'good', createdAt: 1, isDone: false }, { text: 7 }],
+              },
             },
             version: 1,
           },
@@ -412,8 +418,11 @@ test('a change after a damaged list comes back writes the good notes only', asyn
       ? {
           value: {
             value: {
-              shape: 'notes-3',
-              value: [{ id: '1-0', text: 'good', createdAt: 1, isDone: false }, { text: 7 }],
+              shape: 'notes-4',
+              value: {
+                count: 1,
+                notes: [{ id: '1-0', text: 'good', createdAt: 1, isDone: false }, { text: 7 }],
+              },
             },
             version: real.value.version,
           },
@@ -492,8 +501,26 @@ test('a kept list newer than every row stands at a start', async ($, on) => {
 
 test('a damaged row is passed over, not shown as an empty list', async ($, on) => {
   const box = engine(on)
-  box.rows.push({ count: 1, notes: [note('7-0', 'good')] }, { count: 2, notes: {} }, 'junk')
+  box.rows.push(
+    { count: 1, notes: [note('7-0', 'good')] },
+    { count: 2, notes: {} },
+    { count: 3, notes: [{}] },
+    'junk',
+  )
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   expect(stored(box)).toEqual([note('7-0', 'good')])
+})
+
+test('two quick changes write rows that each carry their own list and number', async ($, on) => {
+  const box = engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await Promise.all([$.command.run(NOTES('one')), $.command.run(NOTES('two'))])
+
+  const rows = box.rows as { count: number; notes: Note[] }[]
+  expect(rows.map(row => [row.count, row.notes.length]).sort()).toEqual([
+    [1, 1],
+    [2, 2],
+  ])
 })

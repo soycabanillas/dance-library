@@ -16,21 +16,20 @@ const TITLE = 'Notes'
 // - a hidden row holding the list (SAVED), written into the conversation at
 //   once, so a note saved while Claude is idle outlasts a quit or a rewind.
 //   Rows behind the last compaction cannot be read back.
-// Each change numbers itself (CHANGE, kept with the list) and the row carries
-// that number. At a start the newest row wins unless the kept value is newer
-// (its row could not be written); with no row, the kept value stands. Change
-// the tag when a note's fields change.
+// Each change numbers itself: the number is kept with the list in one value,
+// written by one `update`, and the row carries the same pair. At a start the
+// highest-numbered row wins when its number is above the kept one (a row that
+// could not be written leaves the kept value newer); with no row, the kept
+// value stands. Change the tag when a note's fields change.
 const notes = atom(
   { plugin: 'session-notes', key: 'notes' } as const,
-  [],
-  { shape: 'notes-3' },
+  { count: 0, notes: [] },
+  { shape: 'notes-4' },
 )
 
 // A save draws the new-note field under another key: a field keeps what the
 // person typed until another one is drawn, so the old text goes with the old
 // field.
-const changeCount = atom({ plugin: 'session-notes', key: 'changes' } as const, 0)
-
 const saves = atom({ plugin: 'session-notes', key: 'saves' } as const, 0)
 const editing = atom({ plugin: 'session-notes', key: 'editing' } as const, null)
 
@@ -53,24 +52,32 @@ const isNote = (one: unknown): one is Note => {
 const clean = (value: unknown): Note[] =>
   Array.isArray(value) ? value.filter(isNote) : []
 
+type Kept = { count: number; notes: Note[] }
+
+// A kept value as it comes back, made safe to draw and to write back.
+const kept = (value: unknown): Kept => {
+  const raw = (typeof value === 'object' && value !== null ? value : {}) as {
+    count?: unknown
+    notes?: unknown
+  }
+
+  return { count: typeof raw.count === 'number' ? raw.count : 0, notes: clean(raw.notes) }
+}
+
 const shown = async ($: EngineInterface): Promise<Note[]> =>
-  clean(await read($, notes))
+  kept(await read($, notes)).notes
 
 // Writes the list into the conversation at once: a named row with no text is
 // a notice the model never reads and nobody sees. Best effort: the kept value
 // still reaches the conversation at the next turn.
-const writeRow = async (
-  $: EngineInterface,
-  list: Note[],
-  count: number,
-): Promise<void> => {
+const writeRow = async ($: EngineInterface, row: Kept): Promise<void> => {
   const isWritten = await $.session
     .append({
       message: {
         type: 'system',
         name: 'session-notes.saved',
         content: [],
-        data: { count, notes: list },
+        data: row,
       },
     })
     .then(written => typeof written === 'object' && written !== null && !('deny' in written))
@@ -81,20 +88,19 @@ const writeRow = async (
   }
 }
 
-type Row = { count: number; notes: Note[] }
-
-// The well-formed row of the highest change number among the last few (two
-// quick changes may land their rows out of order), or null when the
-// conversation has none since its last compaction (or it cannot be read).
-const lastRow = async ($: EngineInterface): Promise<Row | null> => {
+// The whole, well-formed row of the highest change number (two quick changes
+// may land their rows out of order), or null when the conversation has none
+// since its last compaction (or it cannot be read).
+const lastRow = async ($: EngineInterface): Promise<Kept | null> => {
   try {
-    const rows = await $.session.messages({ name: 'session-notes.saved', last: 20 })
-    let best: Row | null = null
+    const rows = await $.session.messages({ name: 'session-notes.saved' })
+    let best: Kept | null = null
     for (const one of Array.isArray(rows) ? rows : []) {
       const data = one.data as { count?: unknown; notes?: unknown } | undefined
       if (
         typeof data?.count === 'number' &&
         Array.isArray(data.notes) &&
+        clean(data.notes).length === data.notes.length &&
         (best === null || data.count > best.count)
       ) {
         best = { count: data.count, notes: clean(data.notes) }
@@ -110,11 +116,10 @@ const lastRow = async ($: EngineInterface): Promise<Row | null> => {
 // Shows the newest row's list unless the kept value is as new or newer.
 const restore = async ($: EngineInterface): Promise<void> => {
   const row = await lastRow($)
-  const keptCount = await read($, changeCount)
-  if (row !== null && row.count > keptCount) {
-    await update($, notes, () => row.notes, { lasts: 'transcript' })
-      .then(() => update($, changeCount, () => row.count, { lasts: 'transcript' }))
-      .catch(() => undefined)
+  if (row !== null) {
+    await update($, notes, now => (row.count > kept(now).count ? row : now), {
+      lasts: 'transcript',
+    })
   }
 }
 
@@ -124,27 +129,26 @@ const change = async (
   $: EngineInterface,
   fn: (list: Note[]) => Note[],
 ): Promise<boolean> => {
-  let written: Note[] = []
-  let count = 0
+  let written: Kept = { count: 0, notes: [] }
 
   try {
     await update(
       $,
       notes,
-      list => {
-        written = fn(clean(list))
+      now => {
+        const before = kept(now)
+        written = { count: before.count + 1, notes: fn(before.notes) }
 
         return written
       },
       { lasts: 'transcript' },
     )
-    count = await update($, changeCount, n => n + 1, { lasts: 'transcript' })
   } catch {
     $.ui.toast('Notes: the note could not be saved.')
 
     return false
   }
-  await writeRow($, written, count)
+  await writeRow($, written)
 
   return true
 }
@@ -231,6 +235,9 @@ export const register: Register = on => {
   // included), show the new conversation's newest row and close any edit.
   on('session.load', async ($, e, next) => {
     const result = await next(e)
+    if ('skip' in result) {
+      return result
+    }
     await restore($).catch(() => undefined)
     await update($, editing, () => null).catch(() => undefined)
 
@@ -248,7 +255,7 @@ export const register: Register = on => {
     } catch {
       $.ui.toast('Notes: the /notes command could not be added.')
     }
-    await restore($)
+    await restore($).catch(() => undefined)
 
     return next(e)
   })
