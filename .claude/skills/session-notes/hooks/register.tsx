@@ -27,6 +27,9 @@ const notes = atom(
 // field. A session start draws a new one too.
 const saves = atom({ plugin: 'session-notes', key: 'saves' } as const, 0)
 const editing = atom({ plugin: 'session-notes', key: 'editing' } as const, null)
+// Whether a session has started before this one: every start after the first
+// draws a new note field.
+const hasStarted = atom({ plugin: 'session-notes', key: 'hasStarted' } as const, false)
 
 // One store key per session, so each session shows its own list.
 const storeKey = async ($: EngineInterface): Promise<string> =>
@@ -92,6 +95,30 @@ const reload = ($: EngineInterface): Promise<void> =>
       $.ui.toast('Notes: the saved notes of this session could not be read.')
     }
   })
+
+// The list the pane and the band draw: this session's, or none. A list read
+// for another session (the engine may start a session before its id changes)
+// is not drawn, and this session's is read in its place.
+let reloadingFor: string | null = null
+
+const shown = async ($: EngineInterface): Promise<Note[]> => {
+  const { key, list } = await read($, notes)
+  const current = await storeKey($)
+
+  if (key === current) {
+    return list
+  }
+  if (key !== null && reloadingFor !== current) {
+    reloadingFor = current
+    reload($)
+      .catch(() => undefined)
+      .finally(() => {
+        reloadingFor = null
+      })
+  }
+
+  return []
+}
 
 // What became of a change: not made; saved and drawn; or saved under a session
 // that is no longer the one drawn (the pane in front was not touched).
@@ -241,8 +268,12 @@ export const register: Register = on => {
     // Until the load lands, nothing of the last session's list is drawn. After
     // another session, the new-note field is a new one too, so no text typed
     // in the last session's field is left in it.
-    const isAfterAnother = (await read($, notes)).key !== null
+    const isAfterAnother = await read($, hasStarted).then(
+      value => value,
+      () => true,
+    )
     await forget($)
+    await update($, hasStarted, () => true).catch(() => undefined)
     if (isAfterAnother) {
       await update($, saves, count => count + 1).catch(() => undefined)
     }
@@ -274,7 +305,7 @@ export const register: Register = on => {
       return next(e)
     }
     const { Box, Button } = $.ui.resolve(e)
-    const pending = (await read($, notes)).list.filter(note => !note.isDone).length
+    const pending = (await shown($)).filter(note => !note.isDone).length
 
     return (
       <Box>
@@ -290,7 +321,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Input, Text } = $.ui.resolve(e)
-    const { list } = await read($, notes)
+    const list = await shown($)
     const fieldKey = `new-note-${await read($, saves)}`
     const edited = await read($, editing)
     const pending = list.filter(note => !note.isDone)

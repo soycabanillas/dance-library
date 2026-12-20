@@ -15,6 +15,8 @@ declare module 'claude-code' {
       saves: number
       /** The id of the note being edited, or null. */
       editing: string | null
+      /** Whether a session has started before this one: each start after the first draws a new note field. */
+      hasStarted: boolean
     }
   }
 }

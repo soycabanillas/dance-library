@@ -659,7 +659,7 @@ test('a save of the last session that lands after a new one started leaves the n
   await ui.unmount()
 })
 
-test('a new session draws a new note field, empty of what was typed in the last one', async ($, on) => {
+test('a new session draws its note field under a new key', async ($, on) => {
   const kept: Kept = {}
   const box = engine(on, kept)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -675,5 +675,57 @@ test('a new session draws a new note field, empty of what was typed in the last 
   expect(fieldA).toBeDefined()
   expect(fieldB).toBeDefined()
   expect(fieldB).not.toBe(fieldA)
+  await ui.unmount()
+})
+
+test('a new session draws a new note field even when the last one\'s notes were never read', async ($, on) => {
+  const box = engine(on, {})
+  on('ui.toast', () => ({ value: undefined }))
+  box.isStoreBroken = true
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const before = await $.ui.mount(PANE)
+  const fieldA = (await before.find({ type: 'Input' }))?.key
+  await before.unmount()
+  box.isStoreBroken = false
+  box.session = 'session-b'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+
+  expect((await ui.find({ type: 'Input' }))?.key).not.toBe(fieldA)
+  await ui.unmount()
+})
+
+test('a session whose id changes after its start shows its own notes, never the last one\'s', async ($, on) => {
+  const kept: Kept = {
+    'notes:session-a': [
+      { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
+    ],
+    'notes:session-b': [
+      { id: '2-0', text: 'from b', createdAt: 2, isDone: false },
+    ],
+  }
+  const box = engine(on, kept)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // The engine starts session b while the id still answers session a.
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  box.session = 'session-b'
+
+  const ui = await $.ui.mount(PANE)
+
+  expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
+  // Its own list is read, and drawn once it lands.
+  const { setTimeout: later } = globalThis as unknown as {
+    setTimeout: (run: () => void, ms: number) => unknown
+  }
+  for (let tries = 0; tries < 50; tries += 1) {
+    if (await ui.find({ type: 'Text', text: /from b/ })) {
+      break
+    }
+    await new Promise<void>(resolve => {
+      later(resolve, 5)
+    })
+  }
+  expect((await ui.find({ type: 'Text', text: /from b/ }))?.text).toBe('from b')
   await ui.unmount()
 })
