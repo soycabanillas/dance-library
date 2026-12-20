@@ -278,12 +278,14 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // `/clear`, `/resume`, `/branch` and a rewind swap the session under a new
-  // id with no session start: once the new one is bound, its own list is shown.
+  // `/clear`, `/resume` and `/branch` swap the session under a new id with no
+  // session start: once the new one is bound, its own list is shown. A rewind
+  // keeps the id, and the list and the note field stay as they are.
   on('session.load', async ($, e, next) => {
+    const before = await $.session.id().catch(() => null)
     const result = await next(e)
 
-    if (result.id !== undefined) {
+    if (result.id !== undefined && result.id !== before) {
       await freshStart($)
     }
 

@@ -29,9 +29,9 @@ Notes are kept per session, in the mod's own store under `~/.claude`, not in the
 - If the saved notes cannot be read or written, a toast says so and nothing is
   changed: the pane shows no notes until they can be read, and never writes an
   empty or older list over the stored one.
-- A session that gets a new id (`/clear`, `/resume`, `/branch`, a rewind) shows that
-  session's own list: empty for a new one. The earlier notes stay under the old
-  session, and come back when it is resumed.
+- A session that gets a new id (`/clear`, `/resume`, `/branch`) shows that session's
+  own list: empty for a new one. The earlier notes stay under the old session, and
+  come back when it is resumed. A rewind keeps the id, and the notes.
 
 ## Checking a change
 
