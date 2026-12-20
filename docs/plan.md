@@ -209,9 +209,6 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | LNK-4.1  | Later: #29: "Open original" on the video's page (the kept source link is tested)                                                                                |
 | LNK-6.1  | Bug #27: the code also folds Facebook's extractors into `facebook:` and writes the extractor in lower case                                                      |
 | LNK-6.2  | Bug #23: a duplicate found only after resolving shows on the Queue page, untranslated and by ID                                                                 |
-| MAC-1.5  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
-| MAC-3.10 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
-| MAC-3.11 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
 | OFF-1.5  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
 | OFF-1.7  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
 | OFF-1.8  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
@@ -219,7 +216,6 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | OFF-1.10 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
 | OFF-1.11 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
 | OFF-1.12 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
-| OFF-2.5  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
 | OFF-2.12 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
 | OFF-2.13 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
 | OFF-3.5  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |

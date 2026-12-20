@@ -37,4 +37,33 @@ describe('interface language', () => {
     );
     expect(translator('en')('trash.daysLeft', { days: 5 })).toBe('5 days left');
   });
+
+  it('LNG-1.4: every Spanish string is translated, except names that are the same in both languages', () => {
+    const sameInBoth = new Set([
+      'app.name',
+      'status.error',
+      'add.placeholder',
+      'player.back5',
+      'player.fwd5',
+      'settings.lang.en',
+      'settings.lang.es',
+      'col.youtube',
+      'col.instagram',
+    ]);
+    for (const key of Object.keys(en) as (keyof typeof en)[])
+      if (!sameInBoth.has(key)) expect(es[key], key).not.toBe(en[key]);
+  });
+
+  it('MAC-3.10: the running version, the notice and its Reload button are in English and Spanish', () => {
+    for (const key of [
+      'diag.onMac',
+      'diag.onDevice',
+      'diag.builtAt',
+      'diag.versionDiffers',
+      'diag.reload',
+    ] as const) {
+      expect(en[key].trim(), key).not.toBe('');
+      expect(es[key], key).not.toBe(en[key]);
+    }
+  });
 });

@@ -3,9 +3,11 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -215,6 +217,107 @@ describe('backup', () => {
     expect(existsSync(dir(gone))).toBe(false);
     expect(existsSync(join(dir(linkOnly), 'video.mp4'))).toBe(false);
     expect(existsSync(join(dir(linkOnly), 'video.json'))).toBe(true);
+  });
+  it('BAK-1.2: while the app runs, plugging in the chosen drive starts a backup by itself', async () => {
+    const h = await harness({ config: { driveCheckMs: 50 } });
+    const path = drive(h);
+    await h.api('PUT', '/api/backup/target', { path });
+    makeVideo(h, 'A');
+    rmSync(path, { recursive: true }); // unplugged
+    h.ctx.startBackground();
+    await new Promise((r) => setTimeout(r, 200));
+    expect((await status(h)).lastRun).toBeNull();
+    mkdirSync(path); // plugged in
+    await expect
+      .poll(async () => (await status(h)).lastRun?.trigger, { timeout: 5000 })
+      .toBe('auto');
+  });
+
+  it('BAK-2.1: a video file whose size or modification time changed is copied again', async () => {
+    const h = await harness({ startQueue: true });
+    const path = drive(h);
+    await h.api('PUT', '/api/backup/target', { path });
+    const a = await importTestVideo(h, 'a');
+    await backup(h);
+    const copy = (f: string) => join(path, BACKUP_DIR_NAME, 'videos', a, f);
+    const video = h.ctx.paths.videoFile(a);
+    const later = new Date(Math.round(statSync(video).mtimeMs) + 60_000);
+    utimesSync(video, later, later); // same bytes, a newer time
+    expect((await backup(h)).result.copied).toBe(1);
+    expect(Math.round(statSync(copy('video.mp4')).mtimeMs)).toBe(later.getTime());
+    const thumb = h.ctx.paths.thumb(a);
+    const { mtime } = statSync(thumb);
+    writeFileSync(thumb, Buffer.concat([readFileSync(thumb), Buffer.from('x')]));
+    utimesSync(thumb, mtime, mtime); // one byte more, the same time
+    expect((await backup(h)).result.copied).toBe(1);
+    expect(statSync(copy('thumb.jpg')).size).toBe(statSync(thumb).size);
+  });
+
+  it('BAK-2.2: a sidecar written again with the same content is not rewritten in the backup', async () => {
+    const h = await harness();
+    await h.api('PUT', '/api/backup/target', { path: drive(h) });
+    const id = makeVideo(h, 'A');
+    await backup(h);
+    h.ctx.services.sidecars.write(id);
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(h.ctx.paths.sidecar(id), later, later);
+    expect((await backup(h)).result.copied).toBe(0);
+  });
+
+  it('BAK-3.1: the backup is one folder on the drive, named Dance Library Backup', async () => {
+    const h = await harness();
+    const path = drive(h);
+    await h.api('PUT', '/api/backup/target', { path });
+    makeVideo(h, 'A');
+    await backup(h);
+    expect(readdirSync(path)).toEqual(['Dance Library Backup']);
+    expect(existsSync(join(path, 'Dance Library Backup', 'backup-manifest.json'))).toBe(true);
+  });
+
+  it('BAK-3.2: video.json in the backup holds the source: link, site, key, title, channel, upload date and description', async () => {
+    const h = await harness();
+    const path = drive(h);
+    await h.api('PUT', '/api/backup/target', { path });
+    const id = makeVideo(h, 'Linked', {
+      source_url: 'https://www.youtube.com/watch?v=aaaaaaaaaa1',
+      source_site: 'youtube',
+      source_key: 'youtube:aaaaaaaaaa1',
+      source_title: 'Original',
+      source_channel: 'Chan',
+      source_upload_date: '2024-01-02',
+      source_description: 'Desc',
+    });
+    await backup(h);
+    const sc = JSON.parse(
+      readFileSync(join(path, BACKUP_DIR_NAME, 'videos', id, 'video.json'), 'utf8'),
+    ) as SidecarV1;
+    expect(sc.source).toEqual({
+      url: 'https://www.youtube.com/watch?v=aaaaaaaaaa1',
+      site: 'youtube',
+      key: 'youtube:aaaaaaaaaa1',
+      title: 'Original',
+      channel: 'Chan',
+      uploadDate: '2024-01-02',
+      description: 'Desc',
+    });
+  });
+
+  it('BAK-5.1, BAK-5.2: a failed backup does not count: the last backup and the warning still go by the last success', async () => {
+    const h = await harness({ clock: 'fake' });
+    const clock = h.clock as FakeClock;
+    const path = drive(h);
+    await h.api('PUT', '/api/backup/target', { path });
+    makeVideo(h, 'A');
+    await backup(h);
+    const ok = clock.now().toISOString();
+    clock.advanceDays(2);
+    rmSync(join(path, BACKUP_DIR_NAME), { recursive: true });
+    writeFileSync(join(path, BACKUP_DIR_NAME), 'not a folder'); // so the next backup fails
+    await expect(h.ctx.services.backup.run()).rejects.toThrow();
+    expect(await status(h)).toMatchObject({ lastSuccessAt: ok, lastRun: { status: 'error' } });
+    clock.advanceDays(5);
+    clock.advanceMs(HOUR);
+    expect((await status(h)).warning).toBe(true);
   });
 });
 

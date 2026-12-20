@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { hostName, isCrossSite } from '../../src/server/app.ts';
 
@@ -20,5 +21,12 @@ describe('local-only checks', () => {
     expect(isCrossSite(req('PATCH', { origin: 'http://127.0.0.1:5173' }))).toBe(false);
     expect(isCrossSite(req('POST', {}))).toBe(false);
     expect(isCrossSite(req('GET', { origin: 'https://evil.example' }))).toBe(false);
+  });
+
+  it('MAC-2.1: the real server listens on the configured host (127.0.0.1), not on every interface', () => {
+    // main.ts isn't run by tests (it uses the real adapters); the configured host is tested in mac-language.test.ts.
+    expect(readFileSync('src/server/main.ts', 'utf8')).toContain(
+      'await app.listen({ host: config.host, port: config.port });',
+    );
   });
 });

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LABEL, renderPlist, servicePath, stableNode } from '../../scripts/launchd/render-plist.ts';
+import { libraryPaths } from '../../src/server/paths.ts';
 
 let dir = '';
 afterEach(() => {
@@ -97,6 +98,32 @@ describe('login item', () => {
     expect(uninstall).toMatch(/rm -f "\$PLIST"/);
     for (const f of ['install-login-item.sh', 'uninstall-login-item.sh', 'reload-service.sh'])
       execFileSync('sh', ['-n', join('scripts/launchd', f)]); // syntax check only; never run
+  });
+
+  it('MAC-1.1: the install script writes the plist into ~/Library/LaunchAgents, and uninstall removes that same file', () => {
+    const install = readFileSync('scripts/launchd/install-login-item.sh', 'utf8');
+    expect(install).toContain('LABEL=com.dancelibrary.app');
+    expect(install).toContain('AGENTS="$HOME/Library/LaunchAgents"');
+    expect(install).toContain('PLIST="$AGENTS/$LABEL.plist"');
+    expect(install).toContain('mv "$PLIST.new" "$PLIST"');
+    const uninstall = readFileSync('scripts/launchd/uninstall-login-item.sh', 'utf8');
+    expect(uninstall).toContain('LABEL=com.dancelibrary.app');
+    expect(uninstall).toContain('PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"');
+  });
+
+  it("MAC-1.2: the app's own log stays in the library, at <library>/logs/app.log", () => {
+    // The app writes this one itself (src/server/context.ts creates its logger on paths.logFile), so it reopens
+    // normally after a restart; only launchd's own output moved to ~/Library/Logs.
+    expect(libraryPaths('/lib/Dance Library').logFile).toBe(
+      join('/lib/Dance Library', 'logs', 'app.log'),
+    );
+  });
+
+  it('MAC-1.5: the app is a normal web page with a title and an icon', () => {
+    const page = readFileSync('src/client/index.html', 'utf8');
+    expect(page).toContain('<title>Dance Library</title>');
+    expect(page).toContain('<link rel="icon" href="/icon.svg" type="image/svg+xml" />');
+    expect(existsSync('src/client/public/icon.svg')).toBe(true);
   });
 });
 
@@ -273,4 +300,41 @@ describe('restarting the login item (reload-service.sh)', () => {
     });
     expect(which.trim().split('\n')).toEqual([join(f.bin, 'launchctl'), join(f.bin, 'curl')]);
   });
+
+  it('MAC-1.3: by default it waits up to 30 s for the old service, retries bootstrap 1 s apart, and waits up to 60 s for http://localhost:4747/api/health', () => {
+    // The script's own defaults: no DL_POLL_SECONDS, DL_*_POLLS, DL_RETRY_SECONDS or DL_HEALTH_URL. A fake sleep, first
+    // on PATH like the fake launchctl and curl, records each wait and returns at once.
+    const run = (state: FakeLaunchd) => {
+      const f = fakeLaunchd(state);
+      writeFileSync(join(f.bin, 'sleep'), '#!/bin/sh\necho "sleep $*" >> "$FAKE_LAUNCHD/calls"\n', {
+        mode: 0o755,
+      });
+      const r = spawnSync('sh', ['scripts/launchd/reload-service.sh', f.plist], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${f.bin}:/usr/bin:/bin`,
+          HOME: dir,
+          FAKE_LAUNCHD: f.stateDir,
+          DL_SERVICE_LABEL: TEST_LABEL,
+        },
+        timeout: 20_000,
+      });
+      const calls = readFileSync(join(f.stateDir, 'calls'), 'utf8').trim().split('\n');
+      return { status: r.status, calls, waits: calls.filter((c) => c.startsWith('sleep ')) };
+    };
+    const waits = (n: number, s: string) => Array.from({ length: n }, () => `sleep ${s}`);
+
+    const stuck = run({ loaded: true, linger: 1000 });
+    expect(stuck.status).toBe(1);
+    expect(stuck.waits).toEqual(waits(59, '0.5')); // 60 checks, 0.5 s apart
+    const refused = run({ loaded: false, refuse: 99 });
+    expect(refused.status).toBe(1);
+    expect(refused.waits).toEqual(waits(4, '1')); // 5 tries, 1 s apart
+    const silent = run({ loaded: false, readyAfter: 1000 });
+    expect(silent.status).toBe(1);
+    expect(silent.waits).toEqual(waits(119, '0.5')); // 120 checks, 0.5 s apart
+    expect(silent.calls.filter((c) => c.startsWith('curl')).at(-1)).toMatch(
+      / http:\/\/localhost:4747\/api\/health$/,
+    );
+  }, 30_000);
 });
