@@ -56,6 +56,9 @@ const engine = (on: On) => {
     rows: [] as unknown[],
     isAppendBroken: false,
     isReadBroken: false,
+    // When set, reading the rows waits for it.
+    gate: null as Promise<void> | null,
+    atGate: () => {},
     // How many of the next writes of the notes the engine refuses.
     notesRefusals: 0,
   }
@@ -101,7 +104,11 @@ const engine = (on: On) => {
 
     return next(e)
   })
-  on('session.messages', (_, e) => {
+  on('session.messages', async (_, e) => {
+    if (box.gate !== null) {
+      box.atGate()
+      await box.gate
+    }
     if (box.isReadBroken) {
       return { value: { deny: 'unreadable' } }
     }
@@ -659,4 +666,55 @@ test('a change is numbered above a row the load passed over', async ($, on) => {
 
   const rows = box.rows as { count: number; notes: Note[] }[]
   expect(rows[rows.length - 1]?.count).toBe(10)
+})
+
+test('a change while the notes are still loading is refused as such, then works', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  let open = () => {}
+  box.gate = new Promise(resolve => {
+    open = resolve
+  })
+  box.rows.push({ count: 4, notes: [note('7-0', 'saved while idle')] })
+  const reached = new Promise<void>(resolve => {
+    box.atGate = resolve
+  })
+
+  const starting = $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await reached
+  const early = await $.command.run(NOTES('too early'))
+  open()
+  await starting
+  const later = await $.command.run(NOTES('in time'))
+
+  expect(early.text).toBe('The note could not be saved.')
+  expect(toasts).toEqual(['Notes: still loading the notes; try again in a moment.'])
+  expect(later.text).toBe('Note saved.')
+  expect((stored(box) as Note[]).map(one => one.text)).toEqual(['saved while idle', 'in time'])
+})
+
+test('a load that throws part way turns changes off and says so', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  box.rows.push({ count: 4, notes: [note('7-0', 'a')] })
+  // Reading the kept notes is refused, after the rows were read.
+  on('state.get', (_, e, next) =>
+    e.plugin === 'session-notes' && e.key === 'notes' ? { deny: 'not now' } : next(e),
+  )
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(toasts).toEqual([
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.',
+  ])
 })

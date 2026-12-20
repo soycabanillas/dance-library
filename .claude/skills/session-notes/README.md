@@ -46,6 +46,8 @@ one after each rewind or `/clear`); the notes follow the conversation through th
   its own tools, and anyone who can edit it can change them. Do not paste a secret into
   one. A note that comes back malformed is left out.
 - If a note cannot be saved, a toast says so, and the text stays in its field.
+- A change made in the moment the notes are still loading (just after a start) is refused
+  with a toast saying so; try again once they have loaded.
 - What is typed in a field and not saved is lost when the app redraws the pane (another
   session opened, a rewind, a `/clear`).
 - A list holds at most 100,000 characters (the engine's limit for a kept value).
