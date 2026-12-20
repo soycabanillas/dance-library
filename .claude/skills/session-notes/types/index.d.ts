@@ -9,16 +9,14 @@ export type Note = {
 declare module 'claude-code' {
   interface PluginState {
     'session-notes': {
-      /** The notes and their change number (each hidden row carries its number), kept with the conversation: a rewind puts back the list as it stood, `/clear` starts without it. */
-      notes: Shaped<{ count: number; notes: Note[] }>
-      /** 'loading' while the notes load, 'failed' after a load that failed, else null; changes are refused while set; not kept. */
-      blocked: 'loading' | 'failed' | null
-      /** The highest number a row carried at the last load; not kept. */
-      seen: number
+      /** The store key of this session's list (its sidebar session's, else its folder's); null until the start found it. */
+      place: string | null
+      /** The list as last read from the store or written to it, for drawing, with its revision (kept in the stored list too); the store holds it. */
+      shown: { notes: Note[]; revision: number }
       /** How many notes were saved: the new-note field's key, so a save draws an empty field. */
       saves: number
-      /** The id of the note being edited, or null. */
-      editing: string | null
+      /** The note being edited and its text when the edit began, or null. */
+      edit: { id: string; from: string } | null
     }
   }
 }

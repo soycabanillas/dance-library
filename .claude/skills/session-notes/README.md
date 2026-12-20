@@ -17,42 +17,44 @@ on `main` and the main checkout has it.
 - In the pane: a field to write a note (Enter saves), and on each note "To prompt"
   (adds it after the draft in the message box), "Edit" and "Delete".
 
-Notes are kept with the conversation, in its transcript under `~/.claude`, not in the
-repo. In the Code tab one sidebar session can run as several Claude Code sessions (a new
-one after each rewind or `/clear`); the notes follow the conversation through them:
+Notes belong to the session as the sidebar shows it, not to one conversation: in the
+Code tab one sidebar session runs as several Claude Code sessions (a new one after each
+rewind or `/clear`), in whatever folder, branch or pull request it works on. The app names
+the sidebar session to Claude Code, and the notes are kept under that name:
 
-- A rewind puts back the list as it stood at that point: notes added later go.
-- `/clear` starts an empty list.
-- Every change is written into the conversation at once, as a hidden row holding the
-  list (Claude never reads it, and it is not shown), so a note saved while Claude is idle
-  outlasts a quit or a rewind. The list is also kept as a value the engine carries
-  through a compaction, which hidden rows older than it do not outlast.
-- If, when the notes are loaded (at a start, or after a resume, `/clear` or rewind in a
-  terminal), the hidden rows cannot be read or the newest one's list cannot be kept, a
-  toast says the list shown may be older. Changes are then off until the notes are loaded
-  again (in the Code tab: quit the app and reopen the session), so a note saved now never
-  hides the notes that could not be loaded. If loading keeps failing (a newest list too
-  long to keep, say), changes stay off for that conversation; `/clear` starts an empty
-  list, and the earlier notes stay in the conversation's transcript.
-- Each change adds one hidden row with the whole list, so the transcript grows by one
-  copy of the list per change until a compaction.
+- A rewind or `/clear` keeps every note, whatever point the rewind goes back to, and undoes
+  none: a note added or deleted after that point stays so.
+- Another sidebar session, a fork included, has its own list.
+- Outside the app (`claude` in a terminal) the notes belong to the folder the session started
+  in: every terminal session started there shares them.
+- They are kept in the mod's own store under `~/.claude/plugins/store/`, never in the
+  repository. Every change is made on the list as it stands there, so two sessions that
+  share a list (or a session reopened while the old one ends) never undo each other's change.
+- A list nobody changed in 180 days is dropped at the next start of any session.
 
 ## Limits
 
 - It needs the Claude Code build the desktop app ships (checked with 2.1.353). An older
   `claude` in a terminal logs "Failed to load hooks for session-notes" and runs without it.
 - The mod API is early access and can change between releases.
-- Notes are plain text in the conversation's transcript: Claude can read that file with
-  its own tools, and anyone who can edit it can change them. Do not paste a secret into
-  one. A note that comes back malformed is left out.
+- Notes are plain text in a file under `~/.claude`: Claude can read that file with its own
+  tools, and anyone who can edit it can change them. Do not paste a secret into one. A note
+  that comes back malformed is left out.
 - If a note cannot be saved, a toast says so, and the text stays in its field.
-- A change made in the moment the notes are still loading (just after a start, or a resume, `/clear`
-  or rewind in a terminal) is refused with a toast saying so; try again once they have loaded.
+- "To prompt" of a note brought, rewritten or deleted meanwhile (by a second press, or by
+  another session sharing the list), and an edit of a note brought or rewritten meanwhile,
+  are refused with a toast, and the list is read again; the typed text of such an edit is
+  lost. An edit of a note deleted meanwhile is saved as a new note. Delete and "Pending
+  again" go by the note alone, whatever changed meanwhile.
 - What is typed in a field and not saved is lost when the app redraws the pane (another
   session opened, a rewind, a `/clear`).
-- A list holds at most 100,000 characters (the engine's limit for a kept value).
-- Notes saved before version 0.2.0 were kept per session id in the mod's store under
-  `~/.claude`; they are not read any more, but they stay there as plain text.
+- A change another session makes to a shared list shows here at the next `/notes`, start or
+  change.
+- The store holds at most 4 MiB, all sessions together (the notes of version 0.1 below
+  included); past that, a change says it could not be saved.
+- Notes saved by version 0.2 were kept with the conversation and are not read any more;
+  they stay in the conversation's transcript. Those of version 0.1 (kept per Claude Code
+  session, under keys starting `notes:`) stay in the store as plain text, unread.
 
 ## Checking a change
 
