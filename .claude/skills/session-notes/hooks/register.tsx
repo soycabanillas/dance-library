@@ -263,10 +263,12 @@ const rewrite = async (
         ? [...list, { id: freeId(list, now), text: trimmed, createdAt: now, isDone: false }]
         : list.map(one => (one.id === id ? { ...one, text: trimmed } : one))
     })
-    if (result !== 'saved') {
+    // A refused edit ends: the note shows as it now stands, and a new edit
+    // starts from that. A failed write keeps the field open to try again.
+    if (result === 'failed') {
       return
     }
-    if (isGone) {
+    if (result === 'saved' && isGone) {
       $.ui.toast('Notes: that note was deleted meanwhile; your text is saved as a new note.')
     }
   }

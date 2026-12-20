@@ -62,6 +62,7 @@ const engine = (on: On) => {
     isPromptBroken: false,
     // Writes fail once a busy box has refused a fill.
     isWriteBrokenAfterFill: false,
+    onFill: () => {},
     // When set, the next versioned read answers only once it resolves.
     readGate: null as Promise<void> | null,
     // Run once before the next conditional write lands: another session's change.
@@ -136,6 +137,7 @@ const engine = (on: On) => {
     return { value: { text: box.text, cursor: box.text.length } }
   })
   on('prompt.fill', (_, e) => {
+    box.onFill()
     if (box.isBusy) {
       if (box.isWriteBrokenAfterFill) {
         box.isWriteBroken = true
@@ -816,5 +818,53 @@ test('an edit refuses a rewrite made elsewhere even after the pane redrew', asyn
   await ui.input({ key: 'edit-1000-0', text: 'v3', kind: 'submit' })
 
   expect(stored(box)).toEqual([note('1000-0', 'v2'), note('1000-1', 'other')])
+  // The refused edit has ended; a new one starts from the stored text and saves.
+  expect(await ui.find({ type: 'Input', key: 'edit-1000-0' })).toBeUndefined()
+  await ui.press({ key: 'edit-button-1000-0' })
+  await ui.input({ key: 'edit-1000-0', text: 'v3', kind: 'submit' })
+  expect(stored(box)).toEqual([note('1000-0', 'v3'), note('1000-1', 'other')])
+  await ui.unmount()
+})
+
+test('an edit of a note brought elsewhere meanwhile is refused and ends', async ($, on) => {
+  const box = engine(on)
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start(START)
+  await $.command.run(NOTES('v1'))
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'edit-button-1000-0' })
+  const held = box.store.get(KEY)
+  box.store.set(KEY, {
+    value: { notes: [note('1000-0', 'v1', true)], changedAt: 1000, revision: 9 },
+    version: (held?.version ?? 0) + 1,
+  })
+
+  await ui.input({ key: 'edit-1000-0', text: 'v2', kind: 'submit' })
+  await ui.press({ key: 'restore-1000-0' })
+
+  expect(stored(box)).toEqual([note('1000-0', 'v1')])
+  expect(await ui.find({ type: 'Input', key: 'edit-1000-0' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a failed "To prompt" puts the note back as pending even if it was rewritten meanwhile', async ($, on) => {
+  const box = engine(on)
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start(START)
+  await $.command.run(NOTES('v1'))
+  box.isBusy = true
+  // Another session rewrites the note between the mark and the put-back.
+  box.onFill = () => {
+    const held = box.store.get(KEY)
+    box.store.set(KEY, {
+      value: { notes: [note('1000-0', 'v2', true)], changedAt: 1000, revision: 9 },
+      version: (held?.version ?? 0) + 1,
+    })
+  }
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'bring-1000-0' })
+
+  expect(stored(box)).toEqual([note('1000-0', 'v2')])
   await ui.unmount()
 })
