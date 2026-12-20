@@ -9,10 +9,10 @@ export type Note = {
 declare module 'claude-code' {
   interface PluginState {
     'session-notes': {
-      /** The notes and how many changes they have had (each hidden row carries its number), kept with the conversation: a rewind puts back the list as it stood, `/clear` starts without it. */
+      /** The notes and their change number (each hidden row carries its number), kept with the conversation: a rewind puts back the list as it stood, `/clear` starts without it. */
       notes: Shaped<{ count: number; notes: Note[] }>
-      /** A row newer than the kept notes whose list could not be shown at the last load, or null; not kept. */
-      unshown: { count: number; notes: Note[] } | null
+      /** Whether the last load failed, so changes are refused until the next load; not kept. */
+      blocked: boolean
       /** How many notes were saved: the new-note field's key, so a save draws an empty field. */
       saves: number
       /** The id of the note being edited, or null. */

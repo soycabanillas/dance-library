@@ -119,26 +119,28 @@ const lastRow = async ($: EngineInterface): Promise<Kept | null | 'unreadable'> 
   }
 }
 
-// A row newer than the kept value whose list could not be shown at the last
-// load (this session's, not kept): the next change builds on its list and is
-// numbered above it, so its notes are neither dropped nor outranked.
-const unshown = atom({ plugin: 'session-notes', key: 'unshown' } as const, null)
+// Set when the last load could not read the rows or keep the newest one's
+// list (this session's, not kept). Changes are then refused until the next
+// load: a change built on an older list would outrank notes nobody sees.
+const isBlocked = atom({ plugin: 'session-notes', key: 'blocked' } as const, false)
 
-const UNREAD = 'Notes: the latest notes could not be loaded; the list shown may be older.'
+const UNREAD =
+  'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the next start.'
 
 // Shows the newest row's list unless the kept value is as new or newer.
 const restore = async ($: EngineInterface): Promise<void> => {
   const row = await lastRow($)
-  await update($, unshown, () => null).catch(() => undefined)
-  if (row === 'unreadable') {
+  const block = async () => {
+    await update($, isBlocked, () => true).catch(() => undefined)
     $.ui.toast(UNREAD)
+  }
+  await update($, isBlocked, () => false).catch(() => undefined)
+  if (row === 'unreadable') {
+    await block()
   } else if (row !== null && row.count > kept(await read($, notes)).count) {
     await update($, notes, current => (row.count > kept(current).count ? row : current), {
       lasts: 'transcript',
-    }).catch(async () => {
-      await update($, unshown, () => row).catch(() => undefined)
-      $.ui.toast(UNREAD)
-    })
+    }).catch(block)
   }
 }
 
@@ -149,32 +151,24 @@ const change = async (
   fn: (list: Note[]) => Note[],
 ): Promise<boolean> => {
   let written: Kept = { count: 0, notes: [] }
-  // The time, so a change outranks every row written before it, even rows
-  // that could not be read; never below the numbers already seen.
-  const time = await $.clock.now()
-  const behind = kept(await read($, unshown))
-  const save = (isOnBehind: boolean) =>
-    update(
+
+  try {
+    if (await read($, isBlocked)) {
+      $.ui.toast(UNREAD)
+
+      return false
+    }
+    await update(
       $,
       notes,
       current => {
-        const own = kept(current)
-        const before = isOnBehind && behind.count > own.count ? behind : own
-        written = {
-          count: Math.max(before.count + 1, behind.count + 1, time),
-          notes: fn(before.notes),
-        }
+        const before = kept(current)
+        written = { count: before.count + 1, notes: fn(before.notes) }
 
         return written
       },
       { lasts: 'transcript' },
     )
-
-  // On the unshown row's notes first; if that list cannot be kept either (too
-  // long), on the kept one, and the unshown notes are dropped.
-  try {
-    await save(true).catch(() => save(false))
-    await update($, unshown, () => null).catch(() => undefined)
   } catch {
     $.ui.toast('Notes: the note could not be saved.')
 

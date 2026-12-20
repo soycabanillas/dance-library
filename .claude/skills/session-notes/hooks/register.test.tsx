@@ -157,7 +157,7 @@ test('a note is written, kept with the conversation, and nothing is sent', async
   )
   expect(box.writes).toEqual([
     {
-      value: { count: 1000, notes: [note('1000-0', 'ask about the retry count')] },
+      value: { count: 1, notes: [note('1000-0', 'ask about the retry count')] },
       lasts: 'transcript',
     },
   ])
@@ -458,8 +458,8 @@ test('every change also writes the list into the conversation at once', async ($
   await $.command.run(NOTES('second'))
 
   expect(box.rows).toEqual([
-    { count: 1000, notes: [note('1000-0', 'first')] },
-    { count: 1001, notes: [note('1000-0', 'first'), note('1000-1', 'second')] },
+    { count: 1, notes: [note('1000-0', 'first')] },
+    { count: 2, notes: [note('1000-0', 'first'), note('1000-1', 'second')] },
   ])
 })
 
@@ -531,8 +531,8 @@ test('two quick changes write rows that each carry their own list and number', a
 
   const rows = box.rows as { count: number; notes: Note[] }[]
   expect(rows.map(row => [row.count, row.notes.length]).sort()).toEqual([
-    [1000, 1],
-    [1001, 2],
+    [1, 1],
+    [2, 2],
   ])
 })
 
@@ -549,7 +549,7 @@ test('a change after a restored row is numbered after it, and the next start kee
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const rows = box.rows as { count: number; notes: Note[] }[]
-  expect(rows[rows.length - 1]?.count).toBe(1000)
+  expect(rows[rows.length - 1]?.count).toBe(3)
   expect((stored(box) as Note[]).map(one => one.text)).toEqual(['one', 'two', 'three'])
   // The kept value stood: the second start wrote nothing.
   expect(box.writes.length).toBe(writes)
@@ -579,7 +579,7 @@ test('rows that cannot be read are said so at a start', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   expect(toasts).toEqual([
-    'Notes: the latest notes could not be loaded; the list shown may be older.',
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the next start.',
   ])
 })
 
@@ -596,49 +596,37 @@ test('a newer row whose list cannot be kept is said so, and nothing is written',
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   expect(toasts).toEqual([
-    'Notes: the latest notes could not be loaded; the list shown may be older.',
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the next start.',
   ])
   expect(box.landed).toBe(0)
 })
 
-test('a change after a row that could not be shown is numbered above it', async ($, on) => {
+test('after rows that could not be read, changes are off until a load reads them', async ($, on) => {
   const box = engine(on)
-  box.rows.push({ count: 5000, notes: [note('7-0', TOO_LONG)] })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-
-  await $.command.run(NOTES('new one'))
-
-  const rows = box.rows as { count: number; notes: Note[] }[]
-  expect(rows[rows.length - 1]?.count).toBe(5001)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(stored(box)).toEqual([note('1000-0', 'new one')])
-})
-
-test('a change after rows that could not be read still outranks them', async ($, on) => {
-  const box = engine(on)
-  box.rows.push({ count: 900, notes: [note('7-0', 'older, saved while idle')] })
+  box.rows.push({ count: 900, notes: [note('7-0', 'saved while idle')] })
   box.isReadBroken = true
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  await $.command.run(NOTES('new one'))
+  const result = await $.command.run(NOTES('new one'))
   box.isReadBroken = false
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  expect(stored(box)).toEqual([note('1000-0', 'new one')])
+  expect(result.text).toBe('The note could not be saved.')
+  expect(stored(box)).toEqual([note('7-0', 'saved while idle')])
 })
 
-test('a change after a row that could not be shown builds on its notes', async ($, on) => {
+test('after a row that could not be shown, changes are off and its notes stay', async ($, on) => {
   const box = engine(on)
-  box.rows.push({ count: 5000, notes: [note('7-0', 'a'), note('8-1', 'b')] })
+  box.rows.push({ count: 5, notes: [note('7-0', 'a'), note('8-1', 'b')] })
   // The restore's write is refused.
   box.notesRefusals = 1
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  await $.command.run(NOTES('c'))
+  const result = await $.command.run(NOTES('c'))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  const rows = box.rows as { count: number; notes: Note[] }[]
-  expect(rows[rows.length - 1]?.count).toBe(5001)
-  expect(rows[rows.length - 1]?.notes.map(one => one.text)).toEqual(['a', 'b', 'c'])
+  expect(result.text).toBe('The note could not be saved.')
+  expect(stored(box)).toEqual([note('7-0', 'a'), note('8-1', 'b')])
 })
 
 test('of two rows with the same number, the later one is shown', async ($, on) => {
