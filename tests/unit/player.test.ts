@@ -88,4 +88,15 @@ describe('player logic', () => {
     expect(videoAspectRatio(null, null)).toBe('auto 16 / 9');
     expect(videoAspectRatio(640, 0)).toBe('auto 16 / 9');
   });
+
+  it('PLY-2.1: speed goes from 0.25× to 1.5× through exactly the listed steps, one at a time', () => {
+    const steps = [0.25, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
+    expect([...SPEEDS]).toEqual(steps);
+    const up = [MIN_SPEED];
+    for (let i = 0; i < 20 && up.at(-1)! < MAX_SPEED; i++) up.push(stepSpeed(up.at(-1)!, 1));
+    expect(up).toEqual(steps);
+    const down = [MAX_SPEED];
+    for (let i = 0; i < 20 && down.at(-1)! > MIN_SPEED; i++) down.push(stepSpeed(down.at(-1)!, -1));
+    expect(down).toEqual([...steps].reverse());
+  });
 });

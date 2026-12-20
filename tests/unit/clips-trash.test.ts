@@ -67,6 +67,23 @@ describe('clip parts', () => {
       ),
     ).toEqual([{ startMs: 500, endMs: 1500, name: 'in' }]);
   });
+
+  it('CLP-1.2: a part may run from 0 to the end of the video and last exactly 0.5 s; one starting before 0 is out of range', () => {
+    expect(
+      validateParts(
+        [
+          { startMs: 0, endMs: 10_000 },
+          { startMs: 2000, endMs: 2500 },
+          { startMs: 3000, endMs: 3499 },
+          { startMs: -40, endMs: 1000 },
+        ],
+        10_000,
+      ),
+    ).toEqual([
+      { index: 2, reason: 'short' },
+      { index: 3, reason: 'range' },
+    ]);
+  });
 });
 
 describe('trash rules', () => {
@@ -78,5 +95,11 @@ describe('trash rules', () => {
     expect(isExpired(at, new Date('2026-01-31T11:59:00.000Z'))).toBe(false);
     expect(isExpired(at, new Date('2026-01-31T12:00:00.000Z'))).toBe(true);
     expect(daysLeft(at, new Date('2026-03-01T00:00:00.000Z'))).toBe(0);
+  });
+
+  it('CLP-4.1: days left count whole days only: 23 hours after trashing, 30 days are still left', () => {
+    const at = '2026-01-01T12:00:00.000Z';
+    expect(daysLeft(at, new Date('2026-01-02T11:00:00.000Z'))).toBe(30);
+    expect(daysLeft(at, new Date('2026-01-12T06:00:00.000Z'))).toBe(20); // 10.75 days
   });
 });

@@ -133,4 +133,9 @@ describe('thumbnails and previews', () => {
     expect(previewSize(720, 1280)).toEqual({ width: 224, height: 400 });
     expect(previewSize(320, 180)).toEqual({ width: 320, height: 180 });
   });
+
+  it('THM-2.3, THM-2.4: lengths of exactly 2 s and 8 s are accepted', () => {
+    expect(clampPreviewWindow(60_000, 1000, 8000)).toEqual({ startMs: 1000, durationMs: 8000 });
+    expect(clampPreviewWindow(60_000, 1000, 2000)).toEqual({ startMs: 1000, durationMs: 2000 });
+  });
 });

@@ -1,5 +1,7 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { findTool, run } from '../../src/server/adapters/process.ts';
 import type { VideoDetail } from '../../src/shared/types.ts';
 import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
 import { streams } from '../helpers/media.ts';
@@ -58,6 +60,48 @@ describe('thumbnails', () => {
     await h.api('POST', `/api/videos/${id}/thumbnail`, { timeMs: 0 }, 400);
     await h.api('POST', `/api/videos/${id}/frames`, undefined, 400);
   });
+
+  it('THM-1.1, THM-1.2: the thumbnail image is the frame at its time, automatic or chosen', async () => {
+    const id = await importTestVideo(h, 'thumbimg', { seconds: 10, width: 1280, height: 720 });
+    let n = 0;
+    const frameAt = async (timeMs: number) => {
+      const f = join(h.base, `ref-${n++}.jpg`);
+      await h.ctx.adapters.media.extractFrame(h.ctx.paths.videoFile(id), timeMs, f, 640);
+      return readFileSync(f);
+    };
+    const thumb = h.ctx.paths.thumb(id);
+    const auto = await detail(id);
+    expect(readFileSync(thumb).equals(await frameAt(auto.thumbTimeMs!))).toBe(true);
+    expect((await frameAt(0)).equals(await frameAt(auto.thumbTimeMs!))).toBe(false);
+    await h.api('POST', `/api/videos/${id}/thumbnail`, { timeMs: 7200 });
+    expect(readFileSync(thumb).equals(await frameAt(7200))).toBe(true);
+  });
+
+  it('THM-1.3, THM-1.4: the 12 frames are taken evenly across the whole video, and the picked one becomes the thumbnail image', async () => {
+    const id = await importTestVideo(h, 'spread', { seconds: 4 });
+    const durationMs = (await detail(id)).durationMs!;
+    const { frames } = await h.api<{ frames: { timeMs: number; url: string }[] }>(
+      'POST',
+      `/api/videos/${id}/frames`,
+    );
+    let n = 0;
+    const frameAt = async (timeMs: number, side: number) => {
+      const f = join(h.base, `ref-${n++}.jpg`);
+      await h.ctx.adapters.media.extractFrame(h.ctx.paths.videoFile(id), timeMs, f, side);
+      return readFileSync(f);
+    };
+    expect(frames).toHaveLength(12);
+    frames.forEach((f, i) =>
+      expect(Math.abs(f.timeMs - (durationMs / 13) * (i + 1))).toBeLessThanOrEqual(1),
+    );
+    const files = frames.map((_, i) => readFileSync(h.ctx.paths.frame(id, i + 1)));
+    expect(new Set(files.map((b) => b.toString('base64'))).size).toBe(12);
+    expect(files[11]!.equals(await frameAt(frames[11]!.timeMs, 320))).toBe(true);
+    await h.api('POST', `/api/videos/${id}/thumbnail`, { timeMs: frames[5]!.timeMs });
+    expect(readFileSync(h.ctx.paths.thumb(id)).equals(await frameAt(frames[5]!.timeMs, 640))).toBe(
+      true,
+    );
+  });
 });
 
 describe('hover previews', () => {
@@ -96,5 +140,57 @@ describe('hover previews', () => {
     expect(p.audio).toBeNull();
     expect(p.video).toMatchObject({ codec: 'h264', width: 400, height: 224 });
     expect(statSync(h.ctx.paths.preview(id)).size).toBeLessThan(250 * 1024);
+  });
+
+  it('THM-2.1, THM-2.3: the preview file shows the video from its start time, automatic or chosen', async () => {
+    // 12 s of flat colour: black to 2 s, white to 8 s, grey to 12 s.
+    const ffmpeg = findTool('ffmpeg', process.env.DL_FFMPEG);
+    const file = join(h.base, 'steps.mp4');
+    await run(ffmpeg, [
+      '-y',
+      '-v',
+      'error',
+      '-filter_complex',
+      'color=c=black:s=640x360:r=25:d=2[a];color=c=white:s=640x360:r=25:d=6[b];' +
+        'color=c=gray:s=640x360:r=25:d=4[c];[a][b][c]concat=n=3:v=1:a=0[v]',
+      '-map',
+      '[v]',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-pix_fmt',
+      'yuv420p',
+      file,
+    ]);
+    const id = (await h.ctx.services.inbox.importFile(file))!;
+    await h.drain();
+    let n = 0;
+    const firstLuma = async () => {
+      const px = join(h.base, `px-${n++}.raw`);
+      await run(ffmpeg, [
+        '-y',
+        '-v',
+        'error',
+        '-i',
+        h.ctx.paths.preview(id),
+        '-frames:v',
+        '1',
+        '-vf',
+        'scale=1:1',
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'gray',
+        px,
+      ]);
+      return readFileSync(px)[0]!;
+    };
+    expect(await firstLuma()).toBeGreaterThan(180); // automatic: from 25 % (3 s), in the white part
+    await h.api('POST', `/api/videos/${id}/preview`, { startMs: 9000, durationMs: 2000 });
+    await h.drain();
+    const grey = await firstLuma();
+    expect(grey).toBeGreaterThan(80);
+    expect(grey).toBeLessThan(170);
   });
 });

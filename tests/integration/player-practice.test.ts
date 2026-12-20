@@ -119,4 +119,11 @@ describe('practice list', () => {
     expect(await n(b)).toEqual({ prev: a, next: c, index: 1, total: 3 });
     expect(await n(c)).toEqual({ prev: b, next: null, index: 2, total: 3 });
   });
+
+  it('PRC-1.1, PRC-1.2: adding in bulk puts the new videos at the end and leaves those already in the list in place', async () => {
+    const [a, b, c, d] = ['A', 'B', 'C', 'D'].map((t) => makeVideo(h, t));
+    await h.api('POST', '/api/practice', { ids: [a, b] });
+    await h.api('POST', '/api/videos/bulk', { ids: [d, a, c], addToPractice: true });
+    expect(await practice()).toEqual(['A', 'B', 'D', 'C']);
+  });
 });
