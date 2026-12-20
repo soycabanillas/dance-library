@@ -97,7 +97,7 @@ const engine = (on: On) => {
     const rows = 'name' in e && e.name === 'session-notes.saved' ? box.rows : []
 
     return {
-      value: rows.slice(-1).map((data, index) => ({
+      value: rows.slice(-20).map((data, index) => ({
         role: 'user',
         text: '',
         toolUses: [],
@@ -438,14 +438,17 @@ test('every change also writes the list into the conversation at once', async ($
   await $.command.run(NOTES('second'))
 
   expect(box.rows).toEqual([
-    [note('1000-0', 'first')],
-    [note('1000-0', 'first'), note('1000-1', 'second')],
+    { count: 1, notes: [note('1000-0', 'first')] },
+    { count: 2, notes: [note('1000-0', 'first'), note('1000-1', 'second')] },
   ])
 })
 
 test('a start shows the list of the newest row the conversation holds', async ($, on) => {
   const box = engine(on)
-  box.rows.push([note('7-0', 'older')], [note('7-0', 'older'), note('8-1', 'saved while idle')])
+  box.rows.push(
+    { count: 2, notes: [note('7-0', 'older'), note('8-1', 'saved while idle')] },
+    { count: 1, notes: [note('7-0', 'older')] },
+  )
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount(PANE)
@@ -472,4 +475,25 @@ test('a row that cannot be written still saves the note, and says when it is kep
   expect(result.text).toBe('Note saved.')
   expect(stored(box)).toEqual([note('1000-0', 'still here')])
   expect(toasts).toEqual(['Notes: saved, but kept only from your next message on.'])
+})
+
+test('a kept list newer than every row stands at a start', async ($, on) => {
+  const box = engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('first'))
+  box.isAppendBroken = true
+  await $.command.run(NOTES('second, row refused'))
+  box.isAppendBroken = false
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(stored(box)).toEqual([note('1000-0', 'first'), note('1000-1', 'second, row refused')])
+})
+
+test('a damaged row is passed over, not shown as an empty list', async ($, on) => {
+  const box = engine(on)
+  box.rows.push({ count: 1, notes: [note('7-0', 'good')] }, { count: 2, notes: {} }, 'junk')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(stored(box)).toEqual([note('7-0', 'good')])
 })

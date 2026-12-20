@@ -16,9 +16,10 @@ const TITLE = 'Notes'
 // - a hidden row holding the list (SAVED), written into the conversation at
 //   once, so a note saved while Claude is idle outlasts a quit or a rewind.
 //   Rows behind the last compaction cannot be read back.
-// At a start the newest row wins (every change writes one, so it is never
-// older than the kept value); with none, the kept value stands. Change the tag
-// when a note's fields change.
+// Each change numbers itself (CHANGE, kept with the list) and the row carries
+// that number. At a start the newest row wins unless the kept value is newer
+// (its row could not be written); with no row, the kept value stands. Change
+// the tag when a note's fields change.
 const notes = atom(
   { plugin: 'session-notes', key: 'notes' } as const,
   [],
@@ -28,6 +29,8 @@ const notes = atom(
 // A save draws the new-note field under another key: a field keeps what the
 // person typed until another one is drawn, so the old text goes with the old
 // field.
+const changeCount = atom({ plugin: 'session-notes', key: 'changes' } as const, 0)
+
 const saves = atom({ plugin: 'session-notes', key: 'saves' } as const, 0)
 const editing = atom({ plugin: 'session-notes', key: 'editing' } as const, null)
 
@@ -56,32 +59,62 @@ const shown = async ($: EngineInterface): Promise<Note[]> =>
 // Writes the list into the conversation at once: a named row with no text is
 // a notice the model never reads and nobody sees. Best effort: the kept value
 // still reaches the conversation at the next turn.
-const writeRow = async ($: EngineInterface, list: Note[]): Promise<void> => {
+const writeRow = async (
+  $: EngineInterface,
+  list: Note[],
+  count: number,
+): Promise<void> => {
   const isWritten = await $.session
     .append({
-      message: { type: 'system', name: 'session-notes.saved', content: [], data: list },
+      message: {
+        type: 'system',
+        name: 'session-notes.saved',
+        content: [],
+        data: { count, notes: list },
+      },
     })
-    .then(
-      written => !('deny' in written),
-      () => false,
-    )
+    .then(written => typeof written === 'object' && written !== null && !('deny' in written))
+    .catch(() => false)
 
   if (!isWritten) {
     $.ui.toast('Notes: saved, but kept only from your next message on.')
   }
 }
 
-// The newest list a row holds, or null when the conversation has none since
-// its last compaction (or it cannot be read).
-const lastRow = async ($: EngineInterface): Promise<Note[] | null> => {
+type Row = { count: number; notes: Note[] }
+
+// The well-formed row of the highest change number among the last few (two
+// quick changes may land their rows out of order), or null when the
+// conversation has none since its last compaction (or it cannot be read).
+const lastRow = async ($: EngineInterface): Promise<Row | null> => {
   try {
-    const rows = await $.session.messages({ name: 'session-notes.saved', last: 1 })
+    const rows = await $.session.messages({ name: 'session-notes.saved', last: 20 })
+    let best: Row | null = null
+    for (const one of Array.isArray(rows) ? rows : []) {
+      const data = one.data as { count?: unknown; notes?: unknown } | undefined
+      if (
+        typeof data?.count === 'number' &&
+        Array.isArray(data.notes) &&
+        (best === null || data.count > best.count)
+      ) {
+        best = { count: data.count, notes: clean(data.notes) }
+      }
+    }
 
-    const newest = Array.isArray(rows) ? rows[rows.length - 1] : undefined
-
-    return newest === undefined ? null : clean(newest.data)
+    return best
   } catch {
     return null
+  }
+}
+
+// Shows the newest row's list unless the kept value is as new or newer.
+const restore = async ($: EngineInterface): Promise<void> => {
+  const row = await lastRow($)
+  const keptCount = await read($, changeCount)
+  if (row !== null && row.count > keptCount) {
+    await update($, notes, () => row.notes, { lasts: 'transcript' })
+      .then(() => update($, changeCount, () => row.count, { lasts: 'transcript' }))
+      .catch(() => undefined)
   }
 }
 
@@ -92,6 +125,7 @@ const change = async (
   fn: (list: Note[]) => Note[],
 ): Promise<boolean> => {
   let written: Note[] = []
+  let count = 0
 
   try {
     await update(
@@ -104,12 +138,13 @@ const change = async (
       },
       { lasts: 'transcript' },
     )
+    count = await update($, changeCount, n => n + 1, { lasts: 'transcript' })
   } catch {
     $.ui.toast('Notes: the note could not be saved.')
 
     return false
   }
-  await writeRow($, written)
+  await writeRow($, written, count)
 
   return true
 }
@@ -191,6 +226,17 @@ const open = ($: EngineInterface) =>
   $.ui.open({ id: PANE, title: TITLE, focus: true })
 
 export const register: Register = on => {
+  // A resume, clear, branch or rewind inside a running terminal session swaps
+  // the conversation without a start: once the swap has landed (kept values
+  // included), show the new conversation's newest row and close any edit.
+  on('session.load', async ($, e, next) => {
+    const result = await next(e)
+    await restore($).catch(() => undefined)
+    await update($, editing, () => null).catch(() => undefined)
+
+    return result
+  })
+
   on('session.start', async ($, e, next) => {
     // The session starts whatever happens here. A kept list has come back
     // before this runs; a row written after it replaces it.
@@ -202,10 +248,7 @@ export const register: Register = on => {
     } catch {
       $.ui.toast('Notes: the /notes command could not be added.')
     }
-    const saved = await lastRow($)
-    if (saved !== null) {
-      await update($, notes, () => saved, { lasts: 'transcript' }).catch(() => undefined)
-    }
+    await restore($)
 
     return next(e)
   })
