@@ -30,8 +30,12 @@ const TRIES = 5
 // The store key of this session's list; null until the start found it.
 const place = atom({ plugin: 'session-notes', key: 'place' } as const, null as string | null)
 
-// The list as last read or written, for drawing, with its revision: an
-// older read or write never replaces a newer one. The revision is kept in
+// The list as last read or written, for drawing, with its revision: of two
+// changes of this session, the older never replaces the newer. A load shows
+// the store as it stands, whatever revision this session showed before (the
+// list may have been dropped and written anew by another session); a list
+// that is gone from the store stays shown, and the next change writes it
+// back. The revision is kept in
 // the stored list itself (a store version starts again when a key is
 // dropped and written anew), and every change counts on from the higher of
 // the stored and the shown one.
@@ -108,7 +112,9 @@ const UNREAD = 'Notes: the notes could not be read; try again in a moment.'
 const load = async ($: EngineInterface): Promise<boolean> => {
   try {
     const held = await $.store.get(await here($), { isVersioned: true })
-    await show($, { notes: clean(held.value), revision: revisionOf(held.value) })
+    if (held.version !== 0) {
+      await update($, notes, () => ({ notes: clean(held.value), revision: revisionOf(held.value) }))
+    }
 
     return true
   } catch {
@@ -231,20 +237,24 @@ const remove = async ($: EngineInterface, id: string): Promise<void> => {
 }
 
 // Puts the note after whatever the prompt box holds, never over it, and sends
-// nothing: the person decides when it goes.
+// nothing: the person decides when it goes. The note is marked done first:
+// one that cannot be saved so is not brought, or a second press would bring
+// it again.
 const bring = async ($: EngineInterface, note: Note): Promise<void> => {
+  const mark = (isDone: boolean) =>
+    change($, list => list.map(one => (one.id === note.id ? { ...one, isDone } : one)))
+
+  if (!(await mark(true))) {
+    return
+  }
   const box = await $.prompt.read()
   const lead = box.text === '' || box.text.endsWith('\n') ? '' : '\n'
   const filled = await $.prompt.fill({ text: `${lead}${note.text}`, mode: 'append' })
 
   if (!filled.isFilled) {
     $.ui.toast('The prompt box is busy: the note stays in the list.')
-
-    return
+    await mark(false)
   }
-  await change($, list =>
-    list.map(one => (one.id === note.id ? { ...one, isDone: true } : one)),
-  )
 }
 
 const open = ($: EngineInterface) =>

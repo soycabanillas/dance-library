@@ -429,7 +429,7 @@ test('another sidebar session has its own list', async ($, on) => {
   expect(stored(box, 'list:session:local_other')).toEqual([note('1000-0', 'not mine')])
 })
 
-test('outside the app, the list belongs to the folder the session runs in', async ($, on) => {
+test('outside the app, the list belongs to the folder the session started in', async ($, on) => {
   const box = engine(on)
   box.host = undefined
   await $.session.start(START)
@@ -585,4 +585,46 @@ test('of two changes, the pane keeps the newer list whichever lands last', async
   expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (2)')
   await band.unmount()
   expect(stored(box)).toEqual([note('1000-0', 'first'), note('1000-1', 'second')])
+})
+
+test('a list another session wrote anew after a clean-up shows at the next /notes', async ($, on) => {
+  const box = engine(on)
+  box.store.set(KEY, { value: { notes: [note('1000-0', 'old')], changedAt: 1, revision: 4 }, version: 4 })
+  await $.session.start(START)
+  box.store.set(KEY, { value: { notes: [note('2000-0', 'theirs')], changedAt: 2000, revision: 1 }, version: 1 })
+
+  await $.command.run(NOTES(''))
+  const ui = await $.ui.mount(PANE)
+
+  expect((await ui.find({ type: 'Text', text: /theirs/ }))?.text).toBe('theirs')
+  expect(await ui.find({ type: 'Text', text: /^old$/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a list dropped while this session shows it stays shown after /notes, and comes back with the next change', async ($, on) => {
+  const box = engine(on)
+  box.store.set(KEY, { value: { notes: [note('1000-0', 'old idea')], changedAt: 1 }, version: 2 })
+  await $.session.start(START)
+  box.store.delete(KEY)
+
+  await $.command.run(NOTES(''))
+  await $.command.run(NOTES('new idea'))
+
+  expect(stored(box)).toEqual([note('1000-0', 'old idea'), note('1000-1', 'new idea')])
+})
+
+test('"To prompt" leaves the prompt as it was when the note cannot be marked done', async ($, on) => {
+  const box = engine(on)
+  box.text = 'draft'
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start(START)
+  await $.command.run(NOTES('later'))
+  box.isWriteBroken = true
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'bring-1000-0' })
+
+  expect(box.text).toBe('draft')
+  expect(stored(box)).toEqual([note('1000-0', 'later')])
+  await ui.unmount()
 })
