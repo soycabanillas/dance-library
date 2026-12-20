@@ -1,6 +1,8 @@
 import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
+import type { Note } from '../types'
+
 const PANE = {
   plugin: 'session-notes',
   component: 'Pane',
@@ -16,31 +18,46 @@ const PANE = {
   },
 } as const
 
-type Kept = Record<string, unknown>
+const BAND = {
+  plugin: 'session-notes',
+  component: 'AbovePrompt',
+  surface: 'desktop',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: false,
+    maxRows: 3,
+    bodyColumns: 80,
+    scroll: { offset: 0, bodyRows: 3 },
+    view: {},
+  },
+} as const
 
-// Stands for the engine: one store, one session id, a prompt box.
-const engine = (
-  on: On,
-  kept: Kept,
-  session = 'session-a',
-) => {
+const NOTES = (args: string) => ({
+  command: 'notes',
+  args,
+  origin: { kind: 'composer' as const },
+  presentation: { isFullscreen: true, columns: 80 },
+})
+
+// Stands for the engine: a prompt box, and a record of each write of the notes
+// (the kit itself keeps the values).
+const engine = (on: On) => {
   const box = {
     text: '',
     isBusy: false,
-    isStoreBroken: false,
     isRegisterBroken: false,
-    isWriteBroken: false,
-    session,
     opened: 0,
-    // When set, the next store.set waits for it: a slow write.
-    hold: null as Promise<void> | null,
-    // Set while a held store.set waits.
-    isHolding: false,
-    // When set, session.id answers `skip` more times, then waits for `wait`
-    // and answers with the session in force once it is released.
-    idGate: null as { skip: number, wait: Promise<void> } | null,
-    isIdHeld: false,
-    isIdBroken: false,
+    writes: [] as { value: unknown, lasts: unknown }[],
+    // Writes of the notes that landed.
+    landed: 0,
+    // The hidden rows the mod wrote into the conversation, oldest first; a
+    // test may put rows an earlier session wrote here before the start.
+    rows: [] as unknown[],
+    isAppendBroken: false,
+    isReadBroken: false,
+    // How many of the next writes of the notes the engine refuses.
+    notesRefusals: 0,
   }
   on('command.register', () => {
     if (box.isRegisterBroken) {
@@ -55,63 +72,51 @@ const engine = (
     return { value: { isPlaced: true } }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.id', async () => {
-    if (box.isIdBroken) {
-      throw new Error('no id')
-    }
-    const gate = box.idGate
-
-    if (gate !== null) {
-      if (gate.skip > 0) {
-        gate.skip -= 1
-      } else {
-        box.idGate = null
-        box.isIdHeld = true
-        await gate.wait
-        box.isIdHeld = false
-      }
-    }
-
-    return { value: box.session }
-  })
   on('clock.now', () => ({ value: 1000 }))
-  // A real wait, kept short: the mod waits at most this long for a load.
-  on('clock.sleep', async () => {
-    const { setTimeout: later } = globalThis as unknown as {
-      setTimeout: (run: () => void, ms: number) => unknown
-    }
-    await new Promise<void>(resolve => {
-      later(resolve, 20)
-    })
+  on('state.set', async (_, e, next) => {
+    const isNotes = e.plugin === 'session-notes' && e.key === 'notes'
+    if (isNotes && box.notesRefusals > 0) {
+      box.notesRefusals -= 1
 
-    return { value: undefined }
+      return { deny: 'not now' }
+    }
+    if (isNotes) {
+      // A shaped value travels as `{ shape, value }`.
+      box.writes.push({ value: (e.value as { value: unknown }).value, lasts: e.lasts })
+    }
+    const result = await next(e)
+    if (isNotes && result.value?.isSet === true) {
+      box.landed += 1
+    }
+
+    return result
   })
-  on('store.get', (_, e) => {
-    if (box.isStoreBroken) {
-      throw new Error('locked')
+  on('session.append', (_, e, next) => {
+    if (box.isAppendBroken) {
+      return { deny: 'no conversation' }
+    }
+    if (e.message.name === 'session-notes.saved') {
+      box.rows.push(e.message.data)
     }
 
-    return { value: kept[e.key] }
+    return next(e)
   })
-  on('store.set', async (_, e) => {
-    const wait = box.hold
-    box.hold = null
-    if (wait) {
-      box.isHolding = true
-      await wait
-      box.isHolding = false
+  on('session.messages', (_, e) => {
+    if (box.isReadBroken) {
+      return { value: { deny: 'unreadable' } }
     }
-    if (box.isWriteBroken) {
-      throw new Error('disk full')
+    const rows = 'name' in e && e.name === 'session-notes.saved' ? box.rows : []
+
+    return {
+      value: rows.map((data, index) => ({
+        role: 'user',
+        text: '',
+        toolUses: [],
+        uuid: `row-${index}`,
+        name: 'session-notes.saved',
+        data,
+      })),
     }
-    kept[e.key] = e.value
-
-    return { value: undefined }
-  })
-  on('store.delete', (_, e) => {
-    delete kept[e.key]
-
-    return { value: undefined }
   })
   on('prompt.read', () => ({ value: { text: box.text, cursor: box.text.length } }))
   on('prompt.fill', (_, e) => {
@@ -126,9 +131,22 @@ const engine = (
   return box
 }
 
-test('a note is written, kept under its session, and nothing is sent', async ($, on) => {
-  const kept: Kept = {}
-  const box = engine(on, kept)
+const stored = (box: ReturnType<typeof engine>): unknown =>
+  (box.writes[box.writes.length - 1]?.value as { notes?: unknown } | undefined)?.notes
+
+// Past the engine's limit for a value kept with the conversation (100,000
+// characters): a write the engine refuses.
+const TOO_LONG = 'x'.repeat(100_001)
+
+const note = (id: string, text: string, isDone = false): Note => ({
+  id,
+  text,
+  createdAt: 1000,
+  isDone,
+})
+
+test('a note is written, kept with the conversation, and nothing is sent', async ($, on) => {
+  const box = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount(PANE)
@@ -137,7 +155,12 @@ test('a note is written, kept under its session, and nothing is sent', async ($,
   expect((await ui.find({ type: 'Text', text: /retry/ }))?.text).toBe(
     'ask about the retry count',
   )
-  expect(Object.keys(kept)).toEqual(['notes:session-a'])
+  expect(box.writes).toEqual([
+    {
+      value: { count: 1, notes: [note('1000-0', 'ask about the retry count')] },
+      lasts: 'transcript',
+    },
+  ])
   expect(box.text).toBe('')
   // The field the note was typed in is gone: an empty one stands in its place.
   expect(await ui.find({ type: 'Input', key: 'new-note-0' })).toBeUndefined()
@@ -145,280 +168,181 @@ test('a note is written, kept under its session, and nothing is sent', async ($,
   await ui.unmount()
 })
 
+test('every change of the notes is kept with the conversation', async ($, on) => {
+  const box = engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('first'))
+  await $.command.run(NOTES('second'))
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'edit-button-1000-0' })
+  await ui.input({ key: 'edit-1000-0', text: 'first, reworded', kind: 'submit' })
+  await ui.press({ key: 'bring-1000-0' })
+  await ui.press({ key: 'restore-1000-0' })
+  await ui.press({ key: 'delete-1000-1' })
+
+  expect(box.writes.length).toBe(6)
+  expect(box.writes.every(write => write.lasts === 'transcript')).toBe(true)
+  expect(stored(box)).toEqual([note('1000-0', 'first, reworded')])
+  await ui.unmount()
+})
+
 test('a blank note is not saved', async ($, on) => {
-  const kept: Kept = {}
-  engine(on, kept)
+  const box = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount(PANE)
   await ui.input({ key: 'new-note-0', text: '   ', kind: 'submit' })
 
-  expect(Object.keys(kept)).toEqual([])
-  await ui.unmount()
-})
-
-test('a session reads its own notes back, not another session\'s', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'mine', createdAt: 1, isDone: false },
-    ],
-    'notes:session-b': [
-      { id: '2-0', text: 'theirs', createdAt: 2, isDone: false },
-    ],
-  }
-  engine(on, kept, 'session-a')
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-
-  const ui = await $.ui.mount(PANE)
-
-  expect((await ui.find({ type: 'Text', text: /mine/ }))?.text).toBe('mine')
-  expect(await ui.find({ type: 'Text', text: /theirs/ })).toBeUndefined()
+  expect(box.writes).toEqual([])
   await ui.unmount()
 })
 
 test('"To prompt" adds the note after the draft and marks it done', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'check the migration', createdAt: 1, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
+  const box = engine(on)
   box.text = 'half a draft'
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('check the migration'))
 
   const ui = await $.ui.mount(PANE)
-  await ui.press({ key: 'bring-1-0' })
+  await ui.press({ key: 'bring-1000-0' })
 
   expect(box.text).toBe('half a draft\ncheck the migration')
-  expect(kept['notes:session-a']).toEqual([
-    { id: '1-0', text: 'check the migration', createdAt: 1, isDone: true },
-  ])
+  expect(stored(box)).toEqual([note('1000-0', 'check the migration', true)])
   await ui.unmount()
 })
 
 test('"Edit" opens the note in a field, and saving rewrites it', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'first words', createdAt: 1, isDone: false },
-    ],
-  }
-  engine(on, kept)
+  const box = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('first words'))
 
   const ui = await $.ui.mount(PANE)
-  await ui.press({ key: 'edit-button-1-0' })
+  await ui.press({ key: 'edit-button-1000-0' })
 
-  expect((await ui.find({ type: 'Input', key: 'edit-1-0' }))?.props.value).toBe(
+  expect((await ui.find({ type: 'Input', key: 'edit-1000-0' }))?.props.value).toBe(
     'first words',
   )
-  await ui.input({ key: 'edit-1-0', text: 'better words', kind: 'submit' })
+  await ui.input({ key: 'edit-1000-0', text: 'better words', kind: 'submit' })
 
-  expect(kept['notes:session-a']).toEqual([
-    { id: '1-0', text: 'better words', createdAt: 1, isDone: false },
-  ])
-  expect(await ui.find({ type: 'Input', key: 'edit-1-0' })).toBeUndefined()
+  expect(stored(box)).toEqual([note('1000-0', 'better words')])
+  expect(await ui.find({ type: 'Input', key: 'edit-1000-0' })).toBeUndefined()
   await ui.unmount()
 })
 
 test('"Cancel" leaves the note as it was', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'first words', createdAt: 1, isDone: false },
-    ],
-  }
-  engine(on, kept)
+  engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('first words'))
 
   const ui = await $.ui.mount(PANE)
-  await ui.press({ key: 'edit-button-1-0' })
-  await ui.press({ key: 'cancel-1-0' })
+  await ui.press({ key: 'edit-button-1000-0' })
+  await ui.press({ key: 'cancel-1000-0' })
 
   expect((await ui.find({ type: 'Text', text: /first/ }))?.text).toBe('first words')
-  expect(await ui.find({ type: 'Input', key: 'edit-1-0' })).toBeUndefined()
+  expect(await ui.find({ type: 'Input', key: 'edit-1000-0' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('deleting the last note removes the session\'s key', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'drop me', createdAt: 1, isDone: false },
-    ],
-  }
-  engine(on, kept)
+test('deleting the last note keeps an empty list', async ($, on) => {
+  const box = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('drop me'))
 
   const ui = await $.ui.mount(PANE)
-  await ui.press({ key: 'delete-1-0' })
+  await ui.press({ key: 'delete-1000-0' })
 
-  expect(Object.keys(kept)).toEqual([])
+  expect(stored(box)).toEqual([])
+  expect((await ui.find({ type: 'Text', text: /No notes/ }))?.text).toContain('No notes')
   await ui.unmount()
 })
 
 test('the band counts the pending notes', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'one', createdAt: 1, isDone: false },
-      { id: '2-0', text: 'two', createdAt: 2, isDone: true },
-    ],
-  }
-  engine(on, kept)
+  engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('one'))
+  await $.command.run(NOTES('two'))
+  const pane = await $.ui.mount(PANE)
+  await pane.press({ key: 'bring-1000-1' })
+  await pane.unmount()
 
-  const ui = await $.ui.mount({
-    plugin: 'session-notes',
-    component: 'AbovePrompt',
-    surface: 'desktop',
-    props: {
-      hasSurvey: false,
-      isCollapsed: false,
-      isWorking: false,
-      maxRows: 3,
-      bodyColumns: 80,
-      scroll: { offset: 0, bodyRows: 3 },
-      view: {},
-    },
-  })
+  const ui = await $.ui.mount(BAND)
 
   expect((await ui.find({ type: 'Button' }))?.props.label).toBe('Notes (1)')
   await ui.unmount()
 })
 
 test('"/notes some idea" saves the idea without opening the pane', async ($, on) => {
-  const kept: Kept = {}
-  const box = engine(on, kept)
+  const box = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.command.run({
-    command: 'notes',
-    args: ' remember the banner ',
-    origin: { kind: 'composer' },
-    presentation: { isFullscreen: true, columns: 80 },
-  })
 
-  expect(kept['notes:session-a']).toEqual([
-    { id: '1000-0', text: 'remember the banner', createdAt: 1000, isDone: false },
-  ])
+  const result = await $.command.run(NOTES(' remember the banner '))
+
+  expect(result.text).toBe('Note saved.')
+  expect(stored(box)).toEqual([note('1000-0', 'remember the banner')])
   expect(box.opened).toBe(0)
 })
 
 test('a busy prompt box leaves the note pending', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'later', createdAt: 1, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
+  const box = engine(on)
   box.isBusy = true
   on('ui.toast', () => ({ value: undefined }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('later'))
 
   const ui = await $.ui.mount(PANE)
-  await ui.press({ key: 'bring-1-0' })
+  await ui.press({ key: 'bring-1000-0' })
 
   expect(box.text).toBe('')
-  expect(kept['notes:session-a']).toEqual([
-    { id: '1-0', text: 'later', createdAt: 1, isDone: false },
-  ])
+  expect(stored(box)).toEqual([note('1000-0', 'later')])
   await ui.unmount()
 })
 
 test('a blank edit changes nothing', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'keep me', createdAt: 1, isDone: false },
-    ],
-  }
-  engine(on, kept)
+  const box = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('keep me'))
 
   const ui = await $.ui.mount(PANE)
-  await ui.press({ key: 'edit-button-1-0' })
-  await ui.input({ key: 'edit-1-0', text: '   ', kind: 'submit' })
+  await ui.press({ key: 'edit-button-1000-0' })
+  await ui.input({ key: 'edit-1000-0', text: '   ', kind: 'submit' })
 
   expect((await ui.find({ type: 'Text', text: /keep/ }))?.text).toBe('keep me')
+  expect(box.writes.length).toBe(1)
   await ui.unmount()
 })
 
-test('a damaged stored list keeps its good notes and the session starts', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'good', createdAt: 1, isDone: false },
-      { text: 'no id' },
-      'not a note',
-    ],
-  }
-  engine(on, kept)
+test('a kept list that comes back damaged is drawn with its good notes only', async ($, on) => {
+  engine(on)
+  on('state.get', (_, e, next) =>
+    e.plugin === 'session-notes' && e.key === 'notes'
+      ? {
+          value: {
+            value: {
+              shape: 'notes-4',
+              value: {
+                count: 1,
+                notes: [{ id: '1-0', text: 'good', createdAt: 1, isDone: false }, { text: 7 }],
+              },
+            },
+            version: 1,
+          },
+        }
+      : next(e),
+  )
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount(PANE)
 
   expect((await ui.find({ type: 'Text', text: /good/ }))?.text).toBe('good')
-  expect(await ui.find({ type: 'Text', text: /no id/ })).toBeUndefined()
   await ui.unmount()
+  const band = await $.ui.mount(BAND)
+  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (1)')
+  await band.unmount()
 })
 
-test('a store that cannot be read does not stop the session from starting', async ($, on) => {
-  const box = engine(on, {})
-  box.isStoreBroken = true
-  const toasts: string[] = []
-  on('ui.toast', (_, e) => {
-    toasts.push(e.text)
-
-    return { value: undefined }
-  })
-
-  const started = await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-
-  expect(started.cwd).toBe('/')
-  expect(toasts.length).toBe(1)
-})
-
-const NOTES = (args: string) => ({
-  command: 'notes',
-  args,
-  origin: { kind: 'composer' },
-  presentation: { isFullscreen: true, columns: 80 },
-} as const)
-
-test('a store that could not be read at the start is never overwritten', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'older', createdAt: 1, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
-  const toasts: string[] = []
-  on('ui.toast', (_, e) => {
-    toasts.push(e.text)
-
-    return { value: undefined }
-  })
-  box.isStoreBroken = true
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.command.run(NOTES('while broken'))
-
-  // Still unreadable: nothing is written over the stored list.
-  expect(kept['notes:session-a']).toEqual([
-    { id: '1-0', text: 'older', createdAt: 1, isDone: false },
-  ])
-  expect(toasts.length).toBe(2)
-
-  // Readable again: the stored notes are loaded first, then the new one added.
-  box.isStoreBroken = false
-  await $.command.run(NOTES('after'))
-
-  expect(kept['notes:session-a']).toEqual([
-    { id: '1-0', text: 'older', createdAt: 1, isDone: false },
-    { id: '1000-1', text: 'after', createdAt: 1000, isDone: false },
-  ])
-})
-
-test('a /notes that cannot be added still loads the notes, and says which failed', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'older', createdAt: 1, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
+test('a /notes that cannot be added still lets the session start and the pane work', async ($, on) => {
+  const box = engine(on)
   box.isRegisterBroken = true
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
@@ -426,46 +350,27 @@ test('a /notes that cannot be added still loads the notes, and says which failed
 
     return { value: undefined }
   })
+
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-
   const ui = await $.ui.mount(PANE)
+  await ui.input({ key: 'new-note-0', text: 'still works', kind: 'submit' })
 
-  expect((await ui.find({ type: 'Text', text: /older/ }))?.text).toBe('older')
   expect(toasts).toEqual(['Notes: the /notes command could not be added.'])
+  expect(stored(box)).toEqual([note('1000-0', 'still works')])
   await ui.unmount()
 })
 
-test('two quick changes are saved in the order they were made', async ($, on) => {
-  const kept: Kept = {}
-  const box = engine(on, kept)
+test('two quick changes both land', async ($, on) => {
+  const box = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  let release = () => {}
-  box.hold = new Promise<void>(resolve => {
-    release = resolve
-  })
-  const first = $.command.run(NOTES('first'))
-  const second = $.command.run(NOTES('second'))
-  // Let both changes run as far as they can before the first write lands.
-  // The test runner has timers; the mod's own types leave them out.
-  const { setTimeout: later } = globalThis as unknown as {
-    setTimeout: (run: () => void, ms: number) => unknown
-  }
-  await new Promise<void>(resolve => {
-    later(resolve, 10)
-  })
-  release()
-  await Promise.all([first, second])
+  await Promise.all([$.command.run(NOTES('first')), $.command.run(NOTES('second'))])
 
-  expect(kept['notes:session-a']).toEqual([
-    { id: '1000-0', text: 'first', createdAt: 1000, isDone: false },
-    { id: '1000-1', text: 'second', createdAt: 1000, isDone: false },
-  ])
+  expect(stored(box)).toEqual([note('1000-0', 'first'), note('1000-1', 'second')])
 })
 
 test('a note that cannot be saved is not shown as saved, and the field keeps it', async ($, on) => {
-  const kept: Kept = {}
-  const box = engine(on, kept)
+  const box = engine(on)
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
     toasts.push(e.text)
@@ -473,349 +378,285 @@ test('a note that cannot be saved is not shown as saved, and the field keeps it'
     return { value: undefined }
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  box.isWriteBroken = true
 
   const ui = await $.ui.mount(PANE)
-  await ui.input({ key: 'new-note-0', text: 'lost?', kind: 'submit' })
+  await ui.input({ key: 'new-note-0', text: TOO_LONG, kind: 'submit' })
 
-  expect(await ui.find({ type: 'Text', text: /lost/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /xxx/ })).toBeUndefined()
   expect(await ui.find({ type: 'Input', key: 'new-note-0' })).toBeDefined()
+  expect(box.writes).toEqual([])
   expect(toasts).toEqual(['Notes: the note could not be saved.'])
   await ui.unmount()
 })
 
 test('an edit that cannot be saved stays open', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'first draft', createdAt: 1, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
+  const box = engine(on)
   on('ui.toast', () => ({ value: undefined }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('first draft'))
 
   const ui = await $.ui.mount(PANE)
-  await ui.press({ key: 'edit-button-1-0' })
-  box.isWriteBroken = true
-  await ui.input({ key: 'edit-1-0', text: 'second draft', kind: 'submit' })
+  await ui.press({ key: 'edit-button-1000-0' })
+  await ui.input({ key: 'edit-1000-0', text: TOO_LONG, kind: 'submit' })
 
-  expect(await ui.find({ type: 'Input', key: 'edit-1-0' })).toBeDefined()
-  expect(kept['notes:session-a']).toEqual([
-    { id: '1-0', text: 'first draft', createdAt: 1, isDone: false },
-  ])
-  await ui.unmount()
-})
-
-test('a new session whose notes cannot be read shows none of the last session\'s', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
-  on('ui.toast', () => ({ value: undefined }))
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  box.session = 'session-b'
-  box.isStoreBroken = true
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-
-  const ui = await $.ui.mount(PANE)
-
-  expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Input', key: 'edit-1000-0' })).toBeDefined()
+  expect(stored(box)).toEqual([note('1000-0', 'first draft')])
   await ui.unmount()
 })
 
 test('"/notes some idea" says so when the note could not be saved', async ($, on) => {
-  const box = engine(on, {})
+  const box = engine(on)
   on('ui.toast', () => ({ value: undefined }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  box.isWriteBroken = true
 
-  const result = await $.command.run(NOTES('buy milk'))
+  const result = await $.command.run(NOTES(TOO_LONG))
 
   expect(result.text).toBe('The note could not be saved.')
+  expect(box.writes).toEqual([])
 })
 
-test('a session start does not wait for a note still being saved', async ($, on) => {
-  const kept: Kept = {}
-  const box = engine(on, kept)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  box.hold = new Promise<void>(() => {})
-  const stuck = $.command.run(NOTES('stuck')).catch(() => undefined)
+test('a change after a damaged list comes back writes the good notes only', async ($, on) => {
+  const box = engine(on)
+  // Answers the damaged list at the kit's own version until a write lands.
+  on('state.get', async (_, e, next) => {
+    const real = await next(e)
 
-  const started = await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    if (real.value === undefined) {
+      return real
+    }
 
-  expect(started.cwd).toBe('/')
-  void stuck
-})
-
-test('a session that starts while a note is still being saved shows none of the last one\'s', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  let release = () => {}
-  box.hold = new Promise<void>(resolve => {
-    release = resolve
+    return e.plugin === 'session-notes' && e.key === 'notes' && box.landed === 0
+      ? {
+          value: {
+            value: {
+              shape: 'notes-4',
+              value: {
+                count: 1,
+                notes: [{ id: '1-0', text: 'good', createdAt: 1, isDone: false }, { text: 7 }],
+              },
+            },
+            version: real.value.version,
+          },
+        }
+      : real
   })
-  const saving = $.command.run(NOTES('also from a'))
-  const { setTimeout: later } = globalThis as unknown as {
-    setTimeout: (run: () => void, ms: number) => unknown
-  }
-  while (!box.isHolding) {
-    await new Promise<void>(resolve => {
-      later(resolve, 1)
-    })
-  }
-  box.session = 'session-b'
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  const ui = await $.ui.mount(PANE)
+  await $.command.run(NOTES('new one'))
 
-  expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
-  release()
-  await saving
-  expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a session that starts in the middle of a change never has its list written under the old session', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
-    ],
-    'notes:session-b': [
-      { id: '2-0', text: 'from b', createdAt: 2, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
-  on('ui.toast', () => ({ value: undefined }))
-  // Session a's list is unread, so the change reads it first.
-  box.isStoreBroken = true
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  box.isStoreBroken = false
-
-  // The change takes session a's key, then waits as it asks for the session
-  // again: session b starts in that moment.
-  let release = () => {}
-  box.idGate = {
-    skip: 1,
-    wait: new Promise<void>(resolve => {
-      release = resolve
-    }),
-  }
-  const saving = $.command.run(NOTES('late'))
-  const { setTimeout: later } = globalThis as unknown as {
-    setTimeout: (run: () => void, ms: number) => unknown
-  }
-  while (!box.isIdHeld) {
-    await new Promise<void>(resolve => {
-      later(resolve, 1)
-    })
-  }
-  box.session = 'session-b'
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  release()
-  await saving
-
-  expect(kept['notes:session-a']).toEqual([
-    { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
-  ])
-  expect(kept['notes:session-b']).toEqual([
-    { id: '2-0', text: 'from b', createdAt: 2, isDone: false },
+  expect(stored(box)).toEqual([
+    { id: '1-0', text: 'good', createdAt: 1, isDone: false },
+    note('1000-1', 'new one'),
   ])
 })
 
-test('a save of the last session that lands after a new one started leaves the new field alone', async ($, on) => {
-  const kept: Kept = {}
-  const box = engine(on, kept)
+test('every change also writes the list into the conversation at once', async ($, on) => {
+  const box = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  let release = () => {}
-  box.hold = new Promise<void>(resolve => {
-    release = resolve
-  })
-  const saving = $.command.run(NOTES('from a'))
-  const { setTimeout: later } = globalThis as unknown as {
-    setTimeout: (run: () => void, ms: number) => unknown
-  }
-  while (!box.isHolding) {
-    await new Promise<void>(resolve => {
-      later(resolve, 1)
-    })
-  }
-  box.session = 'session-b'
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount(PANE)
-  // The new session's own field, whatever its key.
-  const field = (await ui.find({ type: 'Input' }))?.key
-  expect(field).toBeDefined()
-  release()
-  await saving
 
-  expect(kept['notes:session-a']).toEqual([
-    { id: '1000-0', text: 'from a', createdAt: 1000, isDone: false },
+  await $.command.run(NOTES('first'))
+  await $.command.run(NOTES('second'))
+
+  expect(box.rows).toEqual([
+    { count: 1, notes: [note('1000-0', 'first')] },
+    { count: 2, notes: [note('1000-0', 'first'), note('1000-1', 'second')] },
   ])
-  // The new session's field was not drawn again, so what is typed there stays.
-  expect(await ui.find({ type: 'Input', key: field })).toBeDefined()
-  await ui.unmount()
 })
 
-test('a new session draws its note field under a new key', async ($, on) => {
-  const kept: Kept = {}
-  const box = engine(on, kept)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const before = await $.ui.mount(PANE)
-  const fieldA = (await before.find({ type: 'Input' }))?.key
-  await before.unmount()
-  box.session = 'session-b'
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-
-  const ui = await $.ui.mount(PANE)
-  const fieldB = (await ui.find({ type: 'Input' }))?.key
-
-  expect(fieldA).toBeDefined()
-  expect(fieldB).toBeDefined()
-  expect(fieldB).not.toBe(fieldA)
-  await ui.unmount()
-})
-
-test('a new session draws a new note field even when the last one\'s notes were never read', async ($, on) => {
-  const box = engine(on, {})
-  on('ui.toast', () => ({ value: undefined }))
-  box.isStoreBroken = true
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const before = await $.ui.mount(PANE)
-  const fieldA = (await before.find({ type: 'Input' }))?.key
-  await before.unmount()
-  box.isStoreBroken = false
-  box.session = 'session-b'
+test('a start shows the list of the newest row the conversation holds', async ($, on) => {
+  const box = engine(on)
+  box.rows.push(
+    { count: 2, notes: [note('7-0', 'older'), note('8-1', 'saved while idle')] },
+    { count: 1, notes: [note('7-0', 'older')] },
+  )
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount(PANE)
 
-  expect((await ui.find({ type: 'Input' }))?.key).not.toBe(fieldA)
+  expect((await ui.find({ type: 'Text', text: /idle/ }))?.text).toBe('saved while idle')
+  expect(stored(box)).toEqual([note('7-0', 'older'), note('8-1', 'saved while idle')])
+  expect(box.writes[box.writes.length - 1]?.lasts).toBe('transcript')
   await ui.unmount()
 })
 
-// A swap (`/clear`, `/resume`) runs the same fresh start from its
-// `session.load` hook, once the new id is bound. The test kit cannot stand in
-// for the engine's new id there, so the fresh start is driven by a start under
-// the new id.
-test('a fresh start under a new id shows that session\'s notes in the pane and the band, never the last one\'s', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
-      { id: '1-1', text: 'also from a', createdAt: 1, isDone: false },
-    ],
-    'notes:session-b': [
-      { id: '2-0', text: 'from b', createdAt: 2, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const before = await $.ui.mount(PANE)
-  const fieldA = (await before.find({ type: 'Input' }))?.key
-  await before.unmount()
+test('a row that cannot be written still saves the note, and says when it is kept', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
 
-  box.session = 'session-b'
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-
-  const ui = await $.ui.mount(PANE)
-  expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
-  expect((await ui.find({ type: 'Text', text: /from b/ }))?.text).toBe('from b')
-  expect((await ui.find({ type: 'Input' }))?.key).not.toBe(fieldA)
-  await ui.unmount()
-  const band = await $.ui.mount({
-    plugin: 'session-notes',
-    component: 'AbovePrompt',
-    surface: 'desktop',
-    props: {
-      hasSurvey: false,
-      isCollapsed: false,
-      isWorking: false,
-      maxRows: 3,
-      bodyColumns: 80,
-      scroll: { offset: 0, bodyRows: 3 },
-      view: {},
-    },
+    return { value: undefined }
   })
-  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (1)')
-  await band.unmount()
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  box.isAppendBroken = true
+
+  const result = await $.command.run(NOTES('still here'))
+
+  expect(result.text).toBe('Note saved.')
+  expect(stored(box)).toEqual([note('1000-0', 'still here')])
+  expect(toasts).toEqual(['Notes: saved, but kept only from your next message on.'])
 })
 
-test('a session id that cannot be read leaves the Notes button drawn', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'later', createdAt: 1, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
+test('a kept list newer than every row stands at a start', async ($, on) => {
+  const box = engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  box.isIdBroken = true
+  await $.command.run(NOTES('first'))
+  box.isAppendBroken = true
+  await $.command.run(NOTES('second, row refused'))
+  box.isAppendBroken = false
 
-  const band = await $.ui.mount({
-    plugin: 'session-notes',
-    component: 'AbovePrompt',
-    surface: 'desktop',
-    props: {
-      hasSurvey: false,
-      isCollapsed: false,
-      isWorking: false,
-      maxRows: 3,
-      bodyColumns: 80,
-      scroll: { offset: 0, bodyRows: 3 },
-      view: {},
-    },
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(stored(box)).toEqual([note('1000-0', 'first'), note('1000-1', 'second, row refused')])
+})
+
+test('a damaged row is passed over, not shown as an empty list', async ($, on) => {
+  const box = engine(on)
+  box.rows.push(
+    { count: 1, notes: [note('7-0', 'good')] },
+    { count: 2, notes: {} },
+    { count: 3, notes: [{}] },
+    'junk',
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(stored(box)).toEqual([note('7-0', 'good')])
+})
+
+test('two quick changes write rows that each carry their own list and number', async ($, on) => {
+  const box = engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await Promise.all([$.command.run(NOTES('one')), $.command.run(NOTES('two'))])
+
+  const rows = box.rows as { count: number; notes: Note[] }[]
+  expect(rows.map(row => [row.count, row.notes.length]).sort()).toEqual([
+    [1, 1],
+    [2, 2],
+  ])
+})
+
+test('a change after a restored row is numbered after it, and the next start keeps it', async ($, on) => {
+  const box = engine(on)
+  box.rows.push(
+    { count: 1, notes: [note('7-0', 'one')] },
+    { count: 2, notes: [note('7-0', 'one'), note('8-1', 'two')] },
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.command.run(NOTES('three'))
+  const writes = box.writes.length
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const rows = box.rows as { count: number; notes: Note[] }[]
+  expect(rows[rows.length - 1]?.count).toBe(3)
+  expect((stored(box) as Note[]).map(one => one.text)).toEqual(['one', 'two', 'three'])
+  // The kept value stood: the second start wrote nothing.
+  expect(box.writes.length).toBe(writes)
+})
+
+test('a row with some malformed notes still wins, with its good notes', async ($, on) => {
+  const box = engine(on)
+  box.rows.push(
+    { count: 4, notes: [note('7-0', 'a')] },
+    { count: 5, notes: [note('7-0', 'a'), note('8-1', 'c'), { text: 7 }] },
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(stored(box)).toEqual([note('7-0', 'a'), note('8-1', 'c')])
+})
+
+test('rows that cannot be read are said so at a start', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
   })
+  box.isReadBroken = true
 
-  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (1)')
-  await band.unmount()
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(toasts).toEqual([
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.',
+  ])
 })
 
-// A rewind runs the same fresh start from its `session.load` hook when this
-// session's list was never read; a start under the same id drives it here.
-test('the same session started again keeps its note field and reads a list it could not read before', async ($, on) => {
-  const kept: Kept = {
-    'notes:session-a': [
-      { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
-    ],
-  }
-  const box = engine(on, kept)
-  on('ui.toast', () => ({ value: undefined }))
-  box.isStoreBroken = true
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const before = await $.ui.mount(PANE)
-  const fieldA = (await before.find({ type: 'Input' }))?.key
-  await before.unmount()
-  box.isStoreBroken = false
+test('a newer row whose list cannot be kept is said so, and nothing is written', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  box.rows.push({ count: 1, notes: [note('7-0', TOO_LONG)] })
+
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  const ui = await $.ui.mount(PANE)
-
-  expect(fieldA).toBeDefined()
-  expect((await ui.find({ type: 'Input' }))?.key).toBe(fieldA)
-  expect((await ui.find({ type: 'Text', text: /from a/ }))?.text).toBe('from a')
-  await ui.unmount()
+  expect(toasts).toEqual([
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.',
+  ])
+  expect(box.landed).toBe(0)
 })
 
-test('a field drawn while the session id could not be read is drawn again for the next session', async ($, on) => {
-  const box = engine(on, {})
-  on('ui.toast', () => ({ value: undefined }))
-  box.isIdBroken = true
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  box.isIdBroken = false
-  const before = await $.ui.mount(PANE)
-  const fieldA = (await before.find({ type: 'Input' }))?.key
-  await before.unmount()
-  box.session = 'session-b'
+test('after rows that could not be read, changes are off until a load reads them', async ($, on) => {
+  const box = engine(on)
+  box.rows.push({ count: 900, notes: [note('7-0', 'saved while idle')] })
+  box.isReadBroken = true
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  const ui = await $.ui.mount(PANE)
+  const result = await $.command.run(NOTES('new one'))
+  box.isReadBroken = false
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  expect(fieldA).toBeDefined()
-  expect((await ui.find({ type: 'Input' }))?.key).not.toBe(fieldA)
-  await ui.unmount()
+  expect(result.text).toBe('The note could not be saved.')
+  expect(stored(box)).toEqual([note('7-0', 'saved while idle')])
+
+  // Loaded again: changes are back on, after the restored row.
+  expect((await $.command.run(NOTES('new one'))).text).toBe('Note saved.')
+  const rows = box.rows as { count: number; notes: Note[] }[]
+  expect(rows[rows.length - 1]?.count).toBe(901)
+  expect(rows[rows.length - 1]?.notes.map(one => one.text)).toEqual(['saved while idle', 'new one'])
+})
+
+test('after a row that could not be shown, changes are off and its notes stay', async ($, on) => {
+  const box = engine(on)
+  box.rows.push({ count: 5, notes: [note('7-0', 'a'), note('8-1', 'b')] })
+  // The restore's write is refused.
+  box.notesRefusals = 1
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const result = await $.command.run(NOTES('c'))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(result.text).toBe('The note could not be saved.')
+  expect(stored(box)).toEqual([note('7-0', 'a'), note('8-1', 'b')])
+
+  // Loaded again: changes are back on.
+  expect((await $.command.run(NOTES('c'))).text).toBe('Note saved.')
+  expect((stored(box) as Note[]).map(one => one.text)).toEqual(['a', 'b', 'c'])
+})
+
+test('of two rows with the same number, the later one is shown', async ($, on) => {
+  const box = engine(on)
+  box.rows.push(
+    { count: 3, notes: [note('7-0', 'earlier')] },
+    { count: 3, notes: [note('8-0', 'later')] },
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(stored(box)).toEqual([note('8-0', 'later')])
+})
+
+test('a change is numbered above a row the load passed over', async ($, on) => {
+  const box = engine(on)
+  box.rows.push({ count: 3, notes: [note('7-0', 'shown')] }, { count: 9, notes: [{}] })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.command.run(NOTES('new one'))
+
+  const rows = box.rows as { count: number; notes: Note[] }[]
+  expect(rows[rows.length - 1]?.count).toBe(10)
 })

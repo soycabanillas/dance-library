@@ -4,37 +4,34 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Note } from '../types'
 
 const PANE = 'session-notes'
-// How long a session start waits for its notes to load. A load waits in turn
-// behind any change still being saved; past this the session starts anyway,
-// and the pane redraws when the load lands.
-const START_WAIT_MS = 2000
 const TITLE = 'Notes'
 
-// What the pane and the band draw from: a session's list, with the store key
-// it was read for (null: none read yet). The store below is the copy that
-// outlives the session; this one is filled from it at every session start.
-// Holding the key with the list lets a change check, in one read, that the
-// list in front is the one it is about to save. Change the tag when a note's
-// fields change.
+// The notes go with the conversation, not a session id: the desktop app runs a
+// new Claude Code session after each rewind or clear of the same sidebar
+// session. Two copies, each written on every change:
+// - this value, kept with the conversation (`lasts: 'transcript'`): a fork or
+//   a resume brings it back, a rewind puts back the list as it stood, a
+//   compaction carries it, `/clear` starts without it. The engine writes it
+//   into the conversation only once per turn;
+// - a hidden row holding the list (SAVED), written into the conversation at
+//   once, so a note saved while Claude is idle outlasts a quit or a rewind.
+//   Rows behind the last compaction cannot be read back.
+// Each change numbers itself: the number is kept with the list in one value,
+// written by one `update`, and the row carries the same pair. At a start the
+// highest-numbered row wins when its number is above the kept one (a row that
+// could not be written leaves the kept value newer); with no row, the kept
+// value stands. Change the tag when a note's fields change.
 const notes = atom(
   { plugin: 'session-notes', key: 'notes' } as const,
-  { key: null, list: [] },
-  { shape: 'notes-2' },
+  { count: 0, notes: [] },
+  { shape: 'notes-4' },
 )
 
 // A save draws the new-note field under another key: a field keeps what the
 // person typed until another one is drawn, so the old text goes with the old
-// field. A session other than the one it was drawn for draws a new one too.
+// field.
 const saves = atom({ plugin: 'session-notes', key: 'saves' } as const, 0)
 const editing = atom({ plugin: 'session-notes', key: 'editing' } as const, null)
-// The session the note field was drawn for (its store key), UNKNOWN when its
-// id could not be read, or null before the first start.
-const fieldFor = atom({ plugin: 'session-notes', key: 'fieldFor' } as const, null)
-const UNKNOWN = '?'
-
-// One store key per session, so each session shows its own list.
-const storeKey = async ($: EngineInterface): Promise<string> =>
-  `notes:${await $.session.id()}`
 
 const isNote = (one: unknown): one is Note => {
   if (typeof one !== 'object' || one === null) {
@@ -50,142 +47,170 @@ const isNote = (one: unknown): one is Note => {
   )
 }
 
-const load = async ($: EngineInterface): Promise<void> => {
-  const key = await storeKey($)
-  const kept = await $.store.get(key)
+// A kept list comes back from the conversation file, which can be edited:
+// only well-formed notes are drawn or written back.
+const clean = (value: unknown): Note[] =>
+  Array.isArray(value) ? value.filter(isNote) : []
 
-  // Another session started while this was read: its own load fills the atom.
-  if ((await storeKey($)) !== key) {
-    return
+type Kept = { count: number; notes: Note[] }
+
+// A kept value as it comes back, made safe to draw and to write back.
+const kept = (value: unknown): Kept => {
+  const raw = (typeof value === 'object' && value !== null ? value : {}) as {
+    count?: unknown
+    notes?: unknown
   }
-  const list = Array.isArray(kept) ? kept.filter(isNote) : []
-  await update($, notes, () => ({ key, list }))
+
+  return { count: typeof raw.count === 'number' ? raw.count : 0, notes: clean(raw.notes) }
 }
 
-// Loads and changes run one after another, so the store gets the lists in the
-// order they were made, never an older one over a newer one, and a change
-// never meets a load of another session halfway.
-let queue: Promise<unknown> = Promise.resolve()
+const shown = async ($: EngineInterface): Promise<Note[]> =>
+  kept(await read($, notes)).notes
 
-const inTurn = <T,>(run: () => Promise<T>): Promise<T> => {
-  const done = queue.then(run)
-  queue = done.catch(() => undefined)
+// Writes the list into the conversation at once: a named row with no text is
+// a notice the model never reads and nobody sees. Best effort: the kept value
+// still reaches the conversation at the next turn.
+const writeRow = async ($: EngineInterface, row: Kept): Promise<void> => {
+  const isWritten = await $.session
+    .append({
+      message: {
+        type: 'system',
+        name: 'session-notes.saved',
+        content: [],
+        data: row,
+      },
+    })
+    .then(written => typeof written === 'object' && written !== null && !('deny' in written))
+    .catch(() => false)
 
-  return done
+  if (!isWritten) {
+    $.ui.toast('Notes: saved, but kept only from your next message on.')
+  }
 }
 
-// Empties the atom, read for no session, so nothing is drawn or written until
-// this session's list is read. Best effort: it also runs where something
-// failed.
-const forget = async ($: EngineInterface): Promise<void> => {
+// The well-formed row of the highest change number (two quick changes
+// may land their rows out of order), null when the conversation has none
+// since its last compaction, or 'unreadable'; `top` is the highest number any
+// row carries, well-formed or not.
+type Loaded = { best: Kept | null; top: number }
+const lastRow = async ($: EngineInterface): Promise<Loaded | 'unreadable'> => {
   try {
-    await update($, notes, () => ({ key: null, list: [] }))
-  } catch {
-    // Nothing more to do: the toast that follows says the notes are unread.
-  }
-}
-
-// Reads the session's stored list into the atom. Until it can, the atom is
-// empty and nothing is written.
-const reload = ($: EngineInterface): Promise<void> =>
-  inTurn(async () => {
-    try {
-      await load($)
-    } catch {
-      await forget($)
-      $.ui.toast('Notes: the saved notes of this session could not be read.')
+    const rows = await $.session.messages({ name: 'session-notes.saved' })
+    if (!Array.isArray(rows)) {
+      return 'unreadable'
     }
-  })
+    let best: Kept | null = null
+    let top = 0
+    for (const one of rows) {
+      const data = one.data as { count?: unknown; notes?: unknown } | undefined
+      if (typeof data?.count === 'number' && data.count > top) {
+        top = data.count
+      }
+      if (
+        typeof data?.count === 'number' &&
+        Array.isArray(data.notes) &&
+        // A row whose notes are all malformed is passed over; a row with some
+        // good notes keeps them, as the kept value does.
+        (data.notes.length === 0 || clean(data.notes).length > 0) &&
+        // On a tie the later row wins.
+        (best === null || data.count >= best.count)
+      ) {
+        best = { count: data.count, notes: clean(data.notes) }
+      }
+    }
 
-// The list the pane and the band draw: this session's, or none. A list read
-// for another session is not drawn; `session.load` reads this one's.
-const shown = async ($: EngineInterface): Promise<Note[]> => {
-  const { key, list } = await read($, notes)
-  // A session id that cannot be read costs the check, not the pane.
-  const current = await storeKey($).catch(() => key)
-
-  return key === current ? list : []
-}
-
-// Shows a session's own list in place of the last one's: empties the atom,
-// draws a new note field if the one drawn was another session's, and reads
-// the list. The same session (a rewind, a reload of the plug-in) keeps its
-// field and what is typed in it. Waits for
-// the read at most START_WAIT_MS (it waits in turn behind any change still
-// being saved), so the session is never held up; the pane redraws when it
-// lands. Nothing here throws.
-const freshStart = async ($: EngineInterface): Promise<void> => {
-  const current = await storeKey($).catch(() => null)
-  const drawnFor = await read($, fieldFor).then(
-    value => value,
-    () => undefined,
-  )
-  await forget($)
-  // A field drawn for another session (or one that cannot be told) is drawn
-  // again; the first start draws the field at its first key.
-  if (drawnFor !== null && (current === null || drawnFor !== current)) {
-    await update($, saves, count => count + 1).catch(() => undefined)
+    return { best, top }
+  } catch {
+    return 'unreadable'
   }
-  await update($, fieldFor, () => current ?? UNKNOWN).catch(() => undefined)
-  await Promise.race([
-    reload($).catch(() => undefined),
-    $.clock.sleep(START_WAIT_MS).catch(() => undefined),
-  ])
 }
 
-// What became of a change: not made; saved and drawn; or saved under a session
-// that is no longer the one drawn (the pane in front was not touched).
-type Changed = false | 'drawn' | 'saved'
+// Set when the last load could not read the rows or keep the newest one's
+// list (this session's, not kept). Changes are then refused until the notes
+// are loaded again: a change built on an older list would outrank notes
+// nobody sees.
+const isBlocked = atom({ plugin: 'session-notes', key: 'blocked' } as const, false)
 
-const change = (
+// The highest number a row of this conversation carried at the last load
+// (this session's, not kept): a change is numbered above it, so a row the
+// load passed over never outranks the change.
+const seen = atom({ plugin: 'session-notes', key: 'seen' } as const, 0)
+
+const UNREAD =
+  'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.'
+
+// Shows the newest row's list unless the kept value is as new or newer.
+const restore = async ($: EngineInterface): Promise<void> => {
+  // Changes are off while the notes load, and come back on only once the
+  // newest list is shown.
+  const settle = (isOff: boolean) =>
+    update($, isBlocked, () => isOff).then(
+      () => true,
+      () => false,
+    )
+  const block = async () => {
+    const isOff = await settle(true)
+    $.ui.toast(isOff ? UNREAD : 'Notes: the latest notes could not be loaded; the list shown may be older.')
+  }
+  await settle(true)
+  const loaded = await lastRow($)
+  const row = loaded === 'unreadable' ? 'unreadable' : loaded.best
+  if (loaded !== 'unreadable') {
+    await update($, seen, () => loaded.top).catch(() => undefined)
+  }
+  if (row === 'unreadable') {
+    await block()
+  } else if (row !== null && row.count > kept(await read($, notes)).count) {
+    const isShown = await update(
+      $,
+      notes,
+      current => (row.count > kept(current).count ? row : current),
+      { lasts: 'transcript' },
+    ).then(
+      () => true,
+      () => false,
+    )
+    await (isShown ? settle(false) : block())
+  } else {
+    await settle(false)
+  }
+}
+
+// Resolves to whether the change was saved. `update` writes only over the
+// list it read, and reads again on a miss, so two quick changes both land.
+const change = async (
   $: EngineInterface,
   fn: (list: Note[]) => Note[],
-): Promise<Changed> =>
-  inTurn(async () => {
-    const key = await storeKey($)
+): Promise<boolean> => {
+  let written: Kept = { count: 0, notes: [] }
 
-    if ((await read($, notes)).key !== key) {
-      try {
-        await load($)
-      } catch {
-        $.ui.toast('Notes: the saved notes could not be read, so nothing was changed.')
-
-        return false
-      }
-    }
-    const before = await read($, notes)
-
-    // The list in front is not this session's (another session started, or
-    // its list is unread): nothing is written under this key from it.
-    if (before.key !== key) {
-      $.ui.toast('Notes: a new session started, so nothing was changed.')
+  try {
+    if (await read($, isBlocked)) {
+      $.ui.toast(UNREAD)
 
       return false
     }
-    const list = fn(before.list)
+    const floor = await read($, seen)
+    await update(
+      $,
+      notes,
+      current => {
+        const before = kept(current)
+        written = { count: Math.max(before.count, floor) + 1, notes: fn(before.notes) }
 
-    try {
-      if (list.length === 0) {
-        await $.store.delete(key)
-      } else {
-        await $.store.set(key, list)
-      }
-    } catch {
-      $.ui.toast('Notes: the note could not be saved.')
+        return written
+      },
+      { lasts: 'transcript' },
+    )
+  } catch {
+    $.ui.toast('Notes: the note could not be saved.')
 
-      return false
-    }
-    // A session that started meanwhile has its own list: this one is saved
-    // under its own session and not drawn.
-    let isDrawn = false
-    await update($, notes, now => {
-      isDrawn = now.key === key
+    return false
+  }
+  await writeRow($, written)
 
-      return isDrawn ? { key, list } : now
-    })
-
-    return isDrawn ? 'drawn' : 'saved'
-  })
+  return true
+}
 
 // Resolves to whether the note was added and saved.
 const add = async ($: EngineInterface, text: string): Promise<boolean> => {
@@ -195,7 +220,7 @@ const add = async ($: EngineInterface, text: string): Promise<boolean> => {
     return false
   }
   const now = await $.clock.now()
-  const changed = await change($, list => {
+  const isSaved = await change($, list => {
     // Two notes never share an id, even saved in the same millisecond after a
     // delete: the buttons of a note are found by it.
     let serial = list.length
@@ -209,15 +234,16 @@ const add = async ($: EngineInterface, text: string): Promise<boolean> => {
     ]
   })
 
-  // Only a note drawn in this pane empties its field.
-  if (changed === 'drawn') {
-    await update($, saves, count => count + 1)
+  // Only a saved note empties its field; an unsaved one stays to try again.
+  if (isSaved) {
+    await update($, saves, count => count + 1).catch(() => undefined)
   }
 
-  return changed !== false
+  return isSaved
 }
 
-// An edit left blank changes nothing: deleting is its own button.
+// An edit left blank changes nothing: deleting is its own button. One that
+// cannot be saved stays open with what was typed.
 const rewrite = async (
   $: EngineInterface,
   id: string,
@@ -225,22 +251,19 @@ const rewrite = async (
 ): Promise<void> => {
   const trimmed = text.trim()
 
-  if (trimmed !== '') {
-    const changed = await change($, list =>
+  if (
+    trimmed !== '' &&
+    !(await change($, list =>
       list.map(one => (one.id === id ? { ...one, text: trimmed } : one)),
-    )
-
-    // Not saved: the field stays open with what was typed. Saved for a
-    // session no longer in front: this pane's edit is not its to close.
-    if (changed !== 'drawn') {
-      return
-    }
+    ))
+  ) {
+    return
   }
   await update($, editing, () => null)
 }
 
 const remove = async ($: EngineInterface, id: string): Promise<void> => {
-  if ((await change($, list => list.filter(one => one.id !== id))) === 'drawn') {
+  if (await change($, list => list.filter(one => one.id !== id))) {
     await update($, editing, now => (now === id ? null : now))
   }
 }
@@ -266,10 +289,23 @@ const open = ($: EngineInterface) =>
   $.ui.open({ id: PANE, title: TITLE, focus: true })
 
 export const register: Register = on => {
+  // A resume, clear, branch or rewind inside a running terminal session swaps
+  // the conversation without a start: once the swap has landed (kept values
+  // included), show the new conversation's newest row and close any edit.
+  on('session.load', async ($, e, next) => {
+    const result = await next(e)
+    if (typeof result !== 'object' || result === null || 'skip' in result) {
+      return result
+    }
+    await restore($).catch(() => undefined)
+    await update($, editing, () => null).catch(() => undefined)
+
+    return result
+  })
+
   on('session.start', async ($, e, next) => {
-    // The session starts whatever happens here. Each failure is said once,
-    // and one does not stop the other: a list that cannot be read is read
-    // again before the first change, and never written over.
+    // The session starts whatever happens here. A kept list has come back
+    // before this runs; a row written after it replaces it.
     try {
       await $.command.register({
         name: 'notes',
@@ -278,32 +314,10 @@ export const register: Register = on => {
     } catch {
       $.ui.toast('Notes: the /notes command could not be added.')
     }
-    // Until the load lands, nothing of the last list is drawn.
-    await freshStart($)
+    await restore($).catch(() => undefined)
 
     return next(e)
   })
-
-  // `/clear`, `/resume` and `/branch` swap the session under a new id with no
-  // session start: once the new one is bound, its own list is shown. A rewind
-  // keeps the id: when this session's list is the one in the atom, nothing is
-  // done; when it is not read yet, it is read, and the note field stays.
-  // Nothing is read ahead of the swap.
-  on('session.load', async ($, e, next) => {
-    const result = await next(e)
-
-    if (result.id !== undefined) {
-      const { key } = await read($, notes).then(
-        value => value,
-        () => ({ key: null }),
-      )
-      if (key !== `notes:${result.id}`) {
-        await freshStart($)
-      }
-    }
-
-    return result
-  }).catch(($, e, next) => next(e)) // Never stops a swap, whatever fails here.
 
   on('command.run', { command: 'notes' }, async ($, e) => {
     // `/notes some idea` writes the idea down without opening anything.
