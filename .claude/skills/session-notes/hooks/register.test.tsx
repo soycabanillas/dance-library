@@ -579,7 +579,7 @@ test('rows that cannot be read are said so at a start', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   expect(toasts).toEqual([
-    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the next start.',
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.',
   ])
 })
 
@@ -596,7 +596,7 @@ test('a newer row whose list cannot be kept is said so, and nothing is written',
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   expect(toasts).toEqual([
-    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the next start.',
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.',
   ])
   expect(box.landed).toBe(0)
 })
@@ -613,6 +613,12 @@ test('after rows that could not be read, changes are off until a load reads them
 
   expect(result.text).toBe('The note could not be saved.')
   expect(stored(box)).toEqual([note('7-0', 'saved while idle')])
+
+  // Loaded again: changes are back on, after the restored row.
+  expect((await $.command.run(NOTES('new one'))).text).toBe('Note saved.')
+  const rows = box.rows as { count: number; notes: Note[] }[]
+  expect(rows[rows.length - 1]?.count).toBe(901)
+  expect(rows[rows.length - 1]?.notes.map(one => one.text)).toEqual(['saved while idle', 'new one'])
 })
 
 test('after a row that could not be shown, changes are off and its notes stay', async ($, on) => {
@@ -627,6 +633,10 @@ test('after a row that could not be shown, changes are off and its notes stay', 
 
   expect(result.text).toBe('The note could not be saved.')
   expect(stored(box)).toEqual([note('7-0', 'a'), note('8-1', 'b')])
+
+  // Loaded again: changes are back on.
+  expect((await $.command.run(NOTES('c'))).text).toBe('Note saved.')
+  expect((stored(box) as Note[]).map(one => one.text)).toEqual(['a', 'b', 'c'])
 })
 
 test('of two rows with the same number, the later one is shown', async ($, on) => {
@@ -638,4 +648,15 @@ test('of two rows with the same number, the later one is shown', async ($, on) =
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   expect(stored(box)).toEqual([note('8-0', 'later')])
+})
+
+test('a change is numbered above a row the load passed over', async ($, on) => {
+  const box = engine(on)
+  box.rows.push({ count: 3, notes: [note('7-0', 'shown')] }, { count: 9, notes: [{}] })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.command.run(NOTES('new one'))
+
+  const rows = box.rows as { count: number; notes: Note[] }[]
+  expect(rows[rows.length - 1]?.count).toBe(10)
 })

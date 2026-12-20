@@ -29,8 +29,11 @@ one after each rewind or `/clear`); the notes follow the conversation through th
   through a compaction, which hidden rows older than it do not outlast.
 - If, when the notes are loaded (at a start, or after a resume, `/clear` or rewind in a
   terminal), the hidden rows cannot be read or the newest one's list cannot be kept, a
-  toast says the list shown may be older. Changes are then off until the next start, so a
-  note saved now never hides the notes that could not be loaded.
+  toast says the list shown may be older. Changes are then off until the notes are loaded
+  again (in the Code tab: quit the app and reopen the session), so a note saved now never
+  hides the notes that could not be loaded. If loading keeps failing (a newest list too
+  long to keep, say), changes stay off for that conversation; `/clear` starts an empty
+  list, and the earlier notes stay in the conversation's transcript.
 - Each change adds one hidden row with the whole list, so the transcript grows by one
   copy of the list per change until a compaction.
 

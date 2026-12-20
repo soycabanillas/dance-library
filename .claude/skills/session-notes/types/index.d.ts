@@ -13,6 +13,8 @@ declare module 'claude-code' {
       notes: Shaped<{ count: number; notes: Note[] }>
       /** Whether the last load failed, so changes are refused until the next load; not kept. */
       blocked: boolean
+      /** The highest number a row carried at the last load; not kept. */
+      seen: number
       /** How many notes were saved: the new-note field's key, so a save draws an empty field. */
       saves: number
       /** The id of the note being edited, or null. */

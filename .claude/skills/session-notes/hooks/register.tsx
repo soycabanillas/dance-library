@@ -90,16 +90,22 @@ const writeRow = async ($: EngineInterface, row: Kept): Promise<void> => {
 
 // The well-formed row of the highest change number (two quick changes
 // may land their rows out of order), null when the conversation has none
-// since its last compaction, or 'unreadable'.
-const lastRow = async ($: EngineInterface): Promise<Kept | null | 'unreadable'> => {
+// since its last compaction, or 'unreadable'; `top` is the highest number any
+// row carries, well-formed or not.
+type Loaded = { best: Kept | null; top: number }
+const lastRow = async ($: EngineInterface): Promise<Loaded | 'unreadable'> => {
   try {
     const rows = await $.session.messages({ name: 'session-notes.saved' })
     if (!Array.isArray(rows)) {
       return 'unreadable'
     }
     let best: Kept | null = null
+    let top = 0
     for (const one of rows) {
       const data = one.data as { count?: unknown; notes?: unknown } | undefined
+      if (typeof data?.count === 'number' && data.count > top) {
+        top = data.count
+      }
       if (
         typeof data?.count === 'number' &&
         Array.isArray(data.notes) &&
@@ -113,34 +119,60 @@ const lastRow = async ($: EngineInterface): Promise<Kept | null | 'unreadable'> 
       }
     }
 
-    return best
+    return { best, top }
   } catch {
     return 'unreadable'
   }
 }
 
 // Set when the last load could not read the rows or keep the newest one's
-// list (this session's, not kept). Changes are then refused until the next
-// load: a change built on an older list would outrank notes nobody sees.
+// list (this session's, not kept). Changes are then refused until the notes
+// are loaded again: a change built on an older list would outrank notes
+// nobody sees.
 const isBlocked = atom({ plugin: 'session-notes', key: 'blocked' } as const, false)
 
+// The highest number a row of this conversation carried at the last load
+// (this session's, not kept): a change is numbered above it, so a row the
+// load passed over never outranks the change.
+const seen = atom({ plugin: 'session-notes', key: 'seen' } as const, 0)
+
 const UNREAD =
-  'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the next start.'
+  'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.'
 
 // Shows the newest row's list unless the kept value is as new or newer.
 const restore = async ($: EngineInterface): Promise<void> => {
-  const row = await lastRow($)
+  // Changes are off while the notes load, and come back on only once the
+  // newest list is shown.
+  const settle = (isOff: boolean) =>
+    update($, isBlocked, () => isOff).then(
+      () => true,
+      () => false,
+    )
   const block = async () => {
-    await update($, isBlocked, () => true).catch(() => undefined)
-    $.ui.toast(UNREAD)
+    const isOff = await settle(true)
+    $.ui.toast(isOff ? UNREAD : 'Notes: the latest notes could not be loaded; the list shown may be older.')
   }
-  await update($, isBlocked, () => false).catch(() => undefined)
+  await settle(true)
+  const loaded = await lastRow($)
+  const row = loaded === 'unreadable' ? 'unreadable' : loaded.best
+  if (loaded !== 'unreadable') {
+    await update($, seen, () => loaded.top).catch(() => undefined)
+  }
   if (row === 'unreadable') {
     await block()
   } else if (row !== null && row.count > kept(await read($, notes)).count) {
-    await update($, notes, current => (row.count > kept(current).count ? row : current), {
-      lasts: 'transcript',
-    }).catch(block)
+    const isShown = await update(
+      $,
+      notes,
+      current => (row.count > kept(current).count ? row : current),
+      { lasts: 'transcript' },
+    ).then(
+      () => true,
+      () => false,
+    )
+    await (isShown ? settle(false) : block())
+  } else {
+    await settle(false)
   }
 }
 
@@ -158,12 +190,13 @@ const change = async (
 
       return false
     }
+    const floor = await read($, seen)
     await update(
       $,
       notes,
       current => {
         const before = kept(current)
-        written = { count: before.count + 1, notes: fn(before.notes) }
+        written = { count: Math.max(before.count, floor) + 1, notes: fn(before.notes) }
 
         return written
       },
