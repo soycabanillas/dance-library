@@ -89,13 +89,16 @@ const writeRow = async ($: EngineInterface, row: Kept): Promise<void> => {
 }
 
 // The well-formed row of the highest change number (two quick changes
-// may land their rows out of order), or null when the conversation has none
-// since its last compaction (or it cannot be read).
-const lastRow = async ($: EngineInterface): Promise<Kept | null> => {
+// may land their rows out of order), null when the conversation has none
+// since its last compaction, or 'unreadable'.
+const lastRow = async ($: EngineInterface): Promise<Kept | null | 'unreadable'> => {
   try {
     const rows = await $.session.messages({ name: 'session-notes.saved' })
+    if (!Array.isArray(rows)) {
+      return 'unreadable'
+    }
     let best: Kept | null = null
-    for (const one of Array.isArray(rows) ? rows : []) {
+    for (const one of rows) {
       const data = one.data as { count?: unknown; notes?: unknown } | undefined
       if (
         typeof data?.count === 'number' &&
@@ -111,17 +114,21 @@ const lastRow = async ($: EngineInterface): Promise<Kept | null> => {
 
     return best
   } catch {
-    return null
+    return 'unreadable'
   }
 }
+
+const UNREAD = 'Notes: the latest notes could not be read; the list shown may be older.'
 
 // Shows the newest row's list unless the kept value is as new or newer.
 const restore = async ($: EngineInterface): Promise<void> => {
   const row = await lastRow($)
-  if (row !== null && row.count > kept(await read($, notes)).count) {
+  if (row === 'unreadable') {
+    $.ui.toast(UNREAD)
+  } else if (row !== null && row.count > kept(await read($, notes)).count) {
     await update($, notes, now => (row.count > kept(now).count ? row : now), {
       lasts: 'transcript',
-    })
+    }).catch(() => $.ui.toast(UNREAD))
   }
 }
 

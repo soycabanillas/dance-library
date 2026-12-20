@@ -55,6 +55,7 @@ const engine = (on: On) => {
     // test may put rows an earlier session wrote here before the start.
     rows: [] as unknown[],
     isAppendBroken: false,
+    isReadBroken: false,
   }
   on('command.register', () => {
     if (box.isRegisterBroken) {
@@ -94,6 +95,9 @@ const engine = (on: On) => {
     return next(e)
   })
   on('session.messages', (_, e) => {
+    if (box.isReadBroken) {
+      return { value: { deny: 'unreadable' } }
+    }
     const rows = 'name' in e && e.name === 'session-notes.saved' ? box.rows : []
 
     return {
@@ -553,4 +557,21 @@ test('a row with some malformed notes still wins, with its good notes', async ($
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   expect(stored(box)).toEqual([note('7-0', 'a'), note('8-1', 'c')])
+})
+
+test('rows that cannot be read are said so at a start', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  box.isReadBroken = true
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(toasts).toEqual([
+    'Notes: the latest notes could not be read; the list shown may be older.',
+  ])
 })
