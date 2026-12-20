@@ -228,6 +228,7 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | PLY-3.3  | Later: #40: applying a saved loop sets A and B and turns Loop on (the rest is tested)                                                                           |
 | PLY-4.2  | Bug #39: clicking a marker's tick on the timeline seeks to where the click lands, not to the marker                                                             |
 | PLY-5.1  | Later: #40: a frame step while playing pauses (the step is tested)                                                                                              |
+| PLY-5.2  | Later: #40: the mirror while in real full screen (on iPhone's window-filling full screen it is tested)                                                          |
 | PLY-6.2  | Bug #37: shortcuts are also ignored in the speed menu and in checkboxes                                                                                         |
 | PRC-1.1  | Later: #40: the Library's bulk "Add to practice list" (the API is tested)                                                                                       |
 | PRC-1.3  | Bug #38: a row dragged down lands one place short; Later: #40: the remove controls (the API is tested)                                                          |
