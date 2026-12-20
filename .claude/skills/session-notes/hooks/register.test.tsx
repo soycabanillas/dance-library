@@ -156,6 +156,7 @@ test('a note is written to the sidebar session\'s list, and nothing is sent', as
   expect(box.store.get(KEY)?.value).toEqual({
     notes: [note('1000-0', 'ask about the retry count')],
     changedAt: 1000,
+    revision: 1,
   })
   expect(box.text).toBe('')
   // The field the note was typed in is gone: an empty one stands in its place.
@@ -559,13 +560,20 @@ test('a list kept with the conversation by version 0.2 is not drawn', async ($, 
 
 test('a list dropped by another session while this one shows it comes back with the next change', async ($, on) => {
   const box = engine(on)
-  box.store.set(KEY, { value: { notes: [note('1000-0', 'old idea')], changedAt: 1 }, version: 4 })
+  box.store.set(KEY, { value: { notes: [note('1000-0', 'old idea')], changedAt: 1, revision: 4 }, version: 4 })
   await $.session.start(START)
   box.store.delete(KEY)
 
   await $.command.run(NOTES('new idea'))
 
   expect(stored(box)).toEqual([note('1000-0', 'old idea'), note('1000-1', 'new idea')])
+  const band = await $.ui.mount(BAND)
+  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (2)')
+  await band.unmount()
+  await $.command.run(NOTES(''))
+  const again = await $.ui.mount(BAND)
+  expect((await again.find({ type: 'Button' }))?.props.label).toBe('Notes (2)')
+  await again.unmount()
 })
 
 test('of two changes, the pane keeps the newer list whichever lands last', async ($, on) => {

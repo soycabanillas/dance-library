@@ -12,7 +12,7 @@ const TITLE = 'Notes'
 // may open any number of branches, worktrees and pull requests. The app names
 // it in CLAUDE_CODE_HOST_SESSION_ID, the same through all of that. Outside
 // the app (`claude` in a terminal) the notes belong to the folder the session
-// runs in.
+// started in.
 //
 // The list lives in the mod's own store under ~/.claude (one file the
 // sessions share, never in the repository). Every change reads the list as
@@ -30,13 +30,22 @@ const TRIES = 5
 // The store key of this session's list; null until the start found it.
 const place = atom({ plugin: 'session-notes', key: 'place' } as const, null as string | null)
 
-// The list as last read or written, for drawing, with the store version it
-// stood at: an older read or write never replaces a newer one.
-type Shown = { notes: Note[]; version: number }
-const notes = atom({ plugin: 'session-notes', key: 'shown' } as const, { notes: [], version: 0 } as Shown)
+// The list as last read or written, for drawing, with its revision: an
+// older read or write never replaces a newer one. The revision is kept in
+// the stored list itself (a store version starts again when a key is
+// dropped and written anew), and every change counts on from the higher of
+// the stored and the shown one.
+type Shown = { notes: Note[]; revision: number }
+const notes = atom({ plugin: 'session-notes', key: 'shown' } as const, { notes: [], revision: 0 } as Shown)
 
 const show = ($: EngineInterface, next: Shown) =>
-  update($, notes, current => (next.version >= current.version ? next : current))
+  update($, notes, current => (next.revision >= (current?.revision ?? 0) ? next : current))
+
+const revisionOf = (value: unknown): number => {
+  const raw = typeof value === 'object' && value !== null ? (value as { revision?: unknown }).revision : 0
+
+  return typeof raw === 'number' ? raw : 0
+}
 
 const drawn = async ($: EngineInterface): Promise<Note[]> => {
   const current = await read($, notes)
@@ -64,9 +73,9 @@ const isNote = (one: unknown): one is Note => {
   )
 }
 
-// What the store holds under a key: `{ notes, changedAt }`. The file can be
+// What the store holds under a key: `{ notes, changedAt, revision }`. The file can be
 // edited by hand, so only well-formed notes are drawn or written back.
-type Stored = { notes: Note[]; changedAt: number }
+type Stored = { notes: Note[]; changedAt: number; revision: number }
 const clean = (value: unknown): Note[] => {
   const raw = typeof value === 'object' && value !== null ? (value as { notes?: unknown }).notes : []
 
@@ -99,7 +108,7 @@ const UNREAD = 'Notes: the notes could not be read; try again in a moment.'
 const load = async ($: EngineInterface): Promise<boolean> => {
   try {
     const held = await $.store.get(await here($), { isVersioned: true })
-    await show($, { notes: clean(held.value), version: held.version })
+    await show($, { notes: clean(held.value), revision: revisionOf(held.value) })
 
     return true
   } catch {
@@ -146,10 +155,12 @@ const change = async (
       // made on what is shown, so those notes come back with it.
       const before = held.version === 0 ? await drawn($) : clean(held.value)
       const list = fn(before)
-      const stored: Stored = { notes: list, changedAt: await $.clock.now() }
+      const shown = await read($, notes)
+      const revision = Math.max(revisionOf(held.value), shown?.revision ?? 0) + 1
+      const stored: Stored = { notes: list, changedAt: await $.clock.now(), revision }
       const written = await $.store.set(key, stored, { ifVersion: held.version })
       if (written.isSet) {
-        await show($, { notes: list, version: written.version }).catch(() => undefined)
+        await show($, { notes: list, revision }).catch(() => undefined)
 
         return true
       }
