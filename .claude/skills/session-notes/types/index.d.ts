@@ -15,8 +15,8 @@ declare module 'claude-code' {
       shown: { notes: Note[]; revision: number }
       /** How many notes were saved: the new-note field's key, so a save draws an empty field. */
       saves: number
-      /** The id of the note being edited, or null. */
-      editing: string | null
+      /** The note being edited and its text when the edit began, or null. */
+      edit: { id: string; from: string } | null
     }
   }
 }

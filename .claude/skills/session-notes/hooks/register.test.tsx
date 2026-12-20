@@ -754,7 +754,7 @@ test('an edit of a note another session deleted is saved as a new note, and says
   await ui.input({ key: 'edit-1000-0', text: 'my rewrite', kind: 'submit' })
 
   expect(toasts).toEqual(['Notes: that note was deleted meanwhile; your text is saved as a new note.'])
-  expect(stored(box)).toEqual([note('1000-0-edit', 'my rewrite')])
+  expect(stored(box)).toEqual([note('1000-0', 'my rewrite')])
   expect(await ui.find({ type: 'Input', key: 'edit-1000-0' })).toBeUndefined()
   await ui.unmount()
 })
@@ -795,5 +795,26 @@ test('an edit of a note rewritten elsewhere since it began overwrites nothing', 
   await ui.input({ key: 'edit-1000-0', text: 'v3', kind: 'submit' })
 
   expect(stored(box)).toEqual([note('1000-0', 'v2')])
+  await ui.unmount()
+})
+
+test('an edit refuses a rewrite made elsewhere even after the pane redrew', async ($, on) => {
+  const box = engine(on)
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start(START)
+  await $.command.run(NOTES('v1'))
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'edit-button-1000-0' })
+  const held = box.store.get(KEY)
+  box.store.set(KEY, {
+    value: { notes: [note('1000-0', 'v2')], changedAt: 1000, revision: 9 },
+    version: (held?.version ?? 0) + 1,
+  })
+  // Another note saved here redraws the pane with the stored text.
+  await $.command.run(NOTES('other'))
+
+  await ui.input({ key: 'edit-1000-0', text: 'v3', kind: 'submit' })
+
+  expect(stored(box)).toEqual([note('1000-0', 'v2'), note('1000-1', 'other')])
   await ui.unmount()
 })

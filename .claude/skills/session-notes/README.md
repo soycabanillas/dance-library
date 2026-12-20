@@ -41,10 +41,11 @@ the sidebar session to Claude Code, and the notes are kept under that name:
   tools, and anyone who can edit it can change them. Do not paste a secret into one. A note
   that comes back malformed is left out.
 - If a note cannot be saved, a toast says so, and the text stays in its field.
-- A change to a note that was brought, changed or deleted meanwhile (by a second press, or
-  another session sharing the list) is refused with a toast, and the list is read again. An
-  edit of a note deleted meanwhile is saved as a new note; one rewritten meanwhile is
-  refused, and its typed text is lost.
+- "To prompt" of a note brought, rewritten or deleted meanwhile (by a second press, or by
+  another session sharing the list), and an edit of a note brought or rewritten meanwhile,
+  are refused with a toast, and the list is read again; the typed text of such an edit is
+  lost. An edit of a note deleted meanwhile is saved as a new note. Delete and "Pending
+  again" go by the note alone, whatever changed meanwhile.
 - What is typed in a field and not saved is lost when the app redraws the pane (another
   session opened, a rewind, a `/clear`).
 - A change another session makes to a shared list shows here at the next `/notes`, start or

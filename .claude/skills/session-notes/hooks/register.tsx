@@ -68,7 +68,12 @@ const drawn = async ($: EngineInterface): Promise<Note[]> => {
 // person typed until another one is drawn, so the old text goes with the old
 // field.
 const saves = atom({ plugin: 'session-notes', key: 'saves' } as const, 0)
-const editing = atom({ plugin: 'session-notes', key: 'editing' } as const, null)
+// The note being edited and its text when the edit began: a save is refused
+// when the stored text is no longer that one, however often the pane redraws.
+const editing = atom(
+  { plugin: 'session-notes', key: 'edit' } as const,
+  null as { id: string; from: string } | null,
+)
 
 const isNote = (one: unknown): one is Note => {
   if (typeof one !== 'object' || one === null) {
@@ -199,6 +204,17 @@ const change = async (
   return 'failed'
 }
 
+// Two notes never share an id, even saved in the same millisecond after a
+// delete: the buttons of a note are found by it.
+const freeId = (list: Note[], now: number): string => {
+  let serial = list.length
+  while (list.some(one => one.id === `${now}-${serial}`)) {
+    serial += 1
+  }
+
+  return `${now}-${serial}`
+}
+
 // Resolves to whether the note was added and saved.
 const add = async ($: EngineInterface, text: string): Promise<boolean> => {
   const trimmed = text.trim()
@@ -208,17 +224,7 @@ const add = async ($: EngineInterface, text: string): Promise<boolean> => {
   }
   const now = await $.clock.now()
   const isSaved = (await change($, list => {
-    // Two notes never share an id, even saved in the same millisecond after a
-    // delete: the buttons of a note are found by it.
-    let serial = list.length
-    while (list.some(one => one.id === `${now}-${serial}`)) {
-      serial += 1
-    }
-
-    return [
-      ...list,
-      { id: `${now}-${serial}`, text: trimmed, createdAt: now, isDone: false },
-    ]
+    return [...list, { id: freeId(list, now), text: trimmed, createdAt: now, isDone: false }]
   })) === 'saved'
 
   // Only a saved note empties its field; an unsaved one stays to try again.
@@ -230,7 +236,8 @@ const add = async ($: EngineInterface, text: string): Promise<boolean> => {
 }
 
 // An edit left blank changes nothing: deleting is its own button. One that
-// cannot be saved stays open with what was typed.
+// cannot be written stays open with what was typed; one refused because the
+// note was brought or rewritten meanwhile shows the note as it now stands.
 const rewrite = async (
   $: EngineInterface,
   id: string,
@@ -246,13 +253,14 @@ const rewrite = async (
     const result = await change($, list => {
       const stored = list.find(one => one.id === id)
       isGone = stored === undefined
-      // Rewritten elsewhere since the edit began: refused, nothing overwritten.
-      if (stored !== undefined && stored.text !== from) {
+      // Rewritten or brought elsewhere since the edit began: refused,
+      // nothing overwritten.
+      if (stored !== undefined && (stored.text !== from || stored.isDone)) {
         return null
       }
 
       return isGone
-        ? [...list, { id: `${now}-${list.length}-edit`, text: trimmed, createdAt: now, isDone: false }]
+        ? [...list, { id: freeId(list, now), text: trimmed, createdAt: now, isDone: false }]
         : list.map(one => (one.id === id ? { ...one, text: trimmed } : one))
     })
     if (result !== 'saved') {
@@ -267,7 +275,7 @@ const rewrite = async (
 
 const remove = async ($: EngineInterface, id: string): Promise<void> => {
   if ((await change($, list => list.filter(one => one.id !== id))) === 'saved') {
-    await update($, editing, now => (now === id ? null : now))
+    await update($, editing, now => (now?.id === id ? null : now))
   }
 }
 
@@ -279,8 +287,9 @@ const bring = async ($: EngineInterface, note: Note): Promise<void> => {
   // Marking it done refuses a note already brought or gone: two quick
   // presses, or a pane another session changed, never bring it twice.
   const mark = (isDone: boolean) =>
+    // Put back as pending whatever text it has now: it never reached the box.
     change($, list =>
-      list.some(one => one.id === note.id && one.isDone !== isDone && one.text === note.text)
+      list.some(one => one.id === note.id && one.isDone !== isDone && (!isDone || one.text === note.text))
         ? list.map(one => (one.id === note.id ? { ...one, isDone } : one))
         : null,
     )
@@ -404,7 +413,7 @@ export const register: Register = on => {
           </Text>
         )}
         {pending.map(note =>
-          note.id === edited ? (
+          note.id === edited?.id ? (
             <Box flexDirection="column">
               <Input
                 key={`edit-${note.id}`}
@@ -412,7 +421,7 @@ export const register: Register = on => {
                 submitLabel="save"
                 rows={3}
                 autoFocus
-                onSubmit={text => rewrite($, note.id, note.text, text)}
+                onSubmit={text => rewrite($, note.id, edited?.from ?? note.text, text)}
               />
               <Box gap={1}>
                 <Button
@@ -434,7 +443,7 @@ export const register: Register = on => {
                 <Button
                   key={`edit-button-${note.id}`}
                   label="Edit"
-                  onPress={() => update($, editing, () => note.id)}
+                  onPress={() => update($, editing, () => ({ id: note.id, from: note.text }))}
                 />
                 <Button
                   key={`delete-${note.id}`}
