@@ -145,7 +145,7 @@ describe('yt-dlp output', () => {
 });
 
 describe('system output', () => {
-  it('LNG-1: reads the Mac preferred languages', () => {
+  it('LNG-1.3: reads the Mac preferred languages', () => {
     expect(parseAppleLanguages('(\n    "es-ES",\n    "en-US"\n)\n')).toEqual(['es-ES', 'en-US']);
     expect(parseAppleLanguages('(\n    en,\n    "zh-Hans-CN"\n)')).toEqual(['en', 'zh-Hans-CN']);
   });

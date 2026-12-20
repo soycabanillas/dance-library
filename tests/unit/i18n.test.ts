@@ -6,12 +6,12 @@ import { dictionaries, LOCALES, resolveLocale, translator } from '../../src/shar
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe('interface language', () => {
-  it('LNG-1: English and Spanish have exactly the same keys', () => {
+  it('LNG-1.5: English and Spanish have exactly the same keys', () => {
     expect(Object.keys(es).sort()).toEqual(Object.keys(en).sort());
     expect(LOCALES).toEqual(['en', 'es']);
   });
 
-  it('LNG-1: every translation has the same placeholders and is not empty', () => {
+  it('LNG-1.4: every translation has the same placeholders and is not empty', () => {
     for (const locale of LOCALES) {
       const dict = dictionaries[locale];
       for (const key of Object.keys(en) as (keyof typeof en)[]) {
@@ -21,7 +21,7 @@ describe('interface language', () => {
     }
   });
 
-  it('LNG-1: "automatic" follows the Mac language; Spanish variants map to Spanish', () => {
+  it('LNG-1.3: "automatic" follows the Mac language; Spanish variants map to Spanish', () => {
     expect(resolveLocale('auto', ['es-ES', 'en-US'])).toBe('es');
     expect(resolveLocale('auto', ['es-419'])).toBe('es');
     expect(resolveLocale('auto', ['en-US', 'es-ES'])).toBe('en');
@@ -31,7 +31,7 @@ describe('interface language', () => {
     expect(resolveLocale('en', ['es-ES'])).toBe('en');
   });
 
-  it('LNG-1: the translator fills placeholders', () => {
+  it('LNG-1.4: the translator fills placeholders', () => {
     expect(translator('es')('library.count', { count: 3 })).toBe(
       es['library.count'].replace('{count}', '3'),
     );

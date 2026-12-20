@@ -31,7 +31,7 @@ async function startEmptyApp(): Promise<string> {
   return url;
 }
 
-test('BAK-1, BAK-5, BAK-4: choose a drive, back up now, and restore it into an empty library', async ({
+test('BAK-1.1, BAK-1.4, BAK-4.1, BAK-4.3, BAK-5.1, BAK-5.2: choose a drive, back up now, and restore it into an empty library', async ({
   page,
   request,
 }) => {

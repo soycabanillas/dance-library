@@ -64,7 +64,7 @@ const candidate = (id: string, p: Partial<OfflineCandidate> = {}): OfflineCandid
 });
 
 describe('offline', () => {
-  it('OFF-2: keeps marked videos and the first N of the practice list, only when they can be kept', () => {
+  it('OFF-2.3, OFF-2.6, OFF-2.7, OFF-2.9: keeps marked videos and the first N of the practice list, only when they can be kept', () => {
     const list = offlineWanted(
       [
         candidate('marked1', { keepOffline: true, title: 'B marked' }),
@@ -93,7 +93,7 @@ describe('offline', () => {
     expect(offlineWanted(many, 500)).toHaveLength(100);
   });
 
-  it('OFF-4: plans removals first, then downloads (new or changed file), then refreshes', () => {
+  it('OFF-4.3, OFF-4.4, OFF-4.5, OFF-4.6: plans removals first, then downloads (new or changed file), then refreshes', () => {
     const a = item('a');
     const b = item('b');
     const c = item('c');
@@ -112,7 +112,7 @@ describe('offline', () => {
     expect(planOfflineSync([], [])).toEqual([]);
   });
 
-  it('OFF-3: the offline list is sorted by practice position, then title', () => {
+  it('OFF-3.6: the offline list is sorted by practice position, then title', () => {
     const sorted = sortOfflineCopies([
       { title: 'zeta', practicePosition: null },
       { title: 'Beta', practicePosition: 2 },
@@ -122,7 +122,7 @@ describe('offline', () => {
     expect(sorted.map((s) => s.title)).toEqual(['Omega', 'Beta', 'alpha', 'zeta']);
   });
 
-  it('OFF-3: Range answers from storage: 206 parts, 416 past the end, the whole file otherwise', () => {
+  it('OFF-3.13, OFF-3.14, OFF-3.15: Range answers from storage: 206 parts, 416 past the end, the whole file otherwise', () => {
     expect(parseRange(null, 1000)).toEqual({ kind: 'full' });
     expect(parseRange('bytes=0-99', 1000)).toEqual({ kind: 'partial', start: 0, end: 99 });
     expect(parseRange('bytes=0-1', 1000)).toEqual({ kind: 'partial', start: 0, end: 1 });

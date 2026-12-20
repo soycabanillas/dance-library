@@ -38,7 +38,7 @@ describe('test safety guards', () => {
     rmSync(dir, { recursive: true });
   });
 
-  it('per-environment defaults: production uses ~/Movies/Dance Library on port 4747, dev a repo folder', () => {
+  it('MAC-1.4, MAC-2.1: per-environment defaults: production uses ~/Movies/Dance Library on port 4747, dev a repo folder', () => {
     const prod = loadConfig({ NODE_ENV: 'production', HOME: homedir() });
     expect(prod.libraryRoot).toBe(join(homedir(), 'Movies', 'Dance Library'));
     expect(prod.port).toBe(4747);

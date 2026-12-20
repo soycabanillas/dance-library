@@ -203,11 +203,33 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | CLP-3.2  | Bug #35: the clips don't take a practice place set while the cut runs                                                                                           |
 | CLP-4.2  | Bug #39: restoring a kept-as-link file deletes it when the video has a file again                                                                               |
 | CLP-4.4  | Later: #40: "Empty now" asking first (emptying is tested)                                                                                                       |
+| LNG-1.6  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
 | LNK-2.1  | Bug #27: loops can be added only on a video with a player, so not on a linked one (the API is tested)                                                           |
 | LNK-3.1  | Later: #29: the new tab (that the source opens is tested)                                                                                                       |
 | LNK-4.1  | Later: #29: "Open original" on the video's page (the kept source link is tested)                                                                                |
 | LNK-6.1  | Bug #27: the code also folds Facebook's extractors into `facebook:` and writes the extractor in lower case                                                      |
 | LNK-6.2  | Bug #23: a duplicate found only after resolving shows on the Queue page, untranslated and by ID                                                                 |
+| MAC-1.5  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| MAC-3.10 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| MAC-3.11 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-1.5  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-1.7  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-1.8  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-1.9  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-1.10 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-1.11 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-1.12 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-2.5  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-2.12 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-2.13 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-3.5  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-3.8  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-4.7  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-4.8  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-4.9  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-4.10 | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-5.2  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
+| OFF-5.7  | In progress (change/criteria-bak-lng-mac-off)                                                                                                                   |
 | PHN-1.2  | By hand: the forwarding is your own Tailscale setup, which tests never change; Settings › Phones shows whether `tailscale serve` forwards to this app (PHN-1.7) |
 | PHN-1.4  | Later: #19: typing the address in Settings › Phones, and the account then left empty                                                                            |
 | PHN-1.7  | Later: #19: the panel's forwarding line and "Tailscale isn't installed on this Mac" (the API is tested)                                                         |

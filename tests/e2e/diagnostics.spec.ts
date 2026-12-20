@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import pkg from '../../package.json' with { type: 'json' };
 
-test('MAC-3: Diagnostics shows the version on the Mac and on this device, with no notice when they match', async ({
+test('MAC-3.1, MAC-3.2, MAC-3.7, MAC-3.9: Diagnostics shows the version on the Mac and on this device, with no notice when they match', async ({
   page,
   request,
 }) => {
@@ -22,7 +22,7 @@ test('MAC-3: Diagnostics shows the version on the Mac and on this device, with n
   await expect(page.getByTestId('version-differs')).toHaveCount(0);
 });
 
-test('MAC-3: a device that runs another version than the Mac sees both and can reload', async ({
+test('MAC-3.8: a device that runs another version than the Mac sees both and can reload', async ({
   page,
 }) => {
   // The Mac now runs a newer release than the app this page loaded.

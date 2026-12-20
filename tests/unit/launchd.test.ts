@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 describe('login item', () => {
-  it('MAC-1: the login item plist is valid and runs the app at login, kept alive, with Homebrew on PATH', (ctx) => {
+  it('MAC-1.1: the login item plist is valid and runs the app at login, kept alive, with Homebrew on PATH', (ctx) => {
     // plutil exists only on macOS. CI runs on Linux and reports this test as skipped; `npm run verify` on the Mac
     // runs it before every merge (docs/testing.md › CI).
     ctx.skip(
@@ -52,7 +52,7 @@ describe('login item', () => {
     ]);
   });
 
-  it('MAC-1: it starts again after a restart: launchd writes its own output to ~/Library/Logs/Dance Library, never into the library', () => {
+  it('MAC-1.2: it starts again after a restart: launchd writes its own output to ~/Library/Logs/Dance Library, never into the library', () => {
     // launchd opens these two files itself, before the app runs. Files it creates in ~/Movies get a macOS access label
     // (com.apple.macl), and after a restart it can't open them again: the service fails with exit code 78.
     dir = mkdtempSync(join(tmpdir(), 'dl-plist-'));
@@ -77,12 +77,12 @@ describe('login item', () => {
     expect(mkdir).toBeLessThan(install.indexOf('sh scripts/launchd/reload-service.sh'));
   });
 
-  it('MAC-1: the plist points at the Homebrew node symlink so upgrades keep working', () => {
+  it('launchd: the plist points at the Homebrew node symlink so upgrades keep working', () => {
     expect(stableNode(['/nonexistent/node', process.execPath])).toBe(process.execPath);
     expect(stableNode(['/nonexistent/node'])).toBe(process.execPath);
   });
 
-  it('MAC-1: the install script renders, lints and loads the plist; uninstall removes it', () => {
+  it('MAC-1.1, MAC-1.3: the install script renders, lints and loads the plist; uninstall removes it', () => {
     const install = readFileSync('scripts/launchd/install-login-item.sh', 'utf8');
     expect(install).toMatch(/render-plist\.ts > "\$PLIST\.new"/);
     expect(install).toMatch(/plutil -lint/);
@@ -200,7 +200,7 @@ const service = `gui/${uid}/${TEST_LABEL}`;
 const verbs = (calls: string[]) => calls.map((c) => c.split(' ').slice(0, 2).join(' '));
 
 describe('restarting the login item (reload-service.sh)', () => {
-  it('MAC-1: the fake launchd reproduces the bug: bootstrap right after bootout fails with error 5', () => {
+  it('launchd: the fake launchd reproduces the bug: bootstrap right after bootout fails with error 5', () => {
     const r = runWithFakes({ loaded: true, linger: 2 }, [
       'sh',
       '-c',
@@ -210,7 +210,7 @@ describe('restarting the login item (reload-service.sh)', () => {
     expect(r.out).toContain('Bootstrap failed: 5: Input/output error');
   });
 
-  it('MAC-1: reinstalling waits until the old service is really gone before loading it, then waits until the app answers', () => {
+  it('MAC-1.3: reinstalling waits until the old service is really gone before loading it, then waits until the app answers', () => {
     const r = reload({ loaded: true, linger: 3, readyAfter: 2 });
     expect(r.out).toContain('Dance Library is running.');
     expect(r.status).toBe(0);
@@ -234,13 +234,13 @@ describe('restarting the login item (reload-service.sh)', () => {
     expect(r.calls.at(-1)).toContain('http://127.0.0.1:9/api/health');
   });
 
-  it('MAC-1: a first install loads the service without stopping anything', () => {
+  it('MAC-1.3: a first install loads the service without stopping anything', () => {
     const r = reload({ loaded: false });
     expect(r.status).toBe(0);
     expect(verbs(r.calls)).toEqual(['launchctl print', 'launchctl bootstrap', 'curl -fsS']);
   });
 
-  it('MAC-1: bootstrap is retried while launchd still refuses, and gives up with an error after 5 tries', () => {
+  it('MAC-1.3: bootstrap is retried while launchd still refuses, and gives up with an error after 5 tries', () => {
     const ok = reload({ loaded: true, linger: 0, refuse: 2 });
     expect(ok.status).toBe(0);
     expect(verbs(ok.calls).filter((c) => c === 'launchctl bootstrap')).toHaveLength(3);
@@ -252,7 +252,7 @@ describe('restarting the login item (reload-service.sh)', () => {
     expect(bad.calls.some((c) => c.startsWith('curl'))).toBe(false);
   });
 
-  it('MAC-1: gives up with an error when the old service does not go away, or when the app never answers', () => {
+  it('MAC-1.3: gives up with an error when the old service does not go away, or when the app never answers', () => {
     const stuck = reload({ loaded: true, linger: 1000 });
     expect(stuck.status).toBe(1);
     expect(stuck.out).toContain('The old service is still loaded');
@@ -264,7 +264,7 @@ describe('restarting the login item (reload-service.sh)', () => {
     expect(verbs(silent.calls).filter((c) => c === 'curl -fsS')).toHaveLength(20);
   });
 
-  it('MAC-1: the fakes are the only launchctl and curl the script can reach in these tests', () => {
+  it('MAC-1.3: the fakes are the only launchctl and curl the script can reach in these tests', () => {
     const f = fakeLaunchd({});
     expect(existsSync(join(f.bin, 'launchctl'))).toBe(true);
     const which = execFileSync('sh', ['-c', 'command -v launchctl; command -v curl'], {

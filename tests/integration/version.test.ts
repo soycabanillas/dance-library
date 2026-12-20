@@ -29,7 +29,7 @@ const get = (host = 'localhost:4747') => ({
 });
 
 describe('GET /api/version', () => {
-  it("MAC-3: answers the server's version and the commit and time of the build it serves", async () => {
+  it("MAC-3.3, MAC-3.4, MAC-3.5, MAC-3.6: answers the server's version and the commit and time of the build it serves", async () => {
     const app = await appWithClient(
       JSON.stringify({
         version: pkg.version,
@@ -46,7 +46,7 @@ describe('GET /api/version', () => {
     });
   });
 
-  it('MAC-3: without a build, or with an unreadable build-info.json, commit and time are null', async () => {
+  it('MAC-3.4, MAC-3.5: without a build, or with an unreadable build-info.json, commit and time are null', async () => {
     for (const info of [null, '{ not json', JSON.stringify({ commit: 'not-a-commit' })]) {
       const app = await appWithClient(info);
       expect((await app.inject(get())).json()).toEqual({
@@ -57,7 +57,7 @@ describe('GET /api/version', () => {
     }
   });
 
-  it('MAC-3: follows the same access rules as other reads', async () => {
+  it('MAC-3.6: follows the same access rules as other reads', async () => {
     const app = await appWithClient(null);
     expect((await app.inject(get('127.0.0.1:4747'))).statusCode).toBe(200);
     expect((await app.inject(get('evil.example.com'))).statusCode).toBe(403);

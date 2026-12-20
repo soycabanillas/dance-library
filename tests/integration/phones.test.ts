@@ -109,7 +109,7 @@ describe('phone access through Tailscale', () => {
     });
   });
 
-  it('PHN-1.11: a request that is refused says only your own devices can use Dance Library', async () => {
+  it('MAC-2.2, PHN-1.11: a request that is refused says only your own devices can use Dance Library', async () => {
     const h = await harness();
     const app = await h.app();
     const off = await app.inject(fromPhone('GET', '/api/videos'));

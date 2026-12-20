@@ -29,7 +29,7 @@ Runbook: docs/runbook.md › A new feature. Rules: `docs/process.md` (§ numbers
 
 ## 2. Build
 
-1. Write the tests first, titled with the ID (`it('MAC-4: …')`), or with the criteria they check where the spec
+1. Write the tests first, titled with the ID (`it('COL-13: …')`), or with the criteria they check where the spec
    file numbers them (`it('MAC-4.1, MAC-4.2: …')`), and run them: they must fail for the right reason.
 2. Write the code, following the layer rules and the matching recipe in `docs/architecture.md` (an endpoint, a
    service, an adapter and its fake, a migration, a page, a job, a setting, a translation key, an offline API).

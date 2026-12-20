@@ -5,7 +5,7 @@ test.afterEach(async ({ request }) => {
   await request.patch('/api/settings', { data: { language: 'auto' } });
 });
 
-test('LNG-1: switch between English and Spanish from the header and Settings; the choice is kept', async ({
+test('LNG-1.1, LNG-1.2, LNG-1.4, LNG-1.7: switch between English and Spanish from the header and Settings; the choice is kept', async ({
   page,
 }) => {
   await page.goto('/#/');

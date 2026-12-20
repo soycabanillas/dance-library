@@ -54,7 +54,7 @@ const backup = (h: Harness) =>
   );
 
 describe('backup', () => {
-  it('BAK-1: lists external drives, accepts a chosen drive and backs up now; refused without the drive', async () => {
+  it('BAK-1.1, BAK-1.4: lists external drives, accepts a chosen drive and backs up now; refused without the drive', async () => {
     const h = await harness();
     h.system.vols = [{ name: 'Backup', path: '/Volumes/Backup' }];
     expect(await h.api('GET', '/api/backup/volumes')).toEqual(h.system.vols);
@@ -77,7 +77,7 @@ describe('backup', () => {
     await h.api('POST', '/api/backup/run', undefined, 400);
   });
 
-  it('BAK-1: a backup starts by itself when the drive appears, and again after 24 hours while connected', async () => {
+  it('BAK-1.2, BAK-1.3: a backup starts by itself when the drive appears, and again after 24 hours while connected', async () => {
     const h = await harness({ clock: 'fake' });
     const clock = h.clock as FakeClock;
     const path = drive(h);
@@ -101,7 +101,7 @@ describe('backup', () => {
     expect(await tick()).toBe(true);
   });
 
-  it('BAK-2: only new or changed files are copied; an unchanged library copies nothing', async () => {
+  it('BAK-2.1, BAK-2.2, BAK-2.3: only new or changed files are copied; an unchanged library copies nothing', async () => {
     const h = await harness({ startQueue: true });
     await h.api('PUT', '/api/backup/target', { path: drive(h) });
     const a = await importTestVideo(h, 'a');
@@ -116,7 +116,7 @@ describe('backup', () => {
     expect(statSync(dest).mtimeMs).toBe(mtime);
   });
 
-  it('BAK-3: the backup folder can be read without the app', async () => {
+  it('BAK-3.1, BAK-3.2: the backup folder can be read without the app', async () => {
     const h = await harness({ startQueue: true });
     const path = drive(h);
     await h.api('PUT', '/api/backup/target', { path });
@@ -167,7 +167,7 @@ describe('backup', () => {
     db.close();
   });
 
-  it('BAK-5: the last backup is shown, with a warning after 7 days without one (or none, once there are videos)', async () => {
+  it('BAK-5.1, BAK-5.2: the last backup is shown, with a warning after 7 days without one (or none, once there are videos)', async () => {
     const h = await harness({ clock: 'fake' });
     const clock = h.clock as FakeClock;
     expect((await status(h)).warning).toBe(false); // empty library
@@ -183,7 +183,7 @@ describe('backup', () => {
     expect((await status(h)).warning).toBe(true);
   });
 
-  it('BAK-6: trashed videos and files stay in the backup until they are purged from the app trash', async () => {
+  it('BAK-6.1, BAK-6.2, BAK-6.3: trashed videos and files stay in the backup until they are purged from the app trash', async () => {
     const h = await harness({ clock: 'fake', startQueue: true });
     const clock = h.clock as FakeClock;
     const path = drive(h);
@@ -274,7 +274,7 @@ describe('restore', () => {
     }
   }
 
-  it('BAK-4: an empty library is restored from the backup database with everything in it', async () => {
+  it('BAK-4.1, BAK-4.3: an empty library is restored from the backup database with everything in it', async () => {
     const h = await harness({ startQueue: true });
     const ids = await backedUpLibrary(h);
     const r = await harness();
@@ -293,7 +293,7 @@ describe('restore', () => {
     await r.api('POST', '/api/backup/restore', { from: ids.from }, 409);
   });
 
-  it('BAK-4: without a usable database the library is rebuilt from the video.json files', async () => {
+  it('BAK-4.2: without a usable database the library is rebuilt from the video.json files', async () => {
     const h = await harness({ startQueue: true });
     const ids = await backedUpLibrary(h);
     writeFileSync(join(ids.from, 'library.sqlite'), 'not a database');
@@ -305,7 +305,7 @@ describe('restore', () => {
     await expectRestored(r, ids);
   });
 
-  it('BAK-4: a version-1 backup written by an older app version restores (fixture)', async () => {
+  it('BAK-4.2: a version-1 backup written by an older app version restores (fixture)', async () => {
     const r = await harness();
     const from = join(r.base, 'old-backup');
     cpSync(join(import.meta.dirname, '../fixtures/backup-v1'), from, { recursive: true });
@@ -355,7 +355,7 @@ describe('restore', () => {
     expect(add.results[0]!.status).toBe('duplicate');
   });
 
-  it('BAK-4: folders that are not a backup, or a newer format, are refused', async () => {
+  it('backup: folders that are not a backup, or a newer format, are refused', async () => {
     const r = await harness();
     const from = join(r.base, 'future');
     mkdirSync(from);
@@ -367,7 +367,7 @@ describe('restore', () => {
     await r.api('POST', '/api/backup/restore', { from }, 400);
   });
 
-  it('BAK-4: the restore script rebuilds a library before the app starts', async () => {
+  it('BAK-4.4: the restore script rebuilds a library before the app starts', async () => {
     const h = await harness({ startQueue: true });
     const ids = await backedUpLibrary(h);
     const to = join(h.base, 'new-mac-library');

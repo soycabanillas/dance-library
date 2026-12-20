@@ -30,7 +30,7 @@ const local = (h: Harness, title: string, size = 1000) =>
   });
 
 describe('offline marks', () => {
-  it('OFF-2: Keep offline is saved on the Mac; linked videos are refused alone and skipped in bulk', async () => {
+  it('OFF-2.1, OFF-2.2, OFF-2.3: Keep offline is saved on the Mac; linked videos are refused alone and skipped in bulk', async () => {
     const h = await harness();
     const a = local(h, 'Swing out');
     const b = local(h, 'Tuck turn');
@@ -46,7 +46,7 @@ describe('offline marks', () => {
     expect((await h.api<OfflineList>('GET', '/api/offline')).items).toEqual([]);
   });
 
-  it('OFF-2: GET /api/offline lists marked videos and the first N of the practice list, with reason, size and URLs', async () => {
+  it('OFF-2.3, OFF-2.6, OFF-2.7, OFF-2.8, OFF-2.9: GET /api/offline lists marked videos and the first N of the practice list, with reason, size and URLs', async () => {
     const h = await harness();
     const p1 = local(h, 'Practice one', 111);
     const link = makeVideo(h, 'Practice link');
@@ -95,7 +95,7 @@ describe('offline marks', () => {
 });
 
 describe("the app's files", () => {
-  it('OFF-1: a missing app file is 404, never the page, so a phone never stores a broken app', async () => {
+  it('OFF-1.13, OFF-1.14: a missing app file is 404, never the page, so a phone never stores a broken app', async () => {
     const client = mkdtempSync(join(tmpdir(), 'dl-client-'));
     mkdirSync(join(client, 'assets'));
     writeFileSync(
