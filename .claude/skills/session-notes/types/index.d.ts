@@ -11,8 +11,8 @@ declare module 'claude-code' {
     'session-notes': {
       /** The notes and their change number (each hidden row carries its number), kept with the conversation: a rewind puts back the list as it stood, `/clear` starts without it. */
       notes: Shaped<{ count: number; notes: Note[] }>
-      /** Whether the last load failed, so changes are refused until the next load; not kept. */
-      blocked: boolean
+      /** 'loading' while the notes load, 'failed' after a load that failed, else null; changes are refused while set; not kept. */
+      blocked: 'loading' | 'failed' | null
       /** The highest number a row carried at the last load; not kept. */
       seen: number
       /** How many notes were saved: the new-note field's key, so a save draws an empty field. */

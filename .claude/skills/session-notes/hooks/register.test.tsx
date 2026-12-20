@@ -56,10 +56,21 @@ const engine = (on: On) => {
     rows: [] as unknown[],
     isAppendBroken: false,
     isReadBroken: false,
+    // When set, reading the rows waits for it.
+    gate: null as Promise<void> | null,
+    atGate: () => {},
+    // The gate holds the reading of the rows; otherwise, the registration of /notes.
+    isReadGated: true,
     // How many of the next writes of the notes the engine refuses.
     notesRefusals: 0,
+    // Whether the engine refuses to turn changes back on.
+    isUnblockRefused: false,
   }
-  on('command.register', () => {
+  on('command.register', async () => {
+    if (box.gate !== null && !box.isReadGated) {
+      box.atGate()
+      await box.gate
+    }
     if (box.isRegisterBroken) {
       throw new Error('name taken')
     }
@@ -74,6 +85,14 @@ const engine = (on: On) => {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('clock.now', () => ({ value: 1000 }))
   on('state.set', async (_, e, next) => {
+    if (
+      box.isUnblockRefused &&
+      e.plugin === 'session-notes' &&
+      e.key === 'blocked' &&
+      (e.value as unknown) === null
+    ) {
+      return { deny: 'not now' }
+    }
     const isNotes = e.plugin === 'session-notes' && e.key === 'notes'
     if (isNotes && box.notesRefusals > 0) {
       box.notesRefusals -= 1
@@ -101,7 +120,11 @@ const engine = (on: On) => {
 
     return next(e)
   })
-  on('session.messages', (_, e) => {
+  on('session.messages', async (_, e) => {
+    if (box.gate !== null && box.isReadGated) {
+      box.atGate()
+      await box.gate
+    }
     if (box.isReadBroken) {
       return { value: { deny: 'unreadable' } }
     }
@@ -659,4 +682,119 @@ test('a change is numbered above a row the load passed over', async ($, on) => {
 
   const rows = box.rows as { count: number; notes: Note[] }[]
   expect(rows[rows.length - 1]?.count).toBe(10)
+})
+
+test('a change while the notes are still loading is refused as such, then works', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  let open = () => {}
+  box.gate = new Promise(resolve => {
+    open = resolve
+  })
+  box.rows.push({ count: 4, notes: [note('7-0', 'saved while idle')] })
+  const reached = new Promise<void>(resolve => {
+    box.atGate = resolve
+  })
+
+  const starting = $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await reached
+  const early = await $.command.run(NOTES('too early'))
+  open()
+  await starting
+  const later = await $.command.run(NOTES('in time'))
+
+  expect(early.text).toBe('The note could not be saved.')
+  expect(toasts).toEqual(['Notes: still loading the notes; try again in a moment.'])
+  expect(later.text).toBe('Note saved.')
+  expect((stored(box) as Note[]).map(one => one.text)).toEqual(['saved while idle', 'in time'])
+})
+
+test('a load that throws part way turns changes off and says so', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  box.rows.push({ count: 4, notes: [note('7-0', 'a')] })
+  // Reading the kept notes is refused, after the rows were read.
+  on('state.get', (_, e, next) =>
+    e.plugin === 'session-notes' && e.key === 'notes' ? { deny: 'not now' } : next(e),
+  )
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const result = await $.command.run(NOTES('x'))
+
+  const failed =
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.'
+  expect(result.text).toBe('The note could not be saved.')
+  expect(toasts).toEqual([failed, failed])
+})
+
+test('a change before the load has begun, while /notes is being added, is refused too', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  let open = () => {}
+  box.gate = new Promise(resolve => {
+    open = resolve
+  })
+  box.isReadGated = false
+  const reached = new Promise<void>(resolve => {
+    box.atGate = resolve
+  })
+
+  const starting = $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await reached
+  const early = await $.command.run(NOTES('too early'))
+  open()
+  await starting
+
+  expect(early.text).toBe('The note could not be saved.')
+  expect(toasts).toEqual(['Notes: still loading the notes; try again in a moment.'])
+})
+
+test('a load whose last step, turning changes back on, is refused ends as a failed load', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  box.isUnblockRefused = true
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const result = await $.command.run(NOTES('x'))
+
+  const failed =
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.'
+  expect(result.text).toBe('The note could not be saved.')
+  expect(toasts).toEqual([failed, failed])
+})
+
+test('"To prompt" while changes are off leaves the prompt as it was', async ($, on) => {
+  const box = engine(on)
+  box.text = 'half a draft'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('check the migration'))
+  box.isReadBroken = true
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'bring-1000-0' })
+
+  expect(box.text).toBe('half a draft')
+  expect(stored(box)).toEqual([note('1000-0', 'check the migration')])
+  await ui.unmount()
 })

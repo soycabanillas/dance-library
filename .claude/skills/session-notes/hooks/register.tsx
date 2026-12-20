@@ -125,16 +125,21 @@ const lastRow = async ($: EngineInterface): Promise<Loaded | 'unreadable'> => {
   }
 }
 
-// Set when the last load could not read the rows or keep the newest one's
-// list (this session's, not kept). Changes are then refused until the notes
-// are loaded again: a change built on an older list would outrank notes
-// nobody sees.
-const isBlocked = atom({ plugin: 'session-notes', key: 'blocked' } as const, false)
+// 'loading' while the notes load, 'failed' when the last load could not read
+// the rows or keep the newest one's list, null otherwise (this session's, not
+// kept). Changes are refused while it is set: a change built on an older list
+// would outrank notes nobody sees.
+const blocked = atom(
+  { plugin: 'session-notes', key: 'blocked' } as const,
+  null as 'loading' | 'failed' | null,
+)
 
 // The highest number a row of this conversation carried at the last load
 // (this session's, not kept): a change is numbered above it, so a row the
 // load passed over never outranks the change.
 const seen = atom({ plugin: 'session-notes', key: 'seen' } as const, 0)
+
+const LOADING = 'Notes: still loading the notes; try again in a moment.'
 
 const UNREAD =
   'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.'
@@ -143,16 +148,33 @@ const UNREAD =
 const restore = async ($: EngineInterface): Promise<void> => {
   // Changes are off while the notes load, and come back on only once the
   // newest list is shown.
-  const settle = (isOff: boolean) =>
-    update($, isBlocked, () => isOff).then(
+  const settle = (state: 'loading' | 'failed' | null) =>
+    update($, blocked, () => state).then(
       () => true,
       () => false,
     )
   const block = async () => {
-    const isOff = await settle(true)
+    const isOff = await settle('failed')
     $.ui.toast(isOff ? UNREAD : 'Notes: the latest notes could not be loaded; the list shown may be older.')
   }
-  await settle(true)
+  await settle('loading')
+  // Anything that throws from here on is a load that failed, said so.
+  await load($, settle).catch(block)
+}
+
+const load = async (
+  $: EngineInterface,
+  settle: (state: 'loading' | 'failed' | null) => Promise<boolean>,
+): Promise<void> => {
+  const block = async () => {
+    throw new Error('not loaded')
+  }
+  // Changes back on; if even that is refused, the load counts as failed.
+  const done = async () => {
+    if (!(await settle(null))) {
+      await block()
+    }
+  }
   const loaded = await lastRow($)
   const row = loaded === 'unreadable' ? 'unreadable' : loaded.best
   if (loaded !== 'unreadable') {
@@ -170,9 +192,9 @@ const restore = async ($: EngineInterface): Promise<void> => {
       () => true,
       () => false,
     )
-    await (isShown ? settle(false) : block())
+    await (isShown ? done() : block())
   } else {
-    await settle(false)
+    await done()
   }
 }
 
@@ -185,8 +207,9 @@ const change = async (
   let written: Kept = { count: 0, notes: [] }
 
   try {
-    if (await read($, isBlocked)) {
-      $.ui.toast(UNREAD)
+    const state = await read($, blocked)
+    if (state !== null) {
+      $.ui.toast(state === 'loading' ? LOADING : UNREAD)
 
       return false
     }
@@ -271,6 +294,14 @@ const remove = async ($: EngineInterface, id: string): Promise<void> => {
 // Puts the note after whatever the prompt box holds, never over it, and sends
 // nothing: the person decides when it goes.
 const bring = async ($: EngineInterface, note: Note): Promise<void> => {
+  // Nothing goes into the prompt while changes are off: the note could not
+  // be marked done, and a second press would bring it again.
+  const state = await read($, blocked).catch(() => 'failed' as const)
+  if (state !== null) {
+    $.ui.toast(state === 'loading' ? LOADING : UNREAD)
+
+    return
+  }
   const box = await $.prompt.read()
   const lead = box.text === '' || box.text.endsWith('\n') ? '' : '\n'
   const filled = await $.prompt.fill({ text: `${lead}${note.text}`, mode: 'append' })
@@ -293,11 +324,19 @@ export const register: Register = on => {
   // the conversation without a start: once the swap has landed (kept values
   // included), show the new conversation's newest row and close any edit.
   on('session.load', async ($, e, next) => {
-    const result = await next(e)
+    // Changes are off from before the swap until the new conversation's
+    // notes are loaded; a skipped swap loads the same conversation again.
+    await update($, blocked, () => 'loading').catch(() => undefined)
+    let result: Awaited<ReturnType<typeof next>>
+    try {
+      result = await next(e)
+    } finally {
+      // Loaded whatever the swap did, refused or dismissed included.
+      await restore($).catch(() => undefined)
+    }
     if (typeof result !== 'object' || result === null || 'skip' in result) {
       return result
     }
-    await restore($).catch(() => undefined)
     await update($, editing, () => null).catch(() => undefined)
 
     return result
@@ -305,7 +344,9 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     // The session starts whatever happens here. A kept list has come back
-    // before this runs; a row written after it replaces it.
+    // before this runs; a row written after it replaces it. Changes are off
+    // from the first moment until the notes are loaded.
+    await update($, blocked, () => 'loading').catch(() => undefined)
     try {
       await $.command.register({
         name: 'notes',
