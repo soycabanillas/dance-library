@@ -33,8 +33,9 @@ launchd creates there get a macOS access label (`com.apple.macl`), so after a Ma
 service exits with code 78 every 10 s and the app stays down (MAC-1).
 
 1. Check it's that: `npm run health` from your worktree says the login item writes into the library and last exited
-   with code 78 (or `launchctl print`: `stdout path` in the library, `last exit code = 78`). `ls -la@ "<library>/logs"`
-   shows `com.apple.macl` on the two files.
+   with code 78. The report goes by the plist in `~/Library/LaunchAgents` (what launchd loads at the next login), so
+   it can say so before the loaded service does; `launchctl print` shows the loaded one (`stdout path` in the
+   library, `last exit code = 78`). `ls -la@ "<library>/logs"` shows `com.apple.macl` on the two files.
 2. Tell the user what you found and that the stopgap renames two files and restarts the app. Only with their OK, in
    `<library>/logs`, rename the two files aside (renamed, not deleted; leave `app.log` and `app.1.log` alone), with
    the time in the new name and `-n`, so a second restart on the same day never overwrites the first copy:
