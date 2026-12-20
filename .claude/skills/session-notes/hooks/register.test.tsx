@@ -63,9 +63,11 @@ const engine = (on: On) => {
     isReadGated: true,
     // How many of the next writes of the notes the engine refuses.
     notesRefusals: 0,
+    // Whether the engine refuses to turn changes back on.
+    isUnblockRefused: false,
   }
   on('command.register', async () => {
-    if (box.gate !== null) {
+    if (box.gate !== null && !box.isReadGated) {
       box.atGate()
       await box.gate
     }
@@ -83,6 +85,14 @@ const engine = (on: On) => {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('clock.now', () => ({ value: 1000 }))
   on('state.set', async (_, e, next) => {
+    if (
+      box.isUnblockRefused &&
+      e.plugin === 'session-notes' &&
+      e.key === 'blocked' &&
+      (e.value as unknown) === null
+    ) {
+      return { deny: 'not now' }
+    }
     const isNotes = e.plugin === 'session-notes' && e.key === 'notes'
     if (isNotes && box.notesRefusals > 0) {
       box.notesRefusals -= 1
@@ -752,4 +762,39 @@ test('a change before the load has begun, while /notes is being added, is refuse
 
   expect(early.text).toBe('The note could not be saved.')
   expect(toasts).toEqual(['Notes: still loading the notes; try again in a moment.'])
+})
+
+test('a load whose last step, turning changes back on, is refused ends as a failed load', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  box.isUnblockRefused = true
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const result = await $.command.run(NOTES('x'))
+
+  const failed =
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.'
+  expect(result.text).toBe('The note could not be saved.')
+  expect(toasts).toEqual([failed, failed])
+})
+
+test('"To prompt" while changes are off leaves the prompt as it was', async ($, on) => {
+  const box = engine(on)
+  box.text = 'half a draft'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(NOTES('check the migration'))
+  box.isReadBroken = true
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'bring-1000-0' })
+
+  expect(box.text).toBe('half a draft')
+  expect(stored(box)).toEqual([note('1000-0', 'check the migration')])
+  await ui.unmount()
 })

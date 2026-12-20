@@ -294,6 +294,14 @@ const remove = async ($: EngineInterface, id: string): Promise<void> => {
 // Puts the note after whatever the prompt box holds, never over it, and sends
 // nothing: the person decides when it goes.
 const bring = async ($: EngineInterface, note: Note): Promise<void> => {
+  // Nothing goes into the prompt while changes are off: the note could not
+  // be marked done, and a second press would bring it again.
+  const state = await read($, blocked).catch(() => 'failed' as const)
+  if (state !== null) {
+    $.ui.toast(state === 'loading' ? LOADING : UNREAD)
+
+    return
+  }
   const box = await $.prompt.read()
   const lead = box.text === '' || box.text.endsWith('\n') ? '' : '\n'
   const filled = await $.prompt.fill({ text: `${lead}${note.text}`, mode: 'append' })
@@ -319,8 +327,13 @@ export const register: Register = on => {
     // Changes are off from before the swap until the new conversation's
     // notes are loaded; a skipped swap loads the same conversation again.
     await update($, blocked, () => 'loading').catch(() => undefined)
-    const result = await next(e)
-    await restore($).catch(() => undefined)
+    let result: Awaited<ReturnType<typeof next>>
+    try {
+      result = await next(e)
+    } finally {
+      // Loaded whatever the swap did, refused or dismissed included.
+      await restore($).catch(() => undefined)
+    }
     if (typeof result !== 'object' || result === null || 'skip' in result) {
       return result
     }
