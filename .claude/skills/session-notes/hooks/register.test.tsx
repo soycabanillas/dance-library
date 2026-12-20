@@ -49,6 +49,8 @@ const engine = (on: On) => {
     isRegisterBroken: false,
     opened: 0,
     writes: [] as { value: unknown, lasts: unknown }[],
+    // Writes of the notes that landed.
+    landed: 0,
   }
   on('command.register', () => {
     if (box.isRegisterBroken) {
@@ -64,13 +66,18 @@ const engine = (on: On) => {
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('clock.now', () => ({ value: 1000 }))
-  on('state.set', (_, e, next) => {
-    if (e.plugin === 'session-notes' && e.key === 'notes') {
+  on('state.set', async (_, e, next) => {
+    const isNotes = e.plugin === 'session-notes' && e.key === 'notes'
+    if (isNotes) {
       // A shaped value travels as `{ shape, value }`.
       box.writes.push({ value: (e.value as { value: unknown }).value, lasts: e.lasts })
     }
+    const result = await next(e)
+    if (isNotes && result.value?.isSet === true) {
+      box.landed += 1
+    }
 
-    return next(e)
+    return result
   })
   on('prompt.read', () => ({ value: { text: box.text, cursor: box.text.length } }))
   on('prompt.fill', (_, e) => {
@@ -361,4 +368,36 @@ test('"/notes some idea" says so when the note could not be saved', async ($, on
 
   expect(result.text).toBe('The note could not be saved.')
   expect(box.writes).toEqual([])
+})
+
+test('a change after a damaged list comes back writes the good notes only', async ($, on) => {
+  const box = engine(on)
+  // Answers the damaged list at the kit's own version until a write lands.
+  on('state.get', async (_, e, next) => {
+    const real = await next(e)
+
+    if (real.value === undefined) {
+      return real
+    }
+
+    return e.plugin === 'session-notes' && e.key === 'notes' && box.landed === 0
+      ? {
+          value: {
+            value: {
+              shape: 'notes-3',
+              value: [{ id: '1-0', text: 'good', createdAt: 1, isDone: false }, { text: 7 }],
+            },
+            version: real.value.version,
+          },
+        }
+      : real
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.command.run(NOTES('new one'))
+
+  expect(stored(box)).toEqual([
+    { id: '1-0', text: 'good', createdAt: 1, isDone: false },
+    note('1000-1', 'new one'),
+  ])
 })

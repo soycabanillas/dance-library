@@ -23,12 +23,13 @@ one after each rewind or `/clear`); the notes follow the conversation through th
 
 - A rewind puts back the list as it stood at that point: notes added later go.
 - `/clear` starts an empty list.
-- The list is written into the conversation once per turn, so a note saved after the
-  last answer is kept from the next turn on.
+- The list is written into the conversation once per turn. A note saved after Claude's
+  last answer is shown at once but kept only from the next turn on: quitting the app or
+  rewinding before then loses it.
 
 ## Limits
 
-- It needs the Claude Code build the desktop app ships (2.1.335 when written). An older
+- It needs the Claude Code build the desktop app ships (checked with 2.1.353). An older
   `claude` in a terminal logs "Failed to load hooks for session-notes" and runs without it.
 - The mod API is early access and can change between releases.
 - Notes are plain text in the conversation's transcript: Claude can read that file with
@@ -38,8 +39,8 @@ one after each rewind or `/clear`); the notes follow the conversation through th
 - What is typed in a field and not saved is lost when the app redraws the pane (another
   session opened, a rewind, a `/clear`).
 - A list holds at most 100,000 characters (the engine's limit for a kept value).
-- Notes saved before version 0.2.0 were kept per session id in the mod's store; they are
-  not read any more.
+- Notes saved before version 0.2.0 were kept per session id in the mod's store under
+  `~/.claude`; they are not read any more, but they stay there as plain text.
 
 ## Checking a change
 
