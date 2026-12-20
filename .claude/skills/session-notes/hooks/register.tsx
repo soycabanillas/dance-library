@@ -27,9 +27,10 @@ const notes = atom(
 // field. A session other than the one it was drawn for draws a new one too.
 const saves = atom({ plugin: 'session-notes', key: 'saves' } as const, 0)
 const editing = atom({ plugin: 'session-notes', key: 'editing' } as const, null)
-// The session the note field was drawn for (its store key), or null before
-// the first start.
+// The session the note field was drawn for (its store key), UNKNOWN when its
+// id could not be read, or null before the first start.
 const fieldFor = atom({ plugin: 'session-notes', key: 'fieldFor' } as const, null)
+const UNKNOWN = '?'
 
 // One store key per session, so each session shows its own list.
 const storeKey = async ($: EngineInterface): Promise<string> =>
@@ -125,7 +126,7 @@ const freshStart = async ($: EngineInterface): Promise<void> => {
   if (drawnFor !== null && (current === null || drawnFor !== current)) {
     await update($, saves, count => count + 1).catch(() => undefined)
   }
-  await update($, fieldFor, () => current).catch(() => undefined)
+  await update($, fieldFor, () => current ?? UNKNOWN).catch(() => undefined)
   await Promise.race([
     reload($).catch(() => undefined),
     $.clock.sleep(START_WAIT_MS).catch(() => undefined),

@@ -15,7 +15,7 @@ declare module 'claude-code' {
       saves: number
       /** The id of the note being edited, or null. */
       editing: string | null
-      /** The store key of the session the note field was drawn for, or null before the first start: a field drawn for another session is drawn again. */
+      /** The store key of the session the note field was drawn for, '?' when its id could not be read, or null before the first start: a field drawn for another session (or an unknown one) is drawn again. */
       fieldFor: string | null
     }
   }

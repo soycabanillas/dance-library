@@ -800,3 +800,22 @@ test('the same session started again keeps its note field and reads a list it co
   expect((await ui.find({ type: 'Text', text: /from a/ }))?.text).toBe('from a')
   await ui.unmount()
 })
+
+test('a field drawn while the session id could not be read is drawn again for the next session', async ($, on) => {
+  const box = engine(on, {})
+  on('ui.toast', () => ({ value: undefined }))
+  box.isIdBroken = true
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  box.isIdBroken = false
+  const before = await $.ui.mount(PANE)
+  const fieldA = (await before.find({ type: 'Input' }))?.key
+  await before.unmount()
+  box.session = 'session-b'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+
+  expect(fieldA).toBeDefined()
+  expect((await ui.find({ type: 'Input' }))?.key).not.toBe(fieldA)
+  await ui.unmount()
+})
