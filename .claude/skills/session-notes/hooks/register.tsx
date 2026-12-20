@@ -142,25 +142,28 @@ const prune = async ($: EngineInterface, mine: string): Promise<void> => {
     if (!key.startsWith('list:') || key === mine) {
       continue
     }
-    const held = await $.store.get(key, { isVersioned: true })
-    const changedAt = (held.value as Partial<Stored> | undefined)?.changedAt
-    if (typeof changedAt !== 'number' || now - changedAt > KEEP_MS) {
-      await $.store.delete(key, { ifVersion: held.version })
-    }
+    // One key that fails is left for the next start; the others go on.
+    await (async () => {
+      const held = await $.store.get(key, { isVersioned: true })
+      const changedAt = (held.value as Partial<Stored> | undefined)?.changedAt
+      if (typeof changedAt !== 'number' || now - changedAt > KEEP_MS) {
+        await $.store.delete(key, { ifVersion: held.version })
+      }
+    })().catch(() => undefined)
   }
 }
 
-const GONE = 'Notes: that note was changed or deleted in another session; the list is shown again.'
+const GONE = 'Notes: that note was already brought, changed or deleted; the list is shown again.'
 
-// Resolves to whether the change was saved. `fn` answers null when the change
-// no longer applies (its note was deleted or changed meanwhile): nothing is
-// written, and the list is read again. It is made on the list as it
+// Resolves to 'saved', 'gone' or 'failed'. `fn` answers null when the change
+// no longer applies (its note was brought, deleted or changed meanwhile):
+// nothing is written, the list is read again, and it resolves to 'gone'. It is made on the list as it
 // stands in the store, and written only over that version: on a miss
 // (another session changed it in between) it reads again and tries again.
 const change = async (
   $: EngineInterface,
   fn: (list: Note[]) => Note[] | null,
-): Promise<boolean> => {
+): Promise<'saved' | 'gone' | 'failed'> => {
   try {
     const key = await here($)
     for (let tries = 0; tries < TRIES; tries += 1) {
@@ -174,7 +177,7 @@ const change = async (
         $.ui.toast(GONE)
         await load($)
 
-        return false
+        return 'gone'
       }
       const shown = await read($, notes)
       const revision = Math.max(revisionOf(held.value), shown?.revision ?? 0) + 1
@@ -184,7 +187,7 @@ const change = async (
         landed += 1
         await show($, { notes: list, revision }).catch(() => undefined)
 
-        return true
+        return 'saved'
       }
     }
   } catch {
@@ -193,7 +196,7 @@ const change = async (
   $.ui.toast('Notes: the note could not be saved.')
   await load($).catch(() => undefined)
 
-  return false
+  return 'failed'
 }
 
 // Resolves to whether the note was added and saved.
@@ -204,7 +207,7 @@ const add = async ($: EngineInterface, text: string): Promise<boolean> => {
     return false
   }
   const now = await $.clock.now()
-  const isSaved = await change($, list => {
+  const isSaved = (await change($, list => {
     // Two notes never share an id, even saved in the same millisecond after a
     // delete: the buttons of a note are found by it.
     let serial = list.length
@@ -216,7 +219,7 @@ const add = async ($: EngineInterface, text: string): Promise<boolean> => {
       ...list,
       { id: `${now}-${serial}`, text: trimmed, createdAt: now, isDone: false },
     ]
-  })
+  })) === 'saved'
 
   // Only a saved note empties its field; an unsaved one stays to try again.
   if (isSaved) {
@@ -231,25 +234,39 @@ const add = async ($: EngineInterface, text: string): Promise<boolean> => {
 const rewrite = async (
   $: EngineInterface,
   id: string,
+  from: string,
   text: string,
 ): Promise<void> => {
   const trimmed = text.trim()
 
-  if (
-    trimmed !== '' &&
-    !(await change($, list =>
-      list.some(one => one.id === id)
-        ? list.map(one => (one.id === id ? { ...one, text: trimmed } : one))
-        : null,
-    ))
-  ) {
-    return
+  if (trimmed !== '') {
+    // A note deleted meanwhile keeps the rewrite as a new note.
+    let isGone = false
+    const now = await $.clock.now()
+    const result = await change($, list => {
+      const stored = list.find(one => one.id === id)
+      isGone = stored === undefined
+      // Rewritten elsewhere since the edit began: refused, nothing overwritten.
+      if (stored !== undefined && stored.text !== from) {
+        return null
+      }
+
+      return isGone
+        ? [...list, { id: `${now}-${list.length}-edit`, text: trimmed, createdAt: now, isDone: false }]
+        : list.map(one => (one.id === id ? { ...one, text: trimmed } : one))
+    })
+    if (result !== 'saved') {
+      return
+    }
+    if (isGone) {
+      $.ui.toast('Notes: that note was deleted meanwhile; your text is saved as a new note.')
+    }
   }
   await update($, editing, () => null)
 }
 
 const remove = async ($: EngineInterface, id: string): Promise<void> => {
-  if (await change($, list => list.filter(one => one.id !== id))) {
+  if ((await change($, list => list.filter(one => one.id !== id))) === 'saved') {
     await update($, editing, now => (now === id ? null : now))
   }
 }
@@ -263,12 +280,12 @@ const bring = async ($: EngineInterface, note: Note): Promise<void> => {
   // presses, or a pane another session changed, never bring it twice.
   const mark = (isDone: boolean) =>
     change($, list =>
-      list.some(one => one.id === note.id && one.isDone !== isDone)
+      list.some(one => one.id === note.id && one.isDone !== isDone && one.text === note.text)
         ? list.map(one => (one.id === note.id ? { ...one, isDone } : one))
         : null,
     )
 
-  if (!(await mark(true))) {
+  if ((await mark(true)) !== 'saved') {
     return
   }
   // `unanswered`: the text may be in the box, so the note stays done.
@@ -285,11 +302,12 @@ const bring = async ($: EngineInterface, note: Note): Promise<void> => {
     )
 
   if (!isBrought) {
-    $.ui.toast(
-      (await mark(false))
-        ? 'Notes: the note could not be put in the prompt box; it stays in the list.'
-        : 'Notes: the note was not brought to the prompt, but is marked as brought; press "Pending again".',
-    )
+    const back = await mark(false)
+    if (back === 'saved') {
+      $.ui.toast('Notes: the note could not be put in the prompt box; it stays in the list.')
+    } else if (back === 'failed') {
+      $.ui.toast('Notes: the note was not brought to the prompt, but is marked as brought; press "Pending again".')
+    }
   }
 }
 
@@ -394,7 +412,7 @@ export const register: Register = on => {
                 submitLabel="save"
                 rows={3}
                 autoFocus
-                onSubmit={text => rewrite($, note.id, text)}
+                onSubmit={text => rewrite($, note.id, note.text, text)}
               />
               <Box gap={1}>
                 <Button

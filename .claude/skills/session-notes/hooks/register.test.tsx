@@ -718,7 +718,12 @@ test('"To prompt" whose note cannot be put back as pending says to press "Pendin
 
 test('"To prompt" pressed twice brings the note once', async ($, on) => {
   const box = engine(on)
-  on('ui.toast', () => ({ value: undefined }))
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
   await $.session.start(START)
   await $.command.run(NOTES('once'))
 
@@ -727,10 +732,11 @@ test('"To prompt" pressed twice brings the note once', async ($, on) => {
 
   expect(box.text).toBe('once')
   expect(stored(box)).toEqual([note('1000-0', 'once', true)])
+  expect(toasts).toEqual(['Notes: that note was already brought, changed or deleted; the list is shown again.'])
   await ui.unmount()
 })
 
-test('an edit of a note another session deleted is not saved, and says so', async ($, on) => {
+test('an edit of a note another session deleted is saved as a new note, and says so', async ($, on) => {
   const box = engine(on)
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
@@ -747,7 +753,47 @@ test('an edit of a note another session deleted is not saved, and says so', asyn
 
   await ui.input({ key: 'edit-1000-0', text: 'my rewrite', kind: 'submit' })
 
-  expect(toasts).toEqual(['Notes: that note was changed or deleted in another session; the list is shown again.'])
-  expect(stored(box)).toEqual([])
+  expect(toasts).toEqual(['Notes: that note was deleted meanwhile; your text is saved as a new note.'])
+  expect(stored(box)).toEqual([note('1000-0-edit', 'my rewrite')])
+  expect(await ui.find({ type: 'Input', key: 'edit-1000-0' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('"To prompt" of a note rewritten elsewhere brings nothing and shows the list again', async ($, on) => {
+  const box = engine(on)
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start(START)
+  await $.command.run(NOTES('call Ana'))
+  const ui = await $.ui.mount(PANE)
+  const held = box.store.get(KEY)
+  box.store.set(KEY, {
+    value: { notes: [note('1000-0', 'call Ana at 5pm')], changedAt: 1000, revision: 9 },
+    version: (held?.version ?? 0) + 1,
+  })
+
+  await ui.press({ key: 'bring-1000-0' })
+
+  expect(box.text).toBe('')
+  expect(stored(box)).toEqual([note('1000-0', 'call Ana at 5pm')])
+  expect((await ui.find({ type: 'Text', text: /5pm/ }))?.text).toBe('call Ana at 5pm')
+  await ui.unmount()
+})
+
+test('an edit of a note rewritten elsewhere since it began overwrites nothing', async ($, on) => {
+  const box = engine(on)
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start(START)
+  await $.command.run(NOTES('v1'))
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'edit-button-1000-0' })
+  const held = box.store.get(KEY)
+  box.store.set(KEY, {
+    value: { notes: [note('1000-0', 'v2')], changedAt: 1000, revision: 9 },
+    version: (held?.version ?? 0) + 1,
+  })
+
+  await ui.input({ key: 'edit-1000-0', text: 'v3', kind: 'submit' })
+
+  expect(stored(box)).toEqual([note('1000-0', 'v2')])
   await ui.unmount()
 })
