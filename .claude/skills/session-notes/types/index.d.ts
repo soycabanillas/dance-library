@@ -11,8 +11,8 @@ declare module 'claude-code' {
     'session-notes': {
       /** The store key of this session's list (its sidebar session's, else its folder's); null until the start found it. */
       place: string | null
-      /** The list as last read from the store or written to it, for drawing; the store holds it. */
-      notes: Note[]
+      /** The list as last read from the store or written to it, for drawing, with the store version it stood at; the store holds it. */
+      shown: { notes: Note[]; version: number }
       /** How many notes were saved: the new-note field's key, so a save draws an empty field. */
       saves: number
       /** The id of the note being edited, or null. */

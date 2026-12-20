@@ -19,8 +19,9 @@ environment does that for you, so a new session is one click.
   answer Claude's questions and say "merge" from there. The Mac must be on, with Claude Desktop open.
 - **Notes:** the **Notes** button above the prompt box (or `/notes`) opens a notes pane for the session. Write an idea
   down while Claude works, then press **To prompt** to put it in the message box when you're ready; nothing in it
-  is sent to Claude until you send it. `/notes some idea` saves one without opening the pane. The notes go with the
-  conversation: a rewind brings back the list as it stood at that point, and `/clear` starts an empty one. It is a
+  is sent to Claude until you send it. `/notes some idea` saves one without opening the pane. The notes belong to the
+  session in the sidebar: a rewind or `/clear` keeps them all, whatever branch or pull request the session is on
+  (in a terminal, they belong to the folder). It is a
   plug-in in `.claude/skills/session-notes/` (its README has the limits).
 
 The labels can move between app versions; the steps stay the same.

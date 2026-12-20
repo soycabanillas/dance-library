@@ -30,8 +30,19 @@ const TRIES = 5
 // The store key of this session's list; null until the start found it.
 const place = atom({ plugin: 'session-notes', key: 'place' } as const, null as string | null)
 
-// The list as last read or written, for drawing.
-const notes = atom({ plugin: 'session-notes', key: 'notes' } as const, [] as Note[])
+// The list as last read or written, for drawing, with the store version it
+// stood at: an older read or write never replaces a newer one.
+type Shown = { notes: Note[]; version: number }
+const notes = atom({ plugin: 'session-notes', key: 'shown' } as const, { notes: [], version: 0 } as Shown)
+
+const show = ($: EngineInterface, next: Shown) =>
+  update($, notes, current => (next.version >= current.version ? next : current))
+
+const drawn = async ($: EngineInterface): Promise<Note[]> => {
+  const current = await read($, notes)
+
+  return Array.isArray(current?.notes) ? current.notes : []
+}
 
 // A save draws the new-note field under another key: a field keeps what the
 // person typed until another one is drawn, so the old text goes with the old
@@ -63,7 +74,9 @@ const clean = (value: unknown): Note[] => {
 }
 
 const keyOf = async ($: EngineInterface): Promise<string> => {
-  const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID').catch(() => undefined)
+  // Unset outside the app. A read that fails throws: guessing the folder
+  // would put this session's notes where the next one never looks.
+  const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
 
   return host !== undefined && host !== '' ? `list:session:${host}` : `list:folder:${await $.session.root()}`
 }
@@ -85,8 +98,8 @@ const UNREAD = 'Notes: the notes could not be read; try again in a moment.'
 // Reads the list from the store and shows it. Resolves to whether it could.
 const load = async ($: EngineInterface): Promise<boolean> => {
   try {
-    const list = clean(await $.store.get(await here($)))
-    await update($, notes, () => list)
+    const held = await $.store.get(await here($), { isVersioned: true })
+    await show($, { notes: clean(held.value), version: held.version })
 
     return true
   } catch {
@@ -96,11 +109,16 @@ const load = async ($: EngineInterface): Promise<boolean> => {
   }
 }
 
-// Drops the lists nobody changed in KEEP_MS. Best effort: a list changed
+// Drops the lists nobody changed in KEEP_MS, and the lists of version 0.1
+// (keys starting `notes:`), which nothing reads. Best effort: a list changed
 // meanwhile stays, and a failure leaves them for the next start.
 const prune = async ($: EngineInterface, mine: string): Promise<void> => {
   const now = await $.clock.now()
   for (const key of await $.store.keys()) {
+    if (key.startsWith('notes:')) {
+      await $.store.delete(key)
+      continue
+    }
     if (!key.startsWith('list:') || key === mine) {
       continue
     }
@@ -123,11 +141,15 @@ const change = async (
     const key = await here($)
     for (let tries = 0; tries < TRIES; tries += 1) {
       const held = await $.store.get(key, { isVersioned: true })
-      const list = fn(clean(held.value))
+      // A list this session shows that is gone from the store was dropped
+      // as unchanged for 180 days by another session's start: the change is
+      // made on what is shown, so those notes come back with it.
+      const before = held.version === 0 ? await drawn($) : clean(held.value)
+      const list = fn(before)
       const stored: Stored = { notes: list, changedAt: await $.clock.now() }
       const written = await $.store.set(key, stored, { ifVersion: held.version })
       if (written.isSet) {
-        await update($, notes, () => list).catch(() => undefined)
+        await show($, { notes: list, version: written.version }).catch(() => undefined)
 
         return true
       }
@@ -269,7 +291,7 @@ export const register: Register = on => {
       return next(e)
     }
     const { Box, Button } = $.ui.resolve(e)
-    const pending = (await read($, notes)).filter(note => !note.isDone).length
+    const pending = (await drawn($)).filter(note => !note.isDone).length
 
     return (
       <Box>
@@ -285,7 +307,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Input, Text } = $.ui.resolve(e)
-    const list = await read($, notes)
+    const list = await drawn($)
     const fieldKey = `new-note-${await read($, saves)}`
     const edited = await read($, editing)
     const pending = list.filter(note => !note.isDone)

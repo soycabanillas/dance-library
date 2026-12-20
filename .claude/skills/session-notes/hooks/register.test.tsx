@@ -58,6 +58,7 @@ const engine = (on: On) => {
     writes: 0,
     isReadBroken: false,
     isWriteBroken: false,
+    isHostBroken: false,
     // Run once before the next conditional write lands: another session's change.
     before: null as (() => void) | null,
   }
@@ -75,7 +76,13 @@ const engine = (on: On) => {
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('clock.now', () => ({ value: box.now }))
-  on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_HOST_SESSION_ID' ? box.host : undefined }))
+  on('env.get', (_, e) => {
+    if (box.isHostBroken) {
+      throw new Error('not now')
+    }
+
+    return { value: e.name === 'CLAUDE_CODE_HOST_SESSION_ID' ? box.host : undefined }
+  })
   on('session.root', () => ({ value: '/work/tree' }))
   on('store.get', (_, e) => {
     if (box.isReadBroken) {
@@ -486,7 +493,7 @@ test('"/notes" reads the list again before opening the pane', async ($, on) => {
   await ui.unmount()
 })
 
-test('a start drops the lists nobody changed in 180 days, and only those', async ($, on) => {
+test('a start drops the lists nobody changed in 180 days and those of 0.1, and only those', async ($, on) => {
   const box = engine(on)
   const DAY = 24 * 60 * 60 * 1000
   box.now = 400 * DAY
@@ -495,12 +502,13 @@ test('a start drops the lists nobody changed in 180 days, and only those', async
   box.store.set('list:session:local_recent', list(300 * DAY))
   box.store.set('list:session:local_broken', { value: 'nonsense', version: 1 })
   box.store.set(KEY, list(1))
-  box.store.set('notes:something-else', { value: [], version: 1 })
+  box.store.set('notes:old-0.1-session', { value: [], version: 1 })
+  box.store.set('something-else', { value: 1, version: 1 })
 
   await $.session.start(START)
 
   expect([...box.store.keys()].sort()).toEqual(
-    [KEY, 'list:session:local_recent', 'notes:something-else'].sort(),
+    [KEY, 'list:session:local_recent', 'something-else'].sort(),
   )
 })
 
@@ -516,4 +524,57 @@ test('a change after a damaged list comes back writes the good notes only', asyn
   await $.command.run(NOTES('new'))
 
   expect(stored(box)).toEqual([{ ...note('1-0', 'good'), createdAt: 1 }, note('1000-1', 'new')])
+})
+
+test('a sidebar session id that cannot be read is said so, and nothing goes to the folder', async ($, on) => {
+  const box = engine(on)
+  box.isHostBroken = true
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  await $.session.start(START)
+  box.isHostBroken = false
+
+  await $.command.run(NOTES('later'))
+
+  expect(toasts).toEqual(['Notes: the notes could not be read; try again in a moment.'])
+  expect(stored(box)).toEqual([note('1000-0', 'later')])
+  expect(box.store.has('list:folder:/work/tree')).toBe(false)
+})
+
+test('a list kept with the conversation by version 0.2 is not drawn', async ($, on) => {
+  engine(on)
+  on('state.get', { plugin: 'session-notes', key: /^notes$/ }, () => ({
+    value: { value: { shape: 'notes-4', value: { count: 1, notes: [note('1-0', 'old')] } }, version: 1 },
+  }))
+  await $.session.start(START)
+
+  const band = await $.ui.mount(BAND)
+  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes')
+  await band.unmount()
+})
+
+test('a list dropped by another session while this one shows it comes back with the next change', async ($, on) => {
+  const box = engine(on)
+  box.store.set(KEY, { value: { notes: [note('1000-0', 'old idea')], changedAt: 1 }, version: 4 })
+  await $.session.start(START)
+  box.store.delete(KEY)
+
+  await $.command.run(NOTES('new idea'))
+
+  expect(stored(box)).toEqual([note('1000-0', 'old idea'), note('1000-1', 'new idea')])
+})
+
+test('of two changes, the pane keeps the newer list whichever lands last', async ($, on) => {
+  const box = engine(on)
+  await $.session.start(START)
+  await Promise.all([$.command.run(NOTES('first')), $.command.run(NOTES('second'))])
+
+  const band = await $.ui.mount(BAND)
+  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (2)')
+  await band.unmount()
+  expect(stored(box)).toEqual([note('1000-0', 'first'), note('1000-1', 'second')])
 })
