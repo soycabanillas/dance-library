@@ -30,8 +30,7 @@ the sidebar session to Claude Code, and the notes are kept under that name:
 - They are kept in the mod's own store under `~/.claude/plugins/store/`, never in the
   repository. Every change is made on the list as it stands there, so two sessions that
   share a list (or a session reopened while the old one ends) never undo each other's change.
-- A list nobody changed in 180 days is dropped at the next start of any session, and so
-  are the notes of version 0.1 (kept per Claude Code session), which nothing reads.
+- A list nobody changed in 180 days is dropped at the next start of any session.
 
 ## Limits
 
@@ -46,9 +45,11 @@ the sidebar session to Claude Code, and the notes are kept under that name:
   session opened, a rewind, a `/clear`).
 - A change another session makes to a shared list shows here at the next `/notes`, start or
   change.
-- The store holds at most 4 MiB of notes, all sessions together; past that, a change says
-  it could not be saved.
-- Notes saved by version 0.2 were kept with the conversation and are not read any more.
+- The store holds at most 4 MiB, all sessions together (the notes of version 0.1 below
+  included); past that, a change says it could not be saved.
+- Notes saved by version 0.2 were kept with the conversation and are not read any more;
+  they stay in the conversation's transcript. Those of version 0.1 (kept per Claude Code
+  session, under keys starting `notes:`) stay in the store as plain text, unread.
 
 ## Checking a change
 

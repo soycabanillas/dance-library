@@ -42,6 +42,10 @@ const place = atom({ plugin: 'session-notes', key: 'place' } as const, null as s
 type Shown = { notes: Note[]; revision: number }
 const notes = atom({ plugin: 'session-notes', key: 'shown' } as const, { notes: [], revision: 0 } as Shown)
 
+// How many changes of this session have landed: a load that read the store
+// before one of them landed does not draw over it.
+const landed = atom({ plugin: 'session-notes', key: 'landed' } as const, 0)
+
 const show = ($: EngineInterface, next: Shown) =>
   update($, notes, current => (next.revision >= (current?.revision ?? 0) ? next : current))
 
@@ -111,8 +115,9 @@ const UNREAD = 'Notes: the notes could not be read; try again in a moment.'
 // Reads the list from the store and shows it. Resolves to whether it could.
 const load = async ($: EngineInterface): Promise<boolean> => {
   try {
+    const before = await read($, landed)
     const held = await $.store.get(await here($), { isVersioned: true })
-    if (held.version !== 0) {
+    if (held.version !== 0 && (await read($, landed)) === before) {
       await update($, notes, () => ({ notes: clean(held.value), revision: revisionOf(held.value) }))
     }
 
@@ -124,16 +129,12 @@ const load = async ($: EngineInterface): Promise<boolean> => {
   }
 }
 
-// Drops the lists nobody changed in KEEP_MS, and the lists of version 0.1
-// (keys starting `notes:`), which nothing reads. Best effort: a list changed
-// meanwhile stays, and a failure leaves them for the next start.
+// Drops the lists nobody changed in KEEP_MS. Best effort: a list changed
+// meanwhile stays, and a failure leaves them for the next start. The notes
+// of version 0.1 (keys starting `notes:`) are left as they are.
 const prune = async ($: EngineInterface, mine: string): Promise<void> => {
   const now = await $.clock.now()
   for (const key of await $.store.keys()) {
-    if (key.startsWith('notes:')) {
-      await $.store.delete(key)
-      continue
-    }
     if (!key.startsWith('list:') || key === mine) {
       continue
     }
@@ -166,6 +167,7 @@ const change = async (
       const stored: Stored = { notes: list, changedAt: await $.clock.now(), revision }
       const written = await $.store.set(key, stored, { ifVersion: held.version })
       if (written.isSet) {
+        await update($, landed, count => count + 1).catch(() => undefined)
         await show($, { notes: list, revision }).catch(() => undefined)
 
         return true
@@ -247,13 +249,25 @@ const bring = async ($: EngineInterface, note: Note): Promise<void> => {
   if (!(await mark(true))) {
     return
   }
-  const box = await $.prompt.read()
-  const lead = box.text === '' || box.text.endsWith('\n') ? '' : '\n'
-  const filled = await $.prompt.fill({ text: `${lead}${note.text}`, mode: 'append' })
+  // `unanswered`: the text may be in the box, so the note stays done.
+  const isBrought = await $.prompt
+    .read()
+    .then(box => {
+      const lead = box.text === '' || box.text.endsWith('\n') ? '' : '\n'
 
-  if (!filled.isFilled) {
-    $.ui.toast('The prompt box is busy: the note stays in the list.')
-    await mark(false)
+      return $.prompt.fill({ text: `${lead}${note.text}`, mode: 'append' })
+    })
+    .then(
+      filled => filled.isFilled || filled.refusal === 'unanswered',
+      () => false,
+    )
+
+  if (!isBrought) {
+    $.ui.toast(
+      (await mark(false))
+        ? 'The prompt box is busy: the note stays in the list.'
+        : 'Notes: the note was not brought to the prompt, but is marked as brought; press "Pending again".',
+    )
   }
 }
 

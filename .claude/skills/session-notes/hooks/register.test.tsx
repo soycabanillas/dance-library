@@ -59,6 +59,9 @@ const engine = (on: On) => {
     isReadBroken: false,
     isWriteBroken: false,
     isHostBroken: false,
+    isPromptBroken: false,
+    // When set, the next versioned read answers only once it resolves.
+    readGate: null as Promise<void> | null,
     // Run once before the next conditional write lands: another session's change.
     before: null as (() => void) | null,
   }
@@ -84,11 +87,16 @@ const engine = (on: On) => {
     return { value: e.name === 'CLAUDE_CODE_HOST_SESSION_ID' ? box.host : undefined }
   })
   on('session.root', () => ({ value: '/work/tree' }))
-  on('store.get', (_, e) => {
+  on('store.get', async (_, e) => {
     if (box.isReadBroken) {
       throw new Error('locked')
     }
     const held = box.store.get(e.key) ?? { value: undefined, version: 0 }
+    const gate = e.isVersioned === true ? box.readGate : null
+    if (gate !== null) {
+      box.readGate = null
+      await gate
+    }
 
     return e.isVersioned === true ? held : { value: held.value }
   })
@@ -118,7 +126,13 @@ const engine = (on: On) => {
     return { value: { isDeleted: true, version } }
   })
   on('store.keys', () => ({ value: [...box.store.keys()] }))
-  on('prompt.read', () => ({ value: { text: box.text, cursor: box.text.length } }))
+  on('prompt.read', () => {
+    if (box.isPromptBroken) {
+      throw new Error('no box')
+    }
+
+    return { value: { text: box.text, cursor: box.text.length } }
+  })
   on('prompt.fill', (_, e) => {
     if (box.isBusy) {
       return { isFilled: false, text: box.text, cursor: box.text.length }
@@ -494,7 +508,7 @@ test('"/notes" reads the list again before opening the pane', async ($, on) => {
   await ui.unmount()
 })
 
-test('a start drops the lists nobody changed in 180 days and those of 0.1, and only those', async ($, on) => {
+test('a start drops the lists nobody changed in 180 days, and only those', async ($, on) => {
   const box = engine(on)
   const DAY = 24 * 60 * 60 * 1000
   box.now = 400 * DAY
@@ -509,7 +523,7 @@ test('a start drops the lists nobody changed in 180 days and those of 0.1, and o
   await $.session.start(START)
 
   expect([...box.store.keys()].sort()).toEqual(
-    [KEY, 'list:session:local_recent', 'something-else'].sort(),
+    [KEY, 'list:session:local_recent', 'notes:old-0.1-session', 'something-else'].sort(),
   )
 })
 
@@ -608,6 +622,9 @@ test('a list dropped while this session shows it stays shown after /notes, and c
   box.store.delete(KEY)
 
   await $.command.run(NOTES(''))
+  const band = await $.ui.mount(BAND)
+  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (1)')
+  await band.unmount()
   await $.command.run(NOTES('new idea'))
 
   expect(stored(box)).toEqual([note('1000-0', 'old idea'), note('1000-1', 'new idea')])
@@ -626,5 +643,44 @@ test('"To prompt" leaves the prompt as it was when the note cannot be marked don
 
   expect(box.text).toBe('draft')
   expect(stored(box)).toEqual([note('1000-0', 'later')])
+  await ui.unmount()
+})
+
+test('a /notes that read the list before a change landed does not draw over it', async ($, on) => {
+  const box = engine(on)
+  await $.session.start(START)
+  // The read of /notes waits until the change has landed.
+  let release = () => {}
+  const held = new Promise<void>(resolve => {
+    release = resolve
+  })
+  box.readGate = held
+  const opening = $.command.run(NOTES(''))
+  await $.command.run(NOTES('in between'))
+  release()
+  await opening
+
+  const band = await $.ui.mount(BAND)
+  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (1)')
+  await band.unmount()
+})
+
+test('"To prompt" whose prompt box cannot be read puts the note back as pending', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  await $.session.start(START)
+  await $.command.run(NOTES('later'))
+  box.isPromptBroken = true
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'bring-1000-0' })
+
+  expect(stored(box)).toEqual([note('1000-0', 'later')])
+  expect(toasts).toEqual(['The prompt box is busy: the note stays in the list.'])
   await ui.unmount()
 })
