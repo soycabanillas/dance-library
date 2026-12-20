@@ -34,7 +34,7 @@ async function prepared(): Promise<string> {
 }
 
 describe('cutting clips', () => {
-  it('CLP-1: parts are validated (order, range, 0.5 s minimum) and a video is cut only once at a time', async () => {
+  it('CLP-1.2, CLP-1.3: parts are validated (order, range, 0.5 s minimum) and a video is cut only once at a time', async () => {
     h = await createHarness({ startQueue: true });
     const id = await importTestVideo(h, 'v', { seconds: 4 });
     await h.ctx.services.queue.stop(); // keep the clip job waiting, to check the second request
@@ -59,7 +59,7 @@ describe('cutting clips', () => {
     );
   });
 
-  it('CLP-1, CLP-2: each part becomes a new frame-exact video with the original metadata and shifted markers', async () => {
+  it('CLP-1.4, CLP-2.1, CLP-2.2: each part becomes a new frame-exact video with the original metadata and shifted markers', async () => {
     h = await createHarness({ startQueue: true });
     const id = await prepared();
     await h.api('POST', `/api/videos/${id}/clips`, {
@@ -98,7 +98,7 @@ describe('cutting clips', () => {
     expect((await h.api<VideoPage>('GET', '/api/videos?q=herrang')).total).toBe(2);
   });
 
-  it('CLP-3: the original goes to the trash (clipped) and its clips take its place in the practice list', async () => {
+  it('CLP-3.1, CLP-3.2, PRC-1.4: the original goes to the trash (clipped) and its clips take its place in the practice list', async () => {
     h = await createHarness({ startQueue: true });
     const before = makeVideo(h, 'Before');
     const id = await prepared();
@@ -127,7 +127,7 @@ describe('cutting clips', () => {
 });
 
 describe('trash', () => {
-  it('CLP-4: deleting moves to the trash with days left; restore brings the video back', async () => {
+  it('CLP-4.1, CLP-4.2, CLP-4.5: deleting moves to the trash with days left; restore brings the video back', async () => {
     h = await createHarness({ clock: 'fake' });
     const clock = h.clock as FakeClock;
     const id = makeVideo(h, 'Oops', { thumb_version: 1 });
@@ -149,7 +149,7 @@ describe('trash', () => {
     expect((await h.api<VideoPage>('GET', '/api/videos')).total).toBe(1);
   });
 
-  it('CLP-4: items are deleted for good after 30 days, with their files', async () => {
+  it('CLP-4.3: items are deleted for good after 30 days, with their files', async () => {
     h = await createHarness({ clock: 'fake', startQueue: true });
     const clock = h.clock as FakeClock;
     const id = await importTestVideo(h, 'old');
@@ -166,7 +166,7 @@ describe('trash', () => {
     expect((await detail(keep)).title).toBe('Keep');
   });
 
-  it('CLP-4: the purge also runs when the app starts', async () => {
+  it('CLP-4.3: the purge also runs when the app starts', async () => {
     h = await createHarness({ clock: 'fake' });
     const clock = h.clock as FakeClock;
     const id = makeVideo(h, 'Old');
@@ -177,7 +177,7 @@ describe('trash', () => {
     await h.ctx.stopBackground();
   });
 
-  it('CLP-4: "Empty now" deletes everything in the trash, including kept-as-link files', async () => {
+  it('CLP-4.4: "Empty now" deletes everything in the trash, including kept-as-link files', async () => {
     h = await createHarness({ startQueue: true });
     h.downloader.videoSeconds = 1;
     await h.api('POST', '/api/add', {

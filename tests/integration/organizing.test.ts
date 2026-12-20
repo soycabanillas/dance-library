@@ -60,7 +60,7 @@ describe('categories', () => {
     ]);
   });
 
-  it('ORG-3.1: "Uncategorized" in a group lists videos without a value in that group only', async () => {
+  it('ORG-3.1, CLP-4.5: "Uncategorized" in a group lists videos without a value in that group only', async () => {
     const a = makeVideo(h, 'A');
     const b = makeVideo(h, 'B');
     makeVideo(h, 'C');
@@ -249,7 +249,7 @@ describe('details', () => {
 });
 
 describe('bulk edit', () => {
-  it('ORG-7.1: add/remove values and tags, add to practice and delete for many videos at once', async () => {
+  it('ORG-7.1, CLP-4.5: add/remove values and tags, add to practice and delete for many videos at once', async () => {
     const a = makeVideo(h, 'A');
     const b = makeVideo(h, 'B');
     const c = makeVideo(h, 'C');

@@ -123,7 +123,7 @@ describe('switching between link and download', () => {
     await h.api('POST', `/api/videos/${id}/download`, undefined, 400);
   });
 
-  it('LNK-5.3, LNK-5.4, LNK-5.5: Keep as link only moves the file to the trash, keeps metadata, and restoring makes it local again', async () => {
+  it('LNK-5.3, LNK-5.4, LNK-5.5, CLP-4.2: Keep as link only moves the file to the trash, keeps metadata, and restoring makes it local again', async () => {
     const id = await addOne('https://www.youtube.com/watch?v=chapter0006', 'download');
     await h.api('PUT', `/api/videos/${id}/tags`, { tags: ['keep'] });
     const d = await h.api<VideoDetail>('POST', `/api/videos/${id}/keep-link-only`);

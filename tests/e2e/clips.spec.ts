@@ -7,7 +7,7 @@ const setTime = (page: Page, t: number) =>
     v.currentTime = to;
   }, t);
 
-test('CLP-1, CLP-2, CLP-3: cut two clips in the editor; the original goes to the trash', async ({
+test('CLP-1.1, CLP-2, CLP-3: cut two clips in the editor; the original goes to the trash', async ({
   page,
   request,
 }) => {

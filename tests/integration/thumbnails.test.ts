@@ -15,7 +15,7 @@ afterEach(async () => {
 const detail = (id: string) => h.api<VideoDetail>('GET', `/api/videos/${id}`);
 
 describe('thumbnails', () => {
-  it('THM-1: a processed video has a thumbnail taken at 10% of its length', async () => {
+  it('THM-1.1: a processed video has a thumbnail taken at 10% of its length', async () => {
     const id = await importTestVideo(h, 'thumb', { seconds: 10, width: 1280, height: 720 });
     const d = await detail(id);
     expect(existsSync(h.ctx.paths.thumb(id))).toBe(true);
@@ -26,7 +26,7 @@ describe('thumbnails', () => {
     expect(img.video).toMatchObject({ width: 640, height: 360 });
   });
 
-  it('THM-1: "Use this frame" replaces the thumbnail with the frame at that time', async () => {
+  it('THM-1.2: "Use this frame" replaces the thumbnail with the frame at that time', async () => {
     const id = await importTestVideo(h, 'useframe', { seconds: 4 });
     const before = statSync(h.ctx.paths.thumb(id)).mtimeMs;
     const d = await h.api<VideoDetail>('POST', `/api/videos/${id}/thumbnail`, { timeMs: 3200 });
@@ -35,7 +35,7 @@ describe('thumbnails', () => {
     expect(statSync(h.ctx.paths.thumb(id)).mtimeMs).toBeGreaterThanOrEqual(before);
   });
 
-  it('THM-1: 12 frames spread across the video can be picked as the thumbnail', async () => {
+  it('THM-1.3, THM-1.4: 12 frames spread across the video can be picked as the thumbnail', async () => {
     const id = await importTestVideo(h, 'frames', { seconds: 4 });
     const { frames } = await h.api<{ frames: { timeMs: number; url: string }[] }>(
       'POST',
@@ -53,7 +53,7 @@ describe('thumbnails', () => {
     expect(d.thumbTimeMs).toBe(frames[5]!.timeMs);
   });
 
-  it('THM-1: linked videos without a file cannot take frames', async () => {
+  it('thumbnails: linked videos without a file cannot take frames', async () => {
     const id = h.ctx.services.videos.create({ kind: 'linked', status: 'linked', title: 'L' });
     await h.api('POST', `/api/videos/${id}/thumbnail`, { timeMs: 0 }, 400);
     await h.api('POST', `/api/videos/${id}/frames`, undefined, 400);
@@ -61,7 +61,7 @@ describe('thumbnails', () => {
 });
 
 describe('hover previews', () => {
-  it('THM-2: a processed video gets a 4 s preview from 25% in; short videos from 0', async () => {
+  it('THM-2.1: a processed video gets a 4 s preview from 25% in; short videos from 0', async () => {
     const long = await importTestVideo(h, 'long', { seconds: 12 });
     const short = await importTestVideo(h, 'short', { seconds: 2 });
     const dl = await detail(long);
@@ -77,7 +77,7 @@ describe('hover previews', () => {
     expect((await streams(h.ctx.paths.preview(short))).durationMs).toBeLessThan(2600);
   });
 
-  it('THM-2: a custom start and length regenerates the preview; lengths outside 2–8 s are rejected', async () => {
+  it('THM-2.3, THM-2.4: a custom start and length regenerates the preview; lengths outside 2–8 s are rejected', async () => {
     const id = await importTestVideo(h, 'custom', { seconds: 12 });
     await h.api('POST', `/api/videos/${id}/preview`, { startMs: 1000, durationMs: 6000 });
     await h.drain();
@@ -90,7 +90,7 @@ describe('hover previews', () => {
     await h.api('POST', `/api/videos/${id}/preview`, { startMs: 0, durationMs: 9000 }, 400);
   });
 
-  it('THM-3: previews are silent, at most 400 px on the long side, and a 4 s preview is under 250 KB', async () => {
+  it('THM-2.1, THM-3.1: previews are silent, at most 400 px on the long side, and a 4 s preview is under 250 KB', async () => {
     const id = await importTestVideo(h, 'small', { seconds: 10, width: 1920, height: 1080 });
     const p = await streams(h.ctx.paths.preview(id));
     expect(p.audio).toBeNull();

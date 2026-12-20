@@ -79,7 +79,7 @@ describe('filters', () => {
     expect(await sorted(`tags=swingout&values=${V.social}`)).toEqual([]);
   });
 
-  it('BRW-2.5, BRW-2.6: views All and New; trashed videos never appear; type filter', async () => {
+  it('BRW-2.5, BRW-2.6, CLP-4.5: views All and New; trashed videos never appear; type filter', async () => {
     const a = makeVideo(h, 'Categorized');
     makeVideo(h, 'New one');
     const t = makeVideo(h, 'Trashed');
