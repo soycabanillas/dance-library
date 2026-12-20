@@ -163,7 +163,7 @@ tag). [docs/runbook.md](docs/runbook.md) lists every procedure, from a new featu
 | `npm run trace`                        | Check every requirement ID (or numbered criterion) has a test (`trace:report` writes a matrix) |
 | `npm run check:titles-only`            | Check a branch changed existing tests only in their titles (when numbering criteria)           |
 | `npm run migrations:lock`              | Record the checksum of a new database migration                                                |
-| `npm run health`                       | Read-only report on the running app: version, backups, disk, tools, log errors                 |
+| `npm run health`                       | Read-only report on the running app: login item, version, backups, disk, tools, log errors     |
 | `npm run deploy`                       | Deploy `main` to the running app (main checkout, after a merge; see the runbook)               |
 | `npm run rollback`                     | Go back to the previous version (asks about the database when needed)                          |
 

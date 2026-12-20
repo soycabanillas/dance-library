@@ -1,12 +1,41 @@
 // Read-only health report of the app running on this Mac (docs/runbook.md › Monthly health check):
 //   npm run health
-// Asks the running app (GET only), reads its log files and lists the release tags. Changes nothing.
+// Asks the running app (GET only), asks launchd about the login item (`launchctl print`, read only), reads the log
+// files and lists the release tags. Changes nothing.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Diagnostics } from '../src/shared/types.ts';
-import { healthFindings, summarizeLog } from './lib/health.ts';
-import { getJson, git, production, runningVersion } from './lib/ops.ts';
+import { serviceLogDir } from './launchd/render-plist.ts';
+import {
+  healthFindings,
+  loginItemSummary,
+  parseElapsed,
+  parseLaunchctlPrint,
+  plistOutput,
+  serviceLogReport,
+  summarizeLog,
+} from './lib/health.ts';
+import {
+  getJson,
+  git,
+  printService,
+  processElapsed,
+  production,
+  readTail,
+  runningVersion,
+  SERVICE_LABEL,
+} from './lib/ops.ts';
 import { releaseTags } from './lib/release.ts';
+
+/** A text file's content; null when it is missing or can't be read (the report goes on without it). */
+function readIfPossible(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return null;
+  }
+}
 
 const prod = production();
 const now = new Date();
@@ -30,6 +59,19 @@ const deployCopies = existsSync(backups)
   ? readdirSync(backups).filter((f) => f.endsWith('.sqlite'))
   : [];
 const latestTag = releaseTags((git('tag', '--list', 'v*') ?? '').split('\n')).at(-1) ?? null;
+// The login item (MAC-1). Its error log is where launchd says; when launchd doesn't know it, where its plist says (a
+// release before 1.2.0 wrote it into the library), else where the install script puts it.
+const loginItem = parseLaunchctlPrint(printService());
+const plist = plistOutput(
+  readIfPossible(join(homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`)),
+);
+const errLogPath = loginItem.stderrPath ?? plist.stderr ?? join(serviceLogDir(), 'service.err.log');
+const errLog = serviceLogReport(errLogPath, readTail(errLogPath), homedir());
+// How long the running process has been up tells an old crash loop from a current one.
+const uptimeSeconds =
+  loginItem.state === 'running' && loginItem.pid !== null
+    ? parseElapsed(processElapsed(loginItem.pid))
+    : null;
 
 const appUp = health?.ok === true;
 const findings = healthFindings({
@@ -48,11 +90,18 @@ const findings = healthFindings({
   lastToolUpdate: diag?.lastToolUpdate ?? null,
   queueErrors: diag?.queueErrors.length ?? 0,
   log,
+  loginItem,
+  libraryRoot: prod.libraryRoot,
+  plist,
+  uptimeSeconds,
 });
 
 const gb = (n: number | null | undefined) => (n == null ? '?' : `${(n / 1024 ** 3).toFixed(1)} GB`);
 console.log('Dance Library health report');
 console.log(`  App:           ${appUp ? 'answers' : 'DOES NOT ANSWER'} on port ${prod.port}`);
+console.log(`  Login item:    ${loginItemSummary(loginItem)}`);
+console.log(`  Service log:   ${errLog[0]}`);
+for (const line of errLog.slice(1)) console.log(`    | ${line}`);
 console.log(
   `  Version:       ${running ? `${running.version} (${running.commit ?? 'unknown commit'})` : (diag?.appVersion ?? '?')}; latest release ${latestTag ?? 'none'}`,
 );

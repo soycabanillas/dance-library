@@ -1,9 +1,18 @@
-// I/O helpers for scripts/deploy.ts and scripts/rollback.ts (docs/process.md § 8). The rules they apply are in
-// scripts/lib/release.ts, which has the unit tests.
+// I/O helpers for scripts/deploy.ts and scripts/rollback.ts (docs/process.md § 8), and scripts/health-report.ts. The
+// rules they apply are in scripts/lib/release.ts and scripts/lib/health.ts, which have the unit tests.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadConfig } from '../../src/server/config.ts';
+import type { LaunchctlPrint, ServiceLogTail } from './health.ts';
 import { logErrorsSince } from './release.ts';
 
 export const ROOT = resolve(import.meta.dirname, '..', '..');
@@ -140,9 +149,86 @@ export function copyDatabase(db: string, dest: string): void {
     throw new Stop(`The copy ${dest} failed its integrity check: ${check ?? 'no answer'}.`);
 }
 
+/** The login item's name for launchctl: gui/<uid>/com.dancelibrary.app. */
+export function launchdService(): string {
+  return `gui/${process.getuid?.() ?? 501}/${SERVICE_LABEL}`;
+}
+
+/**
+ * What `launchctl print` says about the login item (read only): its text; null only when launchd says it doesn't know
+ * it ("Could not find service", exit 113); otherwise what went wrong, so the report doesn't call it "not loaded".
+ */
+export function printService(): LaunchctlPrint {
+  const r = spawnSync('launchctl', ['print', launchdService()], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  if (r.status === 0) return r.stdout.trim();
+  if (r.error) return { error: (r.error as NodeJS.ErrnoException).code ?? r.error.message };
+  const said = `${r.stderr ?? ''}\n${r.stdout ?? ''}`
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (said.some((l) => /could not find service/i.test(l))) return null;
+  // launchctl starts most errors with a bare "Bad request.": the line after it says what went wrong.
+  return {
+    error:
+      said.find((l) => !/^bad request\.?$/i.test(l)) ?? said[0] ?? `exit ${r.status ?? r.signal}`,
+  };
+}
+
+/**
+ * How long process `pid` has been up, as `ps -o etime=` writes it (`[[dd-]hh:]mm:ss`); null when ps can't tell.
+ * Read only.
+ */
+export function processElapsed(pid: number): string | null {
+  const r = spawnSync('ps', ['-o', 'etime=', '-p', String(pid)], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  return r.status === 0 ? r.stdout.trim() || null : null;
+}
+
+/**
+ * The last `maxBytes` of a file (the login item's error log), from the start of a line. Null when there is no file;
+ * the error code when it can't be read.
+ */
+export function readTail(path: string, maxBytes = 32 * 1024): ServiceLogTail | string | null {
+  if (!existsSync(path)) return null;
+  try {
+    const { size, mtime } = statSync(path);
+    const start = Math.max(0, size - maxBytes);
+    // One byte more before the window, to tell whether the window starts at the start of a line.
+    const from = start > 0 ? start - 1 : 0;
+    const buf = Buffer.alloc(size - from);
+    const fd = openSync(path, 'r');
+    let read: number;
+    try {
+      read = readSync(fd, buf, 0, buf.length, from);
+    } finally {
+      closeSync(fd);
+    }
+    // The file may have shrunk since statSync: only the bytes read count.
+    const bytes = buf.subarray(0, read);
+    let tail = bytes.subarray(start > 0 ? 1 : 0).toString('utf8');
+    if (start > 0 && bytes[0] !== 0x0a) {
+      // The window starts inside a line: drop that part. When nothing but blank lines would be left (the window holds
+      // only the end of one long line), keep it, marked as cut, without the character the cut split.
+      const nl = tail.indexOf('\n');
+      const rest = nl >= 0 ? tail.slice(nl + 1) : '';
+      tail = rest.trim() !== '' ? rest : `…${tail.replace(/^\uFFFD+/, '')}`;
+    }
+    return { bytes: size, modifiedAt: mtime.toISOString(), tail };
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code ?? String(e);
+  }
+}
+
 /** Stops the login item and waits until launchd no longer knows it (up to 30 s). */
 export function stopService(): void {
-  const service = `gui/${process.getuid?.() ?? 501}/${SERVICE_LABEL}`;
+  const service = launchdService();
   if (out('launchctl', ['print', service]) === null) return;
   out('launchctl', ['bootout', service]);
   for (let i = 0; i < 60; i++) {
