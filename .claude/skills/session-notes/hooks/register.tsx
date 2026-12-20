@@ -169,6 +169,12 @@ const load = async (
   const block = async () => {
     throw new Error('not loaded')
   }
+  // Changes back on; if even that is refused, the load counts as failed.
+  const done = async () => {
+    if (!(await settle(null))) {
+      await block()
+    }
+  }
   const loaded = await lastRow($)
   const row = loaded === 'unreadable' ? 'unreadable' : loaded.best
   if (loaded !== 'unreadable') {
@@ -186,9 +192,9 @@ const load = async (
       () => true,
       () => false,
     )
-    await (isShown ? settle(null) : block())
+    await (isShown ? done() : block())
   } else {
-    await settle(null)
+    await done()
   }
 }
 
@@ -310,11 +316,14 @@ export const register: Register = on => {
   // the conversation without a start: once the swap has landed (kept values
   // included), show the new conversation's newest row and close any edit.
   on('session.load', async ($, e, next) => {
+    // Changes are off from before the swap until the new conversation's
+    // notes are loaded; a skipped swap loads the same conversation again.
+    await update($, blocked, () => 'loading').catch(() => undefined)
     const result = await next(e)
+    await restore($).catch(() => undefined)
     if (typeof result !== 'object' || result === null || 'skip' in result) {
       return result
     }
-    await restore($).catch(() => undefined)
     await update($, editing, () => null).catch(() => undefined)
 
     return result
@@ -322,7 +331,9 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     // The session starts whatever happens here. A kept list has come back
-    // before this runs; a row written after it replaces it.
+    // before this runs; a row written after it replaces it. Changes are off
+    // from the first moment until the notes are loaded.
+    await update($, blocked, () => 'loading').catch(() => undefined)
     try {
       await $.command.register({
         name: 'notes',

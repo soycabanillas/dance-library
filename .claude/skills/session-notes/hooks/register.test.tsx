@@ -59,10 +59,16 @@ const engine = (on: On) => {
     // When set, reading the rows waits for it.
     gate: null as Promise<void> | null,
     atGate: () => {},
+    // The gate holds the reading of the rows; otherwise, the registration of /notes.
+    isReadGated: true,
     // How many of the next writes of the notes the engine refuses.
     notesRefusals: 0,
   }
-  on('command.register', () => {
+  on('command.register', async () => {
+    if (box.gate !== null) {
+      box.atGate()
+      await box.gate
+    }
     if (box.isRegisterBroken) {
       throw new Error('name taken')
     }
@@ -105,7 +111,7 @@ const engine = (on: On) => {
     return next(e)
   })
   on('session.messages', async (_, e) => {
-    if (box.gate !== null) {
+    if (box.gate !== null && box.isReadGated) {
       box.atGate()
       await box.gate
     }
@@ -713,8 +719,37 @@ test('a load that throws part way turns changes off and says so', async ($, on) 
   )
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const result = await $.command.run(NOTES('x'))
 
-  expect(toasts).toEqual([
-    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.',
-  ])
+  const failed =
+    'Notes: the latest notes could not be loaded; the list shown may be older, and changes are off until the notes are loaded again.'
+  expect(result.text).toBe('The note could not be saved.')
+  expect(toasts).toEqual([failed, failed])
+})
+
+test('a change before the load has begun, while /notes is being added, is refused too', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  let open = () => {}
+  box.gate = new Promise(resolve => {
+    open = resolve
+  })
+  box.isReadGated = false
+  const reached = new Promise<void>(resolve => {
+    box.atGate = resolve
+  })
+
+  const starting = $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await reached
+  const early = await $.command.run(NOTES('too early'))
+  open()
+  await starting
+
+  expect(early.text).toBe('The note could not be saved.')
+  expect(toasts).toEqual(['Notes: still loading the notes; try again in a moment.'])
 })
