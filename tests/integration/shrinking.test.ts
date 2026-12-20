@@ -18,7 +18,7 @@ describe('shrinking with ffmpeg', () => {
     h = await createHarness({ startQueue: true });
   });
 
-  it('SHR-1: a 1920×1080 video becomes a 1280×720 H.264 + AAC MP4', async () => {
+  it('SHR-1.1: a 1920×1080 video becomes a 1280×720 H.264 + AAC MP4', async () => {
     const id = await importTestVideo(h, 'wide', { width: 1920, height: 1080 });
     const out = await streams(h.ctx.paths.videoFile(id));
     expect(out.video).toMatchObject({ codec: 'h264', width: 1280, height: 720, pixFmt: 'yuv420p' });
@@ -30,20 +30,20 @@ describe('shrinking with ffmpeg', () => {
     expect(v.fileSize).toBeGreaterThan(0);
   });
 
-  it('SHR-1: a vertical phone video (rotation metadata) stays vertical', async () => {
+  it('SHR-1.2: a vertical phone video (rotation metadata) stays vertical', async () => {
     const id = await importTestVideo(h, 'phone', { width: 1920, height: 1080, rotation: 90 });
     const out = await streams(h.ctx.paths.videoFile(id));
     expect(out.video).toMatchObject({ width: 720, height: 1280 });
   });
 
-  it('SHR-2: 50 fps is kept, 120 fps becomes 60 fps', async () => {
+  it('SHR-2.1, SHR-2.2: 50 fps is kept, 120 fps becomes 60 fps', async () => {
     const a = await importTestVideo(h, 'fps50', { fps: 50 });
     const b = await importTestVideo(h, 'fps120', { fps: 120 });
     expect((await streams(h.ctx.paths.videoFile(a))).video?.fps).toBe(50);
     expect((await streams(h.ctx.paths.videoFile(b))).video?.fps).toBe(60);
   });
 
-  it('SHR-3: a 640×360 video is not enlarged', async () => {
+  it('SHR-3.1: a 640×360 video is not enlarged', async () => {
     const id = await importTestVideo(h, 'small', { width: 640, height: 360 });
     expect((await streams(h.ctx.paths.videoFile(id))).video).toMatchObject({
       width: 640,
@@ -51,7 +51,7 @@ describe('shrinking with ffmpeg', () => {
     });
   });
 
-  it('SHR-5: changing quality affects only videos processed afterwards', async () => {
+  it('SHR-5.1: changing quality affects only videos processed afterwards', async () => {
     const before = await importTestVideo(h, 'before', { width: 1920, height: 1080 });
     await h.api('PATCH', '/api/settings', { quality: 480 });
     const after = await importTestVideo(h, 'after', { width: 1920, height: 1080 });
@@ -68,7 +68,7 @@ describe('shrinking with ffmpeg', () => {
     });
   });
 
-  it('SHR-4: a file ffmpeg cannot read sets the video to error with the message', async () => {
+  it('SHR-4.2: a file ffmpeg cannot read sets the video to error with the message', async () => {
     const file = join(h.base, 'broken.mp4');
     writeFileSync(file, 'not a video');
     const id = await h.ctx.services.inbox.importFile(file);
@@ -80,7 +80,7 @@ describe('shrinking with ffmpeg', () => {
 });
 
 describe('processing queue', () => {
-  it('SHR-4: one ffmpeg job at a time; a ready video plays while others still process', async () => {
+  it('SHR-4.1, SHR-4.2, SHR-4.3: one ffmpeg job at a time; a ready video plays while others still process', async () => {
     const real = new FfmpegMediaTool();
     let active = 0;
     let maxActive = 0;

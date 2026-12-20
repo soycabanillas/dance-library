@@ -12,7 +12,7 @@
 
 ## Rules
 
-- **Traceability:** test titles start with requirement IDs (`'BRW-2: …'`). `npm run trace` fails when an active
+- **Traceability:** test titles start with requirement IDs (`'MAC-2: …'`). `npm run trace` fails when an active
   ID (phases 1–3 and § 12 of the requirements) has no test or spec entry, unless `docs/plan.md` defers it with a
   reason; `npm run trace -- --release` (CI) also fails on an `In progress` row. `.only` is an error; `.skip`
   doesn't count. A spec file with `<!-- criteria -->` numbers its criteria: unit and integration titles cite them

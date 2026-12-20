@@ -180,7 +180,7 @@ describe('phone upload', () => {
     expect(late).toMatchObject({ status: 409, body: { offset: v.data.length } });
   });
 
-  it('PHN-2.12, PHN-2.14, PHN-2.20, PHN-2.25, ADD-7: a video already in the library is reported before uploading, with its title', async () => {
+  it('PHN-2.12, PHN-2.14, PHN-2.20, PHN-2.25: a video already in the library is reported before uploading, with its title', async () => {
     const h = await harness();
     const id = await importTestVideo(h, 'Already here');
     const copy = await phoneCopy(original(h, 'Already here.mp4'));
@@ -197,7 +197,7 @@ describe('phone upload', () => {
     expect(await h.api<UploadInfo>('GET', `/api/uploads/${dup.id}`)).toEqual(dup);
   });
 
-  it('PHN-2.13, PHN-2.14, PHN-2.24, ADD-7: without a fingerprint match, the full hash after uploading still finds the duplicate', async () => {
+  it('PHN-2.13, PHN-2.14, PHN-2.24: without a fingerprint match, the full hash after uploading still finds the duplicate', async () => {
     const h = await harness();
     const id = await importTestVideo(h, 'Old import');
     // An original imported before phase 3 whose file was already removed: no quick fingerprint on record.

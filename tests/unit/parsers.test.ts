@@ -5,7 +5,7 @@ import { parseAppleLanguages } from '../../src/server/adapters/system.ts';
 import { tailLog } from '../../src/server/services/diagnostics.ts';
 
 describe('ffprobe output', () => {
-  it('SHR-1: reads size, rotation (side data or tag), frame rate, audio and recording date', () => {
+  it('SHR-1.2, ADD-5.1: reads size, rotation (side data or tag), frame rate, audio and recording date', () => {
     const info = parseProbe({
       streams: [
         {
@@ -44,13 +44,13 @@ describe('ffprobe output', () => {
     expect(legacy).toMatchObject({ rotation: 90, fps: 120, hasAudio: false, creationTime: null });
   });
 
-  it('SHR-4: a file without a video stream is an error', () => {
+  it('ffprobe: a file without a video stream is an error', () => {
     expect(() => parseProbe({ streams: [{ codec_type: 'audio' }] })).toThrow('No video stream');
   });
 });
 
 describe('yt-dlp output', () => {
-  it('ADD-3, LNK-1: keeps title, channel, duration, upload date, description, chapters and thumbnail', () => {
+  it('ADD-3.1, ADD-3.3, LNK-1.2: keeps title, channel, duration, upload date, description, chapters and thumbnail', () => {
     const r = parseYtInfo(
       {
         id: 'dQw4w9WgXcQ',
@@ -88,7 +88,7 @@ describe('yt-dlp output', () => {
     });
   });
 
-  it('ADD-2: Instagram posts use the account as channel and the timestamp as upload date', () => {
+  it('ADD-3.1, LNK-1.2: Instagram posts use the account as channel and the timestamp as upload date', () => {
     const r = parseYtInfo(
       {
         id: 'C1',
@@ -109,7 +109,7 @@ describe('yt-dlp output', () => {
     });
   });
 
-  it('ADD-1: a flat playlist lists one entry per video', () => {
+  it('ADD-1.2: a flat playlist lists one entry per video', () => {
     const r = parseYtInfo(
       {
         _type: 'playlist',

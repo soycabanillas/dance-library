@@ -26,7 +26,7 @@ const info = (p: Partial<MediaInfo>): MediaInfo => ({
 });
 
 describe('shrink plan', () => {
-  it('SHR-1: 1920×1080 at quality 720 becomes 1280×720 H.264 + AAC', () => {
+  it('SHR-1.1: 1920×1080 at quality 720 becomes 1280×720 H.264 + AAC', () => {
     const plan = encodePlan(info({}), 720);
     expect(plan).toMatchObject({ width: 1280, height: 720, hasAudio: true });
     const args = transcodeArgs('in.mov', 'out.mp4', plan);
@@ -36,7 +36,7 @@ describe('shrink plan', () => {
     expect(args.at(-1)).toBe('out.mp4');
   });
 
-  it('SHR-1: a vertical phone video (rotation 90) stays vertical, 720 wide', () => {
+  it('SHR-1.2: a vertical phone video (rotation 90) stays vertical, 720 wide', () => {
     const plan = encodePlan(info({ width: 1920, height: 1080, rotation: 90 }), 720);
     expect(plan.width).toBe(720);
     expect(plan.height).toBe(1280);
@@ -44,19 +44,25 @@ describe('shrink plan', () => {
     expect(displaySize(1920, 1080, 180)).toEqual({ w: 1920, h: 1080 });
   });
 
-  it('SHR-1: odd sizes are rounded down to even numbers', () => {
+  it('SHR-1.3: odd sizes are rounded down to even numbers', () => {
     expect(targetSize(1081, 1921, 720)).toEqual({ width: 720, height: 1278 });
     expect(targetSize(641, 359, 720)).toEqual({ width: 640, height: 358 });
   });
 
-  it('SHR-1: bitrate is capped so a minute at 720p is about 10 MB', () => {
+  it('SHR-1.4: bitrate is capped so a minute at 720p is about 10 MB', () => {
     const plan = encodePlan(info({}), 720);
     const mbPerMinute = ((plan.maxrateKbps + plan.audioKbps) * 60) / 8 / 1000;
     expect(mbPerMinute).toBeLessThanOrEqual(13);
     expect(plan.crf).toBe(23);
   });
 
-  it('SHR-2: up to 60 fps is kept; 120 fps becomes 60', () => {
+  it('SHR-1.4: the bitrate cap is passed to ffmpeg', () => {
+    const args = transcodeArgs('in.mov', 'out.mp4', encodePlan(info({}), 720));
+    const i = args.indexOf('-maxrate');
+    expect(args.slice(i, i + 4)).toEqual(['-maxrate', '1500k', '-bufsize', '3000k']);
+  });
+
+  it('SHR-2.1, SHR-2.2: up to 60 fps is kept; 120 fps becomes 60', () => {
     expect(targetFps(50)).toBeNull();
     expect(targetFps(59.94)).toBeNull();
     expect(targetFps(60)).toBeNull();
@@ -71,7 +77,7 @@ describe('shrink plan', () => {
     );
   });
 
-  it('SHR-3: never enlarges a small video', () => {
+  it('SHR-3.1: never enlarges a small video', () => {
     expect(encodePlan(info({ width: 640, height: 360 }), 720)).toMatchObject({
       width: 640,
       height: 360,
@@ -82,14 +88,14 @@ describe('shrink plan', () => {
     });
   });
 
-  it('SHR-5: the quality setting decides the short side', () => {
+  it('SHR-5.1: the quality setting decides the short side', () => {
     expect(encodePlan(info({}), 480)).toMatchObject({ width: 852, height: 480 });
     expect(encodePlan(info({}), 1080)).toMatchObject({ width: 1920, height: 1080 });
     expect(isQuality(720)).toBe(true);
     expect(isQuality(360)).toBe(false);
   });
 
-  it('SHR-1: videos without audio get no audio stream', () => {
+  it('shrink plan: videos without audio get no audio stream', () => {
     const args = transcodeArgs('a', 'b', encodePlan(info({ hasAudio: false }), 720));
     expect(args).not.toContain('aac');
     expect(args.filter((a) => a === '-map')).toHaveLength(1);
