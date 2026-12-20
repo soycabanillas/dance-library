@@ -9,13 +9,12 @@ export type Note = {
 declare module 'claude-code' {
   interface PluginState {
     'session-notes': {
-      notes: Shaped<Note[]>
+      /** The list in front, and the store key it was read for (null: none read yet). */
+      notes: Shaped<{ key: string | null, list: Note[] }>
       /** How many notes this session saved: the new-note field's key, so a save draws an empty field. */
       saves: number
       /** The id of the note being edited, or null. */
       editing: string | null
-      /** Whether this session's stored list has been read; nothing is written until it has. */
-      isLoaded: boolean
     }
   }
 }

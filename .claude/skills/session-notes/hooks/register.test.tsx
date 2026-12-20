@@ -645,6 +645,9 @@ test('a save of the last session that lands after a new one started leaves the n
   box.session = 'session-b'
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount(PANE)
+  // The new session's own field, whatever its key.
+  const field = (await ui.find({ type: 'Input' }))?.key
+  expect(field).toBeDefined()
   release()
   await saving
 
@@ -652,6 +655,25 @@ test('a save of the last session that lands after a new one started leaves the n
     { id: '1000-0', text: 'from a', createdAt: 1000, isDone: false },
   ])
   // The new session's field was not drawn again, so what is typed there stays.
-  expect(await ui.find({ type: 'Input', key: 'new-note-0' })).toBeDefined()
+  expect(await ui.find({ type: 'Input', key: field })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a new session draws a new note field, empty of what was typed in the last one', async ($, on) => {
+  const kept: Kept = {}
+  const box = engine(on, kept)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const before = await $.ui.mount(PANE)
+  const fieldA = (await before.find({ type: 'Input' }))?.key
+  await before.unmount()
+  box.session = 'session-b'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+  const fieldB = (await ui.find({ type: 'Input' }))?.key
+
+  expect(fieldA).toBeDefined()
+  expect(fieldB).toBeDefined()
+  expect(fieldB).not.toBe(fieldA)
   await ui.unmount()
 })

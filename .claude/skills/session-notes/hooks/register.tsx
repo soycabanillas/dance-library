@@ -10,21 +10,23 @@ const PANE = 'session-notes'
 const START_WAIT_MS = 2000
 const TITLE = 'Notes'
 
-// What the pane and the band draw from. The store below is the copy that
+// What the pane and the band draw from: a session's list, with the store key
+// it was read for (null: none read yet). The store below is the copy that
 // outlives the session; this one is filled from it at every session start.
-// Change the tag when a note's fields change.
-const notes = atom({ plugin: 'session-notes', key: 'notes' } as const, [], {
-  shape: 'notes-1',
-})
+// Holding the key with the list lets a change check, in one read, that the
+// list in front is the one it is about to save. Change the tag when a note's
+// fields change.
+const notes = atom(
+  { plugin: 'session-notes', key: 'notes' } as const,
+  { key: null, list: [] },
+  { shape: 'notes-2' },
+)
 
 // A save draws the new-note field under another key: a field keeps what the
 // person typed until another one is drawn, so the old text goes with the old
-// field.
+// field. A session start draws a new one too.
 const saves = atom({ plugin: 'session-notes', key: 'saves' } as const, 0)
 const editing = atom({ plugin: 'session-notes', key: 'editing' } as const, null)
-// Whether this session's stored list has been read. Until it has, nothing is
-// written: a write would put the list in the atom over the one in the store.
-const isLoaded = atom({ plugin: 'session-notes', key: 'isLoaded' } as const, false)
 
 // One store key per session, so each session shows its own list.
 const storeKey = async ($: EngineInterface): Promise<string> =>
@@ -53,8 +55,7 @@ const load = async ($: EngineInterface): Promise<void> => {
     return
   }
   const list = Array.isArray(kept) ? kept.filter(isNote) : []
-  await update($, notes, () => list)
-  await update($, isLoaded, () => true)
+  await update($, notes, () => ({ key, list }))
 }
 
 // Loads and changes run one after another, so the store gets the lists in the
@@ -69,12 +70,12 @@ const inTurn = <T,>(run: () => Promise<T>): Promise<T> => {
   return done
 }
 
-// Empties the atom and marks it unread, so nothing is drawn or written until
-// this session's list is read. Best effort: it runs where something failed.
+// Empties the atom, read for no session, so nothing is drawn or written until
+// this session's list is read. Best effort: it also runs where something
+// failed.
 const forget = async ($: EngineInterface): Promise<void> => {
   try {
-    await update($, isLoaded, () => false)
-    await update($, notes, () => [])
+    await update($, notes, () => ({ key: null, list: [] }))
   } catch {
     // Nothing more to do: the toast that follows says the notes are unread.
   }
@@ -85,7 +86,6 @@ const forget = async ($: EngineInterface): Promise<void> => {
 const reload = ($: EngineInterface): Promise<void> =>
   inTurn(async () => {
     try {
-      await update($, isLoaded, () => false)
       await load($)
     } catch {
       await forget($)
@@ -104,7 +104,7 @@ const change = (
   inTurn(async () => {
     const key = await storeKey($)
 
-    if (!(await read($, isLoaded))) {
+    if ((await read($, notes)).key !== key) {
       try {
         await load($)
       } catch {
@@ -115,14 +115,14 @@ const change = (
     }
     const before = await read($, notes)
 
-    // Another session started while this list was read: it may be that
-    // session's list, or none. Nothing is written under this key from it.
-    if ((await storeKey($)) !== key) {
+    // The list in front is not this session's (another session started, or
+    // its list is unread): nothing is written under this key from it.
+    if (before.key !== key) {
       $.ui.toast('Notes: a new session started, so nothing was changed.')
 
       return false
     }
-    const list = fn(before)
+    const list = fn(before.list)
 
     try {
       if (list.length === 0) {
@@ -137,12 +137,14 @@ const change = (
     }
     // A session that started meanwhile has its own list: this one is saved
     // under its own session and not drawn.
-    if ((await storeKey($)) !== key) {
-      return 'saved'
-    }
-    await update($, notes, () => list)
+    let isDrawn = false
+    await update($, notes, now => {
+      isDrawn = now.key === key
 
-    return 'drawn'
+      return isDrawn ? { key, list } : now
+    })
+
+    return isDrawn ? 'drawn' : 'saved'
   })
 
 // Resolves to whether the note was added and saved.
@@ -236,8 +238,14 @@ export const register: Register = on => {
     } catch {
       $.ui.toast('Notes: the /notes command could not be added.')
     }
-    // Until the load lands, nothing of the last session's list is drawn.
+    // Until the load lands, nothing of the last session's list is drawn. After
+    // another session, the new-note field is a new one too, so no text typed
+    // in the last session's field is left in it.
+    const isAfterAnother = (await read($, notes)).key !== null
     await forget($)
+    if (isAfterAnother) {
+      await update($, saves, count => count + 1).catch(() => undefined)
+    }
     await Promise.race([
       reload($).catch(() => undefined),
       $.clock.sleep(START_WAIT_MS).catch(() => undefined),
@@ -266,7 +274,7 @@ export const register: Register = on => {
       return next(e)
     }
     const { Box, Button } = $.ui.resolve(e)
-    const pending = (await read($, notes)).filter(note => !note.isDone).length
+    const pending = (await read($, notes)).list.filter(note => !note.isDone).length
 
     return (
       <Box>
@@ -282,7 +290,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Input, Text } = $.ui.resolve(e)
-    const list = await read($, notes)
+    const { list } = await read($, notes)
     const fieldKey = `new-note-${await read($, saves)}`
     const edited = await read($, editing)
     const pending = list.filter(note => !note.isDone)
