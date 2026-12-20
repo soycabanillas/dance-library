@@ -95,8 +95,7 @@ const lastRow = async ($: EngineInterface): Promise<Kept | null | 'unreadable'> 
   try {
     const rows = await $.session.messages({ name: 'session-notes.saved' })
     if (!Array.isArray(rows)) {
-      // A refusal is a read that failed; anything else, no rows yet.
-      return typeof rows === 'object' && rows !== null && 'deny' in rows ? 'unreadable' : null
+      return 'unreadable'
     }
     let best: Kept | null = null
     for (const one of rows) {
@@ -107,7 +106,8 @@ const lastRow = async ($: EngineInterface): Promise<Kept | null | 'unreadable'> 
         // A row whose notes are all malformed is passed over; a row with some
         // good notes keeps them, as the kept value does.
         (data.notes.length === 0 || clean(data.notes).length > 0) &&
-        (best === null || data.count > best.count)
+        // On a tie the later row wins.
+        (best === null || data.count >= best.count)
       ) {
         best = { count: data.count, notes: clean(data.notes) }
       }
@@ -119,11 +119,17 @@ const lastRow = async ($: EngineInterface): Promise<Kept | null | 'unreadable'> 
   }
 }
 
+// The highest number a row of this conversation carries, as last loaded:
+// a change is numbered above it even when that row could not be shown, so
+// a row it left behind never outranks the change.
+let rowFloor = 0
+
 const UNREAD = 'Notes: the latest notes could not be loaded; the list shown may be older.'
 
 // Shows the newest row's list unless the kept value is as new or newer.
 const restore = async ($: EngineInterface): Promise<void> => {
   const row = await lastRow($)
+  rowFloor = row !== null && row !== 'unreadable' ? row.count : 0
   if (row === 'unreadable') {
     $.ui.toast(UNREAD)
   } else if (row !== null && row.count > kept(await read($, notes)).count) {
@@ -147,7 +153,7 @@ const change = async (
       notes,
       now => {
         const before = kept(now)
-        written = { count: before.count + 1, notes: fn(before.notes) }
+        written = { count: Math.max(before.count, rowFloor) + 1, notes: fn(before.notes) }
 
         return written
       },

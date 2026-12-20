@@ -593,3 +593,14 @@ test('a newer row whose list cannot be kept is said so, and nothing is written',
   ])
   expect(box.landed).toBe(0)
 })
+
+test('a change after a row that could not be shown is numbered above it', async ($, on) => {
+  const box = engine(on)
+  box.rows.push({ count: 5, notes: [note('7-0', TOO_LONG)] })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.command.run(NOTES('new one'))
+
+  const rows = box.rows as { count: number; notes: Note[] }[]
+  expect(rows[rows.length - 1]?.count).toBe(6)
+})
