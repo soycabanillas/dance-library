@@ -60,6 +60,8 @@ const engine = (on: On) => {
     isWriteBroken: false,
     isHostBroken: false,
     isPromptBroken: false,
+    // Writes fail once a busy box has refused a fill.
+    isWriteBrokenAfterFill: false,
     // When set, the next versioned read answers only once it resolves.
     readGate: null as Promise<void> | null,
     // Run once before the next conditional write lands: another session's change.
@@ -135,6 +137,10 @@ const engine = (on: On) => {
   })
   on('prompt.fill', (_, e) => {
     if (box.isBusy) {
+      if (box.isWriteBrokenAfterFill) {
+        box.isWriteBroken = true
+      }
+
       return { isFilled: false, text: box.text, cursor: box.text.length }
     }
     box.text += e.text
@@ -649,6 +655,7 @@ test('"To prompt" leaves the prompt as it was when the note cannot be marked don
 test('a /notes that read the list before a change landed does not draw over it', async ($, on) => {
   const box = engine(on)
   await $.session.start(START)
+  await $.command.run(NOTES('first'))
   // The read of /notes waits until the change has landed.
   let release = () => {}
   const held = new Promise<void>(resolve => {
@@ -661,7 +668,7 @@ test('a /notes that read the list before a change landed does not draw over it',
   await opening
 
   const band = await $.ui.mount(BAND)
-  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (1)')
+  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (2)')
   await band.unmount()
 })
 
@@ -681,6 +688,66 @@ test('"To prompt" whose prompt box cannot be read puts the note back as pending'
   await ui.press({ key: 'bring-1000-0' })
 
   expect(stored(box)).toEqual([note('1000-0', 'later')])
-  expect(toasts).toEqual(['The prompt box is busy: the note stays in the list.'])
+  expect(toasts).toEqual(['Notes: the note could not be put in the prompt box; it stays in the list.'])
+  await ui.unmount()
+})
+
+test('"To prompt" whose note cannot be put back as pending says to press "Pending again"', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  await $.session.start(START)
+  await $.command.run(NOTES('stuck'))
+  box.isBusy = true
+  box.isWriteBrokenAfterFill = true
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'bring-1000-0' })
+
+  expect(stored(box)).toEqual([note('1000-0', 'stuck', true)])
+  expect(toasts).toEqual([
+    'Notes: the note could not be saved.',
+    'Notes: the note was not brought to the prompt, but is marked as brought; press "Pending again".',
+  ])
+  await ui.unmount()
+})
+
+test('"To prompt" pressed twice brings the note once', async ($, on) => {
+  const box = engine(on)
+  on('ui.toast', () => ({ value: undefined }))
+  await $.session.start(START)
+  await $.command.run(NOTES('once'))
+
+  const ui = await $.ui.mount(PANE)
+  await Promise.all([ui.press({ key: 'bring-1000-0' }), ui.press({ key: 'bring-1000-0' })])
+
+  expect(box.text).toBe('once')
+  expect(stored(box)).toEqual([note('1000-0', 'once', true)])
+  await ui.unmount()
+})
+
+test('an edit of a note another session deleted is not saved, and says so', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  await $.session.start(START)
+  await $.command.run(NOTES('soon gone'))
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'edit-button-1000-0' })
+  const held = box.store.get(KEY)
+  box.store.set(KEY, { value: { notes: [], changedAt: 1000, revision: 9 }, version: (held?.version ?? 0) + 1 })
+
+  await ui.input({ key: 'edit-1000-0', text: 'my rewrite', kind: 'submit' })
+
+  expect(toasts).toEqual(['Notes: that note was changed or deleted in another session; the list is shown again.'])
+  expect(stored(box)).toEqual([])
   await ui.unmount()
 })

@@ -43,8 +43,11 @@ type Shown = { notes: Note[]; revision: number }
 const notes = atom({ plugin: 'session-notes', key: 'shown' } as const, { notes: [], revision: 0 } as Shown)
 
 // How many changes of this session have landed: a load that read the store
-// before one of them landed does not draw over it.
-const landed = atom({ plugin: 'session-notes', key: 'landed' } as const, 0)
+// before one of them landed does not draw over it. A plain variable, not a
+// state value: the reads of one dispatch all see the same moment, so a load
+// would never see the count move. A hot reload starts it again at 0, which
+// only matters to a load running across the reload.
+let landed = 0
 
 const show = ($: EngineInterface, next: Shown) =>
   update($, notes, current => (next.revision >= (current?.revision ?? 0) ? next : current))
@@ -115,10 +118,11 @@ const UNREAD = 'Notes: the notes could not be read; try again in a moment.'
 // Reads the list from the store and shows it. Resolves to whether it could.
 const load = async ($: EngineInterface): Promise<boolean> => {
   try {
-    const before = await read($, landed)
+    const before = landed
     const held = await $.store.get(await here($), { isVersioned: true })
-    if (held.version !== 0 && (await read($, landed)) === before) {
-      await update($, notes, () => ({ notes: clean(held.value), revision: revisionOf(held.value) }))
+    if (held.version !== 0) {
+      const read = { notes: clean(held.value), revision: revisionOf(held.value) }
+      await update($, notes, current => (landed === before ? read : current))
     }
 
     return true
@@ -146,12 +150,16 @@ const prune = async ($: EngineInterface, mine: string): Promise<void> => {
   }
 }
 
-// Resolves to whether the change was saved. It is made on the list as it
+const GONE = 'Notes: that note was changed or deleted in another session; the list is shown again.'
+
+// Resolves to whether the change was saved. `fn` answers null when the change
+// no longer applies (its note was deleted or changed meanwhile): nothing is
+// written, and the list is read again. It is made on the list as it
 // stands in the store, and written only over that version: on a miss
 // (another session changed it in between) it reads again and tries again.
 const change = async (
   $: EngineInterface,
-  fn: (list: Note[]) => Note[],
+  fn: (list: Note[]) => Note[] | null,
 ): Promise<boolean> => {
   try {
     const key = await here($)
@@ -162,12 +170,18 @@ const change = async (
       // made on what is shown, so those notes come back with it.
       const before = held.version === 0 ? await drawn($) : clean(held.value)
       const list = fn(before)
+      if (list === null) {
+        $.ui.toast(GONE)
+        await load($)
+
+        return false
+      }
       const shown = await read($, notes)
       const revision = Math.max(revisionOf(held.value), shown?.revision ?? 0) + 1
       const stored: Stored = { notes: list, changedAt: await $.clock.now(), revision }
       const written = await $.store.set(key, stored, { ifVersion: held.version })
       if (written.isSet) {
-        await update($, landed, count => count + 1).catch(() => undefined)
+        landed += 1
         await show($, { notes: list, revision }).catch(() => undefined)
 
         return true
@@ -224,7 +238,9 @@ const rewrite = async (
   if (
     trimmed !== '' &&
     !(await change($, list =>
-      list.map(one => (one.id === id ? { ...one, text: trimmed } : one)),
+      list.some(one => one.id === id)
+        ? list.map(one => (one.id === id ? { ...one, text: trimmed } : one))
+        : null,
     ))
   ) {
     return
@@ -243,8 +259,14 @@ const remove = async ($: EngineInterface, id: string): Promise<void> => {
 // one that cannot be saved so is not brought, or a second press would bring
 // it again.
 const bring = async ($: EngineInterface, note: Note): Promise<void> => {
+  // Marking it done refuses a note already brought or gone: two quick
+  // presses, or a pane another session changed, never bring it twice.
   const mark = (isDone: boolean) =>
-    change($, list => list.map(one => (one.id === note.id ? { ...one, isDone } : one)))
+    change($, list =>
+      list.some(one => one.id === note.id && one.isDone !== isDone)
+        ? list.map(one => (one.id === note.id ? { ...one, isDone } : one))
+        : null,
+    )
 
   if (!(await mark(true))) {
     return
@@ -265,7 +287,7 @@ const bring = async ($: EngineInterface, note: Note): Promise<void> => {
   if (!isBrought) {
     $.ui.toast(
       (await mark(false))
-        ? 'The prompt box is busy: the note stays in the list.'
+        ? 'Notes: the note could not be put in the prompt box; it stays in the list.'
         : 'Notes: the note was not brought to the prompt, but is marked as brought; press "Pending again".',
     )
   }
