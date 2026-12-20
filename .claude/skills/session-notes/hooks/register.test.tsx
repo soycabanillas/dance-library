@@ -56,6 +56,8 @@ const engine = (on: On) => {
     rows: [] as unknown[],
     isAppendBroken: false,
     isReadBroken: false,
+    // How many of the next writes of the notes the engine refuses.
+    notesRefusals: 0,
   }
   on('command.register', () => {
     if (box.isRegisterBroken) {
@@ -73,6 +75,11 @@ const engine = (on: On) => {
   on('clock.now', () => ({ value: 1000 }))
   on('state.set', async (_, e, next) => {
     const isNotes = e.plugin === 'session-notes' && e.key === 'notes'
+    if (isNotes && box.notesRefusals > 0) {
+      box.notesRefusals -= 1
+
+      return { deny: 'not now' }
+    }
     if (isNotes) {
       // A shaped value travels as `{ shape, value }`.
       box.writes.push({ value: (e.value as { value: unknown }).value, lasts: e.lasts })
@@ -150,7 +157,7 @@ test('a note is written, kept with the conversation, and nothing is sent', async
   )
   expect(box.writes).toEqual([
     {
-      value: { count: 1, notes: [note('1000-0', 'ask about the retry count')] },
+      value: { count: 1000, notes: [note('1000-0', 'ask about the retry count')] },
       lasts: 'transcript',
     },
   ])
@@ -451,8 +458,8 @@ test('every change also writes the list into the conversation at once', async ($
   await $.command.run(NOTES('second'))
 
   expect(box.rows).toEqual([
-    { count: 1, notes: [note('1000-0', 'first')] },
-    { count: 2, notes: [note('1000-0', 'first'), note('1000-1', 'second')] },
+    { count: 1000, notes: [note('1000-0', 'first')] },
+    { count: 1001, notes: [note('1000-0', 'first'), note('1000-1', 'second')] },
   ])
 })
 
@@ -524,8 +531,8 @@ test('two quick changes write rows that each carry their own list and number', a
 
   const rows = box.rows as { count: number; notes: Note[] }[]
   expect(rows.map(row => [row.count, row.notes.length]).sort()).toEqual([
-    [1, 1],
-    [2, 2],
+    [1000, 1],
+    [1001, 2],
   ])
 })
 
@@ -542,7 +549,7 @@ test('a change after a restored row is numbered after it, and the next start kee
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const rows = box.rows as { count: number; notes: Note[] }[]
-  expect(rows[rows.length - 1]?.count).toBe(3)
+  expect(rows[rows.length - 1]?.count).toBe(1000)
   expect((stored(box) as Note[]).map(one => one.text)).toEqual(['one', 'two', 'three'])
   // The kept value stood: the second start wrote nothing.
   expect(box.writes.length).toBe(writes)
@@ -596,11 +603,51 @@ test('a newer row whose list cannot be kept is said so, and nothing is written',
 
 test('a change after a row that could not be shown is numbered above it', async ($, on) => {
   const box = engine(on)
-  box.rows.push({ count: 5, notes: [note('7-0', TOO_LONG)] })
+  box.rows.push({ count: 5000, notes: [note('7-0', TOO_LONG)] })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   await $.command.run(NOTES('new one'))
 
   const rows = box.rows as { count: number; notes: Note[] }[]
-  expect(rows[rows.length - 1]?.count).toBe(6)
+  expect(rows[rows.length - 1]?.count).toBe(5001)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(stored(box)).toEqual([note('1000-0', 'new one')])
+})
+
+test('a change after rows that could not be read still outranks them', async ($, on) => {
+  const box = engine(on)
+  box.rows.push({ count: 900, notes: [note('7-0', 'older, saved while idle')] })
+  box.isReadBroken = true
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.command.run(NOTES('new one'))
+  box.isReadBroken = false
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(stored(box)).toEqual([note('1000-0', 'new one')])
+})
+
+test('a change after a row that could not be shown builds on its notes', async ($, on) => {
+  const box = engine(on)
+  box.rows.push({ count: 5000, notes: [note('7-0', 'a'), note('8-1', 'b')] })
+  // The restore's write is refused.
+  box.notesRefusals = 1
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.command.run(NOTES('c'))
+
+  const rows = box.rows as { count: number; notes: Note[] }[]
+  expect(rows[rows.length - 1]?.count).toBe(5001)
+  expect(rows[rows.length - 1]?.notes.map(one => one.text)).toEqual(['a', 'b', 'c'])
+})
+
+test('of two rows with the same number, the later one is shown', async ($, on) => {
+  const box = engine(on)
+  box.rows.push(
+    { count: 3, notes: [note('7-0', 'earlier')] },
+    { count: 3, notes: [note('8-0', 'later')] },
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(stored(box)).toEqual([note('8-0', 'later')])
 })
