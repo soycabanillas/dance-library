@@ -97,27 +97,34 @@ const reload = ($: EngineInterface): Promise<void> =>
   })
 
 // The list the pane and the band draw: this session's, or none. A list read
-// for another session (the engine may start a session before its id changes)
-// is not drawn, and this session's is read in its place.
-let reloadingFor: string | null = null
-
+// for another session is not drawn; `session.load` reads this one's.
 const shown = async ($: EngineInterface): Promise<Note[]> => {
   const { key, list } = await read($, notes)
-  const current = await storeKey($)
+  // A session id that cannot be read costs the check, not the pane.
+  const current = await storeKey($).catch(() => key)
 
-  if (key === current) {
-    return list
-  }
-  if (key !== null && reloadingFor !== current) {
-    reloadingFor = current
-    reload($)
-      .catch(() => undefined)
-      .finally(() => {
-        reloadingFor = null
-      })
-  }
+  return key === current ? list : []
+}
 
-  return []
+// Shows a session's own list in place of the last one's: empties the atom,
+// draws a new note field after another session, and reads the list. Waits for
+// the read at most START_WAIT_MS (it waits in turn behind any change still
+// being saved), so the session is never held up; the pane redraws when it
+// lands. Nothing here throws.
+const freshStart = async ($: EngineInterface): Promise<void> => {
+  const isAfterAnother = await read($, hasStarted).then(
+    value => value,
+    () => true,
+  )
+  await forget($)
+  await update($, hasStarted, () => true).catch(() => undefined)
+  if (isAfterAnother) {
+    await update($, saves, count => count + 1).catch(() => undefined)
+  }
+  await Promise.race([
+    reload($).catch(() => undefined),
+    $.clock.sleep(START_WAIT_MS).catch(() => undefined),
+  ])
 }
 
 // What became of a change: not made; saved and drawn; or saved under a session
@@ -265,25 +272,23 @@ export const register: Register = on => {
     } catch {
       $.ui.toast('Notes: the /notes command could not be added.')
     }
-    // Until the load lands, nothing of the last session's list is drawn. After
-    // another session, the new-note field is a new one too, so no text typed
-    // in the last session's field is left in it.
-    const isAfterAnother = await read($, hasStarted).then(
-      value => value,
-      () => true,
-    )
-    await forget($)
-    await update($, hasStarted, () => true).catch(() => undefined)
-    if (isAfterAnother) {
-      await update($, saves, count => count + 1).catch(() => undefined)
-    }
-    await Promise.race([
-      reload($).catch(() => undefined),
-      $.clock.sleep(START_WAIT_MS).catch(() => undefined),
-    ])
+    // Until the load lands, nothing of the last list is drawn.
+    await freshStart($)
 
     return next(e)
   })
+
+  // `/clear`, `/resume`, `/branch` and a rewind swap the session under a new
+  // id with no session start: once the new one is bound, its own list is shown.
+  on('session.load', async ($, e, next) => {
+    const result = await next(e)
+
+    if (result.id !== undefined) {
+      await freshStart($)
+    }
+
+    return result
+  }).catch(($, e, next) => next(e)) // Never stops a swap, whatever fails here.
 
   on('command.run', { command: 'notes' }, async ($, e) => {
     // `/notes some idea` writes the idea down without opening anything.

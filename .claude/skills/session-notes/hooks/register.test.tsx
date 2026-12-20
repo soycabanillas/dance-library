@@ -40,6 +40,7 @@ const engine = (
     // and answers with the session in force once it is released.
     idGate: null as { skip: number, wait: Promise<void> } | null,
     isIdHeld: false,
+    isIdBroken: false,
   }
   on('command.register', () => {
     if (box.isRegisterBroken) {
@@ -55,6 +56,9 @@ const engine = (
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', async () => {
+    if (box.isIdBroken) {
+      throw new Error('no id')
+    }
     const gate = box.idGate
 
     if (gate !== null) {
@@ -696,10 +700,15 @@ test('a new session draws a new note field even when the last one\'s notes were 
   await ui.unmount()
 })
 
-test('a session whose id changes after its start shows its own notes, never the last one\'s', async ($, on) => {
+// A swap (`/clear`, `/resume`) runs the same fresh start from its
+// `session.load` hook, once the new id is bound. The test kit cannot stand in
+// for the engine's new id there, so the fresh start is driven by a start under
+// the new id.
+test('a fresh start under a new id shows that session\'s notes in the pane and the band, never the last one\'s', async ($, on) => {
   const kept: Kept = {
     'notes:session-a': [
       { id: '1-0', text: 'from a', createdAt: 1, isDone: false },
+      { id: '1-1', text: 'also from a', createdAt: 1, isDone: false },
     ],
     'notes:session-b': [
       { id: '2-0', text: 'from b', createdAt: 2, isDone: false },
@@ -707,25 +716,61 @@ test('a session whose id changes after its start shows its own notes, never the 
   }
   const box = engine(on, kept)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  // The engine starts session b while the id still answers session a.
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const before = await $.ui.mount(PANE)
+  const fieldA = (await before.find({ type: 'Input' }))?.key
+  await before.unmount()
+
   box.session = 'session-b'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount(PANE)
-
   expect(await ui.find({ type: 'Text', text: /from a/ })).toBeUndefined()
-  // Its own list is read, and drawn once it lands.
-  const { setTimeout: later } = globalThis as unknown as {
-    setTimeout: (run: () => void, ms: number) => unknown
-  }
-  for (let tries = 0; tries < 50; tries += 1) {
-    if (await ui.find({ type: 'Text', text: /from b/ })) {
-      break
-    }
-    await new Promise<void>(resolve => {
-      later(resolve, 5)
-    })
-  }
   expect((await ui.find({ type: 'Text', text: /from b/ }))?.text).toBe('from b')
+  expect((await ui.find({ type: 'Input' }))?.key).not.toBe(fieldA)
   await ui.unmount()
+  const band = await $.ui.mount({
+    plugin: 'session-notes',
+    component: 'AbovePrompt',
+    surface: 'desktop',
+    props: {
+      hasSurvey: false,
+      isCollapsed: false,
+      isWorking: false,
+      maxRows: 3,
+      bodyColumns: 80,
+      scroll: { offset: 0, bodyRows: 3 },
+      view: {},
+    },
+  })
+  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (1)')
+  await band.unmount()
+})
+
+test('a session id that cannot be read leaves the Notes button drawn', async ($, on) => {
+  const kept: Kept = {
+    'notes:session-a': [
+      { id: '1-0', text: 'later', createdAt: 1, isDone: false },
+    ],
+  }
+  const box = engine(on, kept)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  box.isIdBroken = true
+
+  const band = await $.ui.mount({
+    plugin: 'session-notes',
+    component: 'AbovePrompt',
+    surface: 'desktop',
+    props: {
+      hasSurvey: false,
+      isCollapsed: false,
+      isWorking: false,
+      maxRows: 3,
+      bodyColumns: 80,
+      scroll: { offset: 0, bodyRows: 3 },
+      view: {},
+    },
+  })
+
+  expect((await band.find({ type: 'Button' }))?.props.label).toBe('Notes (1)')
+  await band.unmount()
 })
