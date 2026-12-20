@@ -51,6 +51,10 @@ const engine = (on: On) => {
     writes: [] as { value: unknown, lasts: unknown }[],
     // Writes of the notes that landed.
     landed: 0,
+    // The hidden rows the mod wrote into the conversation, oldest first; a
+    // test may put rows an earlier session wrote here before the start.
+    rows: [] as unknown[],
+    isAppendBroken: false,
   }
   on('command.register', () => {
     if (box.isRegisterBroken) {
@@ -78,6 +82,30 @@ const engine = (on: On) => {
     }
 
     return result
+  })
+  on('session.append', (_, e, next) => {
+    if (box.isAppendBroken) {
+      return { deny: 'no conversation' }
+    }
+    if (e.message.name === 'session-notes.saved') {
+      box.rows.push(e.message.data)
+    }
+
+    return next(e)
+  })
+  on('session.messages', (_, e) => {
+    const rows = 'name' in e && e.name === 'session-notes.saved' ? box.rows : []
+
+    return {
+      value: rows.slice(-1).map((data, index) => ({
+        role: 'user',
+        text: '',
+        toolUses: [],
+        uuid: `row-${index}`,
+        name: 'session-notes.saved',
+        data,
+      })),
+    }
   })
   on('prompt.read', () => ({ value: { text: box.text, cursor: box.text.length } }))
   on('prompt.fill', (_, e) => {
@@ -400,4 +428,48 @@ test('a change after a damaged list comes back writes the good notes only', asyn
     { id: '1-0', text: 'good', createdAt: 1, isDone: false },
     note('1000-1', 'new one'),
   ])
+})
+
+test('every change also writes the list into the conversation at once', async ($, on) => {
+  const box = engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.command.run(NOTES('first'))
+  await $.command.run(NOTES('second'))
+
+  expect(box.rows).toEqual([
+    [note('1000-0', 'first')],
+    [note('1000-0', 'first'), note('1000-1', 'second')],
+  ])
+})
+
+test('a start shows the list of the newest row the conversation holds', async ($, on) => {
+  const box = engine(on)
+  box.rows.push([note('7-0', 'older')], [note('7-0', 'older'), note('8-1', 'saved while idle')])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount(PANE)
+
+  expect((await ui.find({ type: 'Text', text: /idle/ }))?.text).toBe('saved while idle')
+  expect(stored(box)).toEqual([note('7-0', 'older'), note('8-1', 'saved while idle')])
+  expect(box.writes[box.writes.length - 1]?.lasts).toBe('transcript')
+  await ui.unmount()
+})
+
+test('a row that cannot be written still saves the note, and says when it is kept', async ($, on) => {
+  const box = engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  box.isAppendBroken = true
+
+  const result = await $.command.run(NOTES('still here'))
+
+  expect(result.text).toBe('Note saved.')
+  expect(stored(box)).toEqual([note('1000-0', 'still here')])
+  expect(toasts).toEqual(['Notes: saved, but kept only from your next message on.'])
 })

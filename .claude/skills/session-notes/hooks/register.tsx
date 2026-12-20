@@ -6,13 +6,19 @@ import type { Note } from '../types'
 const PANE = 'session-notes'
 const TITLE = 'Notes'
 
-// The notes, kept with the conversation (`lasts: 'transcript'` on every
-// write): a fork or a resume brings them back, a rewind puts back the list as
-// it stood at that point, and `/clear` starts without them. The desktop app
-// runs a new Claude Code session after each rewind or clear of the same
-// sidebar session, so the list goes with the conversation, not a session id.
-// The engine writes the list into the conversation once per turn. Change the
-// tag when a note's fields change.
+// The notes go with the conversation, not a session id: the desktop app runs a
+// new Claude Code session after each rewind or clear of the same sidebar
+// session. Two copies, each written on every change:
+// - this value, kept with the conversation (`lasts: 'transcript'`): a fork or
+//   a resume brings it back, a rewind puts back the list as it stood, a
+//   compaction carries it, `/clear` starts without it. The engine writes it
+//   into the conversation only once per turn;
+// - a hidden row holding the list (SAVED), written into the conversation at
+//   once, so a note saved while Claude is idle outlasts a quit or a rewind.
+//   Rows behind the last compaction cannot be read back.
+// At a start the newest row wins (every change writes one, so it is never
+// older than the kept value); with none, the kept value stands. Change the tag
+// when a note's fields change.
 const notes = atom(
   { plugin: 'session-notes', key: 'notes' } as const,
   [],
@@ -47,21 +53,65 @@ const clean = (value: unknown): Note[] =>
 const shown = async ($: EngineInterface): Promise<Note[]> =>
   clean(await read($, notes))
 
+// Writes the list into the conversation at once: a named row with no text is
+// a notice the model never reads and nobody sees. Best effort: the kept value
+// still reaches the conversation at the next turn.
+const writeRow = async ($: EngineInterface, list: Note[]): Promise<void> => {
+  const isWritten = await $.session
+    .append({
+      message: { type: 'system', name: 'session-notes.saved', content: [], data: list },
+    })
+    .then(
+      written => !('deny' in written),
+      () => false,
+    )
+
+  if (!isWritten) {
+    $.ui.toast('Notes: saved, but kept only from your next message on.')
+  }
+}
+
+// The newest list a row holds, or null when the conversation has none since
+// its last compaction (or it cannot be read).
+const lastRow = async ($: EngineInterface): Promise<Note[] | null> => {
+  try {
+    const rows = await $.session.messages({ name: 'session-notes.saved', last: 1 })
+
+    const newest = Array.isArray(rows) ? rows[rows.length - 1] : undefined
+
+    return newest === undefined ? null : clean(newest.data)
+  } catch {
+    return null
+  }
+}
+
 // Resolves to whether the change was saved. `update` writes only over the
 // list it read, and reads again on a miss, so two quick changes both land.
 const change = async (
   $: EngineInterface,
   fn: (list: Note[]) => Note[],
 ): Promise<boolean> => {
-  try {
-    await update($, notes, list => fn(clean(list)), { lasts: 'transcript' })
+  let written: Note[] = []
 
-    return true
+  try {
+    await update(
+      $,
+      notes,
+      list => {
+        written = fn(clean(list))
+
+        return written
+      },
+      { lasts: 'transcript' },
+    )
   } catch {
     $.ui.toast('Notes: the note could not be saved.')
 
     return false
   }
+  await writeRow($, written)
+
+  return true
 }
 
 // Resolves to whether the note was added and saved.
@@ -143,7 +193,7 @@ const open = ($: EngineInterface) =>
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // The session starts whatever happens here. A kept list has come back
-    // before this runs; nothing is loaded.
+    // before this runs; a row written after it replaces it.
     try {
       await $.command.register({
         name: 'notes',
@@ -151,6 +201,10 @@ export const register: Register = on => {
       })
     } catch {
       $.ui.toast('Notes: the /notes command could not be added.')
+    }
+    const saved = await lastRow($)
+    if (saved !== null) {
+      await update($, notes, () => saved, { lasts: 'transcript' }).catch(() => undefined)
     }
 
     return next(e)

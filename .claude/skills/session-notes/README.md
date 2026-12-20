@@ -23,9 +23,10 @@ one after each rewind or `/clear`); the notes follow the conversation through th
 
 - A rewind puts back the list as it stood at that point: notes added later go.
 - `/clear` starts an empty list.
-- The list is written into the conversation once per turn. A note saved after Claude's
-  last answer is shown at once but kept only from the next turn on: quitting the app or
-  rewinding before then loses it.
+- Every change is written into the conversation at once, as a hidden row holding the
+  list (Claude never reads it, and it is not shown), so a note saved while Claude is idle
+  outlasts a quit or a rewind. The list is also kept as a value the engine carries
+  through a compaction, which hidden rows older than it do not outlast.
 
 ## Limits
 
