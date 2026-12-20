@@ -88,7 +88,7 @@ const writeRow = async ($: EngineInterface, row: Kept): Promise<void> => {
   }
 }
 
-// The whole, well-formed row of the highest change number (two quick changes
+// The well-formed row of the highest change number (two quick changes
 // may land their rows out of order), or null when the conversation has none
 // since its last compaction (or it cannot be read).
 const lastRow = async ($: EngineInterface): Promise<Kept | null> => {
@@ -100,7 +100,9 @@ const lastRow = async ($: EngineInterface): Promise<Kept | null> => {
       if (
         typeof data?.count === 'number' &&
         Array.isArray(data.notes) &&
-        clean(data.notes).length === data.notes.length &&
+        // A row whose notes are all malformed is passed over; a row with some
+        // good notes keeps them, as the kept value does.
+        (data.notes.length === 0 || clean(data.notes).length > 0) &&
         (best === null || data.count > best.count)
       ) {
         best = { count: data.count, notes: clean(data.notes) }
@@ -116,7 +118,7 @@ const lastRow = async ($: EngineInterface): Promise<Kept | null> => {
 // Shows the newest row's list unless the kept value is as new or newer.
 const restore = async ($: EngineInterface): Promise<void> => {
   const row = await lastRow($)
-  if (row !== null) {
+  if (row !== null && row.count > kept(await read($, notes)).count) {
     await update($, notes, now => (row.count > kept(now).count ? row : now), {
       lasts: 'transcript',
     })
@@ -235,7 +237,7 @@ export const register: Register = on => {
   // included), show the new conversation's newest row and close any edit.
   on('session.load', async ($, e, next) => {
     const result = await next(e)
-    if ('skip' in result) {
+    if (typeof result !== 'object' || result === null || 'skip' in result) {
       return result
     }
     await restore($).catch(() => undefined)

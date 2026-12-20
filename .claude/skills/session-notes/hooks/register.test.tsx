@@ -524,3 +524,33 @@ test('two quick changes write rows that each carry their own list and number', a
     [2, 2],
   ])
 })
+
+test('a change after a restored row is numbered after it, and the next start keeps it', async ($, on) => {
+  const box = engine(on)
+  box.rows.push(
+    { count: 1, notes: [note('7-0', 'one')] },
+    { count: 2, notes: [note('7-0', 'one'), note('8-1', 'two')] },
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  await $.command.run(NOTES('three'))
+  const writes = box.writes.length
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const rows = box.rows as { count: number; notes: Note[] }[]
+  expect(rows[rows.length - 1]?.count).toBe(3)
+  expect((stored(box) as Note[]).map(one => one.text)).toEqual(['one', 'two', 'three'])
+  // The kept value stood: the second start wrote nothing.
+  expect(box.writes.length).toBe(writes)
+})
+
+test('a row with some malformed notes still wins, with its good notes', async ($, on) => {
+  const box = engine(on)
+  box.rows.push(
+    { count: 4, notes: [note('7-0', 'a')] },
+    { count: 5, notes: [note('7-0', 'a'), note('8-1', 'c'), { text: 7 }] },
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(stored(box)).toEqual([note('7-0', 'a'), note('8-1', 'c')])
+})
