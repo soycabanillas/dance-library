@@ -21,7 +21,7 @@ environment does that for you, so a new session is one click.
   down while Claude works, then press **To prompt** to put it in the message box when you're ready; nothing in it
   is sent to Claude until you send it. `/notes some idea` saves one without opening the pane. The notes belong to the
   session in the sidebar: a rewind or `/clear` keeps them all, whatever branch or pull request the session is on
-  (in a terminal, they belong to the folder). After a rewind or `/clear` the button is gone until your next message;
+  (in a terminal, they belong to the folder). In the Code tab, after a rewind or `/clear` the button is gone until your next message;
   type `/notes` to bring it back without Claude answering. It is a
   plug-in in `.claude/skills/session-notes/` (its README has the limits).
 

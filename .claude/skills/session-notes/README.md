@@ -50,7 +50,8 @@ the sidebar session to Claude Code, and the notes are kept under that name:
   session runs again: the app stops the session's Claude Code and starts the next one only
   at the next message, and nothing of a plug-in is drawn before that. Typing `/notes` is
   such a message that Claude does not answer: it runs in Claude Code, opens the pane and
-  brings the button back, with every note.
+  brings the button back, with every note (seen in the desktop app with Claude Code
+  2.1.353: `/notes` sent right after a rewind opened the pane, and Claude did not answer).
 - What is typed in a field and not saved is lost when the app redraws the pane (another
   session opened, a rewind, a `/clear`).
 - A change another session makes to a shared list shows here at the next `/notes`, start or
