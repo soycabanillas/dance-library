@@ -1,6 +1,9 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FakeClock } from '../../src/server/adapters/fakes/index.ts';
+import { findTool, run } from '../../src/server/adapters/process.ts';
+import { loadConfig } from '../../src/server/config.ts';
 import type { TrashItem, VideoCard, VideoDetail, VideoPage } from '../../src/shared/types.ts';
 import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
 import { makeVideo, V } from '../helpers/fixtures.ts';
@@ -34,7 +37,7 @@ async function prepared(): Promise<string> {
 }
 
 describe('cutting clips', () => {
-  it('CLP-1: parts are validated (order, range, 0.5 s minimum) and a video is cut only once at a time', async () => {
+  it('CLP-1.2, CLP-1.3: parts are validated (order, range, 0.5 s minimum) and a video is cut only once at a time', async () => {
     h = await createHarness({ startQueue: true });
     const id = await importTestVideo(h, 'v', { seconds: 4 });
     await h.ctx.services.queue.stop(); // keep the clip job waiting, to check the second request
@@ -59,7 +62,7 @@ describe('cutting clips', () => {
     );
   });
 
-  it('CLP-1, CLP-2: each part becomes a new frame-exact video with the original metadata and shifted markers', async () => {
+  it('CLP-1.4, CLP-2.1, CLP-2.2: each part becomes a new frame-exact video with the original metadata and shifted markers', async () => {
     h = await createHarness({ startQueue: true });
     const id = await prepared();
     await h.api('POST', `/api/videos/${id}/clips`, {
@@ -98,7 +101,7 @@ describe('cutting clips', () => {
     expect((await h.api<VideoPage>('GET', '/api/videos?q=herrang')).total).toBe(2);
   });
 
-  it('CLP-3: the original goes to the trash (clipped) and its clips take its place in the practice list', async () => {
+  it('CLP-3.1, CLP-3.2, PRC-1.4: the original goes to the trash (clipped) and its clips take its place in the practice list', async () => {
     h = await createHarness({ startQueue: true });
     const before = makeVideo(h, 'Before');
     const id = await prepared();
@@ -124,10 +127,78 @@ describe('cutting clips', () => {
     expect(list.map((v) => v.practicePosition)).toEqual([1, 2, 3, 4]);
     expect((await h.api<VideoPage>('GET', '/api/videos')).items.map((v) => v.id)).not.toContain(id);
   });
+
+  it("CLP-1.4: a clip starts on the frame at its part's start", async () => {
+    h = await createHarness({ startQueue: true });
+    const id = await importTestVideo(h, 'frames', { seconds: 4, fps: 25 });
+    await h.api('POST', `/api/videos/${id}/clips`, { parts: [{ startMs: 1000, endMs: 2000 }] });
+    await h.drain();
+    const [clip] = (await h.api<VideoPage>('GET', '/api/videos')).items;
+    // One grey 160×90 frame at a time (testsrc2 changes every frame).
+    let n = 0;
+    const frame = async (file: string, ms: number) => {
+      const out = join(h.base, `frame-${n++}.gray`);
+      await run(findTool('ffmpeg', process.env.DL_FFMPEG), [
+        '-v',
+        'error',
+        '-y',
+        '-ss',
+        (ms / 1000).toFixed(3),
+        '-i',
+        file,
+        '-frames:v',
+        '1',
+        '-vf',
+        'scale=160:90',
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'gray',
+        out,
+      ]);
+      return readFileSync(out);
+    };
+    const diff = (a: Buffer, b: Buffer) =>
+      a.reduce((sum, x, i) => sum + Math.abs(x - b[i]!), 0) / a.length;
+    const first = await frame(h.ctx.paths.videoFile(clip!.id), 0);
+    const orig = h.ctx.paths.videoFile(id); // in the trash, but its file stays until the purge
+    const [at, before, after] = [
+      await frame(orig, 1000),
+      await frame(orig, 960),
+      await frame(orig, 1040),
+    ];
+    expect(diff(first, at)).toBeLessThan(diff(first, before));
+    expect(diff(first, at)).toBeLessThan(diff(first, after));
+  });
+
+  it("CLP-2.1: clips keep the original's source link, site, title and channel", async () => {
+    h = await createHarness({ startQueue: true });
+    h.downloader.videoSeconds = 2;
+    await h.api('POST', '/api/add', {
+      text: 'https://www.youtube.com/watch?v=clipsource1',
+      mode: 'download',
+    });
+    await h.drain();
+    const [orig] = (await h.api<VideoPage>('GET', '/api/videos')).items;
+    const before = await detail(orig!.id);
+    expect(before.sourceUrl).toBeTruthy();
+    await h.api('POST', `/api/videos/${orig!.id}/clips`, { parts: [{ startMs: 0, endMs: 1000 }] });
+    await h.drain();
+    const [clip] = (await h.api<VideoPage>('GET', '/api/videos')).items;
+    expect(clip!.id).not.toBe(orig!.id);
+    expect(await detail(clip!.id)).toMatchObject({
+      sourceUrl: before.sourceUrl,
+      sourceSite: before.sourceSite,
+      sourceTitle: before.sourceTitle,
+      sourceChannel: before.sourceChannel,
+      sourceUploadDate: before.sourceUploadDate,
+      sourceDescription: before.sourceDescription,
+    });
+  });
 });
 
 describe('trash', () => {
-  it('CLP-4: deleting moves to the trash with days left; restore brings the video back', async () => {
+  it('CLP-4.1, CLP-4.2, CLP-4.5: deleting moves to the trash with days left; restore brings the video back', async () => {
     h = await createHarness({ clock: 'fake' });
     const clock = h.clock as FakeClock;
     const id = makeVideo(h, 'Oops', { thumb_version: 1 });
@@ -149,7 +220,7 @@ describe('trash', () => {
     expect((await h.api<VideoPage>('GET', '/api/videos')).total).toBe(1);
   });
 
-  it('CLP-4: items are deleted for good after 30 days, with their files', async () => {
+  it('CLP-4.3: items are deleted for good after 30 days, with their files', async () => {
     h = await createHarness({ clock: 'fake', startQueue: true });
     const clock = h.clock as FakeClock;
     const id = await importTestVideo(h, 'old');
@@ -166,7 +237,7 @@ describe('trash', () => {
     expect((await detail(keep)).title).toBe('Keep');
   });
 
-  it('CLP-4: the purge also runs when the app starts', async () => {
+  it('CLP-4.3: the purge also runs when the app starts', async () => {
     h = await createHarness({ clock: 'fake' });
     const clock = h.clock as FakeClock;
     const id = makeVideo(h, 'Old');
@@ -177,7 +248,7 @@ describe('trash', () => {
     await h.ctx.stopBackground();
   });
 
-  it('CLP-4: "Empty now" deletes everything in the trash, including kept-as-link files', async () => {
+  it('CLP-4.4: "Empty now" deletes everything in the trash, including kept-as-link files', async () => {
     h = await createHarness({ startQueue: true });
     h.downloader.videoSeconds = 1;
     await h.api('POST', '/api/add', {
@@ -194,5 +265,44 @@ describe('trash', () => {
     expect(await trash()).toEqual([]);
     expect((await detail(linkVideo!.id)).kind).toBe('linked');
     await h.api('GET', `/api/videos/${gone}`, undefined, 404);
+  });
+
+  it('CLP-4.3: while the app runs, the purge is checked again every hour', async () => {
+    h = await createHarness({ clock: 'fake', config: { purgeCheckMs: 20 } });
+    expect(loadConfig({ DL_TEST: '1', DL_LIBRARY_ROOT: h.base }).purgeCheckMs).toBe(60 * 60 * 1000);
+    const clock = h.clock as FakeClock;
+    const id = makeVideo(h, 'Old');
+    h.ctx.services.trash.trashVideo(id, 'deleted');
+    h.ctx.startBackground(); // the purge at start finds nothing expired yet
+    expect(await trash()).toHaveLength(1);
+    clock.advanceDays(31);
+    await expect.poll(async () => (await trash()).length).toBe(0);
+    await h.ctx.stopBackground();
+  });
+
+  it('CLP-4.3, CLP-4.4: a kept-as-link file leaves the disk when it expires and when the trash is emptied', async () => {
+    h = await createHarness({ clock: 'fake', startQueue: true });
+    const clock = h.clock as FakeClock;
+    h.downloader.videoSeconds = 1;
+    await h.api('POST', '/api/add', {
+      text: 'https://www.youtube.com/watch?v=purgefile01\nhttps://www.youtube.com/watch?v=purgefile02',
+      mode: 'download',
+    });
+    await h.drain();
+    const [a, b] = (await h.api<VideoPage>('GET', '/api/videos')).items;
+    const fileDir = async (videoId: string) =>
+      h.ctx.paths.trashItemDir((await trash()).find((t) => t.videoId === videoId)!.id);
+    await h.api('POST', `/api/videos/${a!.id}/keep-link-only`);
+    const dirA = await fileDir(a!.id);
+    clock.advanceDays(20);
+    await h.api('POST', `/api/videos/${b!.id}/keep-link-only`);
+    const dirB = await fileDir(b!.id);
+    clock.advanceDays(10);
+    expect(h.ctx.services.trash.purgeExpired()).toBe(1);
+    expect(existsSync(dirA)).toBe(false);
+    expect(existsSync(join(dirB, 'video.mp4'))).toBe(true);
+    await h.api('POST', '/api/trash/empty');
+    expect(existsSync(dirB)).toBe(false);
+    for (const v of [a!, b!]) expect((await detail(v.id)).kind).toBe('linked');
   });
 });

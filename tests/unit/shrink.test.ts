@@ -103,34 +103,39 @@ describe('shrink plan', () => {
 });
 
 describe('thumbnails and previews', () => {
-  it('THM-1: automatic thumbnail at 10%, at most 30 s', () => {
+  it('THM-1.1: automatic thumbnail at 10%, at most 30 s', () => {
     expect(autoThumbTimeMs(10_000)).toBe(1000);
     expect(autoThumbTimeMs(20 * 60_000)).toBe(30_000);
   });
 
-  it('THM-1: 12 evenly spread frames inside the video', () => {
+  it('THM-1.3: 12 evenly spread frames inside the video', () => {
     const times = frameTimes(13_000);
     expect(times).toHaveLength(12);
     expect(times[0]).toBe(1000);
     expect(times[11]).toBe(12_000);
   });
 
-  it('THM-2: automatic preview is 4 s from 25% in; short videos start at 0', () => {
+  it('THM-2.1: automatic preview is 4 s from 25% in; short videos start at 0', () => {
     expect(autoPreviewWindow(100_000)).toEqual({ startMs: 25_000, durationMs: 4000 });
     expect(autoPreviewWindow(5000)).toEqual({ startMs: 1000, durationMs: 4000 });
     expect(autoPreviewWindow(3000)).toEqual({ startMs: 0, durationMs: 3000 });
   });
 
-  it('THM-2: custom preview length must be 2–8 s and is kept inside the video', () => {
+  it('THM-2.3, THM-2.4: custom preview length must be 2–8 s and is kept inside the video', () => {
     expect(clampPreviewWindow(60_000, 58_000, 4000)).toEqual({ startMs: 56_000, durationMs: 4000 });
     expect(clampPreviewWindow(60_000, -5, 2000)).toEqual({ startMs: 0, durationMs: 2000 });
     expect(() => clampPreviewWindow(60_000, 0, 1000)).toThrow(RangeError);
     expect(() => clampPreviewWindow(60_000, 0, 9000)).toThrow(RangeError);
   });
 
-  it('THM-3: previews are small: long side 400 px, never enlarged', () => {
+  it('THM-3.1: previews are small: long side 400 px, never enlarged', () => {
     expect(previewSize(1280, 720)).toEqual({ width: 400, height: 224 });
     expect(previewSize(720, 1280)).toEqual({ width: 224, height: 400 });
     expect(previewSize(320, 180)).toEqual({ width: 320, height: 180 });
+  });
+
+  it('THM-2.3, THM-2.4: lengths of exactly 2 s and 8 s are accepted', () => {
+    expect(clampPreviewWindow(60_000, 1000, 8000)).toEqual({ startMs: 1000, durationMs: 8000 });
+    expect(clampPreviewWindow(60_000, 1000, 2000)).toEqual({ startMs: 1000, durationMs: 2000 });
   });
 });

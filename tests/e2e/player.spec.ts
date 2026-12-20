@@ -18,7 +18,7 @@ async function openReady(page: Page, id: string) {
 const blur = (page: Page) =>
   page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
-test('PLY-1, PLY-2, PLY-5: mirror, speed with pitch kept, and frame step', async ({
+test('PLY-1.1, PLY-2.2, PLY-5: mirror, speed with pitch kept, and frame step', async ({
   page,
   request,
 }) => {
@@ -72,7 +72,10 @@ test('PLY-3: an A/B loop jumps back to A and can be saved', async ({ page, reque
   await expect(page.getByTestId('loop-row')).toContainText('Swingout');
 });
 
-test('PLY-4, PLY-6: markers on the timeline and keyboard shortcuts', async ({ page, request }) => {
+test('PLY-4.1, PLY-4.2, PLY-6.1, PLY-6.2: markers on the timeline and keyboard shortcuts', async ({
+  page,
+  request,
+}) => {
   const id = await importIntoInbox(request, unique('marks'), 6);
   await openReady(page, id);
   await setTime(page, 2);
@@ -117,7 +120,7 @@ test('PLY-4, PLY-6: markers on the timeline and keyboard shortcuts', async ({ pa
   await expect(page.getByTestId('marker-label')).toHaveValue('m');
 });
 
-test('THM-1, THM-2, PHN-3.8: use a frame or one of 12 as thumbnail; cards play the preview on hover', async ({
+test('THM-1.2, THM-1.3, THM-2.1, THM-2.2, PHN-3.8: use a frame or one of 12 as thumbnail; cards play the preview on hover', async ({
   page,
   request,
 }) => {
@@ -150,7 +153,7 @@ test('THM-1, THM-2, PHN-3.8: use a frame or one of 12 as thumbnail; cards play t
   await expect(preview).toHaveJSProperty('loop', true);
 });
 
-test('PRC-1, PRC-2: build the practice list, reorder it and play through it', async ({
+test('PRC-1.1, PRC-1.3, PRC-2.1, PRC-2.2, PRC-2.3: build the practice list, reorder it and play through it', async ({
   page,
   request,
 }) => {

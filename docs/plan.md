@@ -198,6 +198,11 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | BRW-1.1  | Later: #29: what the card draws (the API's fields are tested)                                                                                                   |
 | BRW-1.2  | Bug #25: the grid drops back to its first page while a video is busy; Later: #29: loading the next page as you scroll                                           |
 | BRW-4.1  | Bug #24: titles that start with an accented letter sort after Z                                                                                                 |
+| CLP-1.1  | Bug #36: a frame-exact start or end is rounded to 0.1 s when its field loses focus; Later: #40: the editor's controls (cutting is tested)                       |
+| CLP-2.1  | Bug #35: a cut that stops part-way and runs again makes its finished parts twice                                                                                |
+| CLP-3.2  | Bug #35: the clips don't take a practice place set while the cut runs                                                                                           |
+| CLP-4.2  | Bug #39: restoring a kept-as-link file deletes it when the video has a file again                                                                               |
+| CLP-4.4  | Later: #40: "Empty now" asking first (emptying is tested)                                                                                                       |
 | LNK-2.1  | Bug #27: loops can be added only on a video with a player, so not on a linked one (the API is tested)                                                           |
 | LNK-3.1  | Later: #29: the new tab (that the source opens is tested)                                                                                                       |
 | LNK-4.1  | Later: #29: "Open original" on the video's page (the kept source link is tested)                                                                                |
@@ -220,5 +225,18 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | PHN-3.7  | By hand: on an iPhone, press and hold a card: no system menu and no image drag (the WebKit tests can't show iOS's menu)                                         |
 | PHN-3.10 | Later: #19: the A/B loop in the window-filling full screen on iPhone                                                                                            |
 | PHN-3.12 | Later: #19: the Offline screen at 360 px                                                                                                                        |
+| PLY-3.3  | Later: #40: applying a saved loop sets A and B and turns Loop on (the rest is tested)                                                                           |
+| PLY-4.2  | Bug #39: clicking a marker's tick on the timeline seeks to where the click lands, not to the marker                                                             |
+| PLY-5.1  | Later: #40: a frame step while playing pauses (the step is tested)                                                                                              |
+| PLY-5.2  | Later: #40: the mirror while in real full screen (on iPhone's window-filling full screen it is tested)                                                          |
+| PLY-6.2  | Bug #37: shortcuts are also ignored in the speed menu and in checkboxes                                                                                         |
+| PRC-1.1  | Later: #40: the Library's bulk "Add to practice list" (the API is tested)                                                                                       |
+| PRC-1.3  | Bug #38: a row dragged down lands one place short; Later: #40: the remove controls (the API is tested)                                                          |
+| PRC-2.3  | Later: #40: "Open in browser" and no player in practice mode (the linked panel is tested)                                                                       |
 | SHR-4.2  | Bug #26: a linked video being downloaded shows no status on its page; Later: #29: the status on the card and page                                               |
 | SHR-5.1  | Later: #29: choosing 480p or 1080p in Settings (the setting's effect is tested)                                                                                 |
+| THM-1.1  | Bug #39: a video processed again keeps its earlier thumbnail time                                                                                               |
+| THM-1.4  | Later: #40: the card's thumbnail changing after a pick (the API is tested)                                                                                      |
+| THM-2.1  | Bug #39: 4–5⅓ s videos start before 25%, one under 0.5 s reports 0.5 s, a video processed again keeps its window                                                |
+| THM-2.2  | Later: #40: the hover preview playing (shown, muted and looping is tested)                                                                                      |
+| THM-2.3  | Bug #39: the chosen start and length are moved to stay inside the video; Later: #40: setting them from the player                                               |

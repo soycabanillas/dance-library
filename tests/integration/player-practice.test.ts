@@ -19,7 +19,7 @@ const sidecar = (id: string) =>
 const practice = async () => (await h.api<VideoCard[]>('GET', '/api/practice')).map((v) => v.title);
 
 describe('markers and loops', () => {
-  it('PLY-4: markers are added with a label, listed by time, edited and deleted; the sidecar follows', async () => {
+  it('PLY-4.1, PLY-4.3: markers are added with a label, listed by time, edited and deleted; the sidecar follows', async () => {
     const id = makeVideo(h, 'V', { duration_ms: 60_000 });
     const late = await h.api<Marker>('POST', `/api/videos/${id}/markers`, {
       timeMs: 30_500,
@@ -41,7 +41,7 @@ describe('markers and loops', () => {
     await h.api('POST', `/api/videos/${id}/markers`, { timeMs: -5, label: 'x' }, 400);
   });
 
-  it('PLY-3: loops are saved with a name (A/B swapped if reversed), renamed and deleted', async () => {
+  it('PLY-3.2, PLY-3.3: loops are saved with a name (A/B swapped if reversed), renamed and deleted', async () => {
     const id = makeVideo(h, 'V', { duration_ms: 60_000 });
     const loop = await h.api<Loop>('POST', `/api/videos/${id}/loops`, {
       name: 'Swingout',
@@ -67,7 +67,7 @@ describe('markers and loops', () => {
 });
 
 describe('practice list', () => {
-  it('PRC-1: videos are added at the end, never twice, and positions stay 1..N', async () => {
+  it('PRC-1.1, PRC-1.2, PRC-1.4: videos are added at the end, never twice, and positions stay 1..N', async () => {
     const [a, b, c] = ['A', 'B', 'C'].map((t) => makeVideo(h, t));
     await h.api('POST', '/api/practice', { ids: [b] });
     await h.api('POST', '/api/practice', { ids: [a, c, b] });
@@ -78,7 +78,7 @@ describe('practice list', () => {
     expect(sidecar(c!).practicePosition).toBe(3);
   });
 
-  it('PRC-1: reorder, move to top and remove keep a gapless order', async () => {
+  it('PRC-1.3, PRC-1.4: reorder, move to top and remove keep a gapless order', async () => {
     const [a, b, c, d] = ['A', 'B', 'C', 'D'].map((t) => makeVideo(h, t));
     await h.api('POST', '/api/practice', { ids: [a, b, c, d] });
     await h.api('PUT', '/api/practice', { ids: [d, c, b, a] });
@@ -94,7 +94,7 @@ describe('practice list', () => {
     expect((await detail(d!)).practicePosition).toBeNull();
   });
 
-  it('PRC-1: trashed videos leave the list and restoring does not put them back', async () => {
+  it('PRC-1.4, PRC-1.5, PRC-1.6, CLP-4.5: trashed videos leave the list and restoring does not put them back', async () => {
     const [a, b] = ['A', 'B'].map((t) => makeVideo(h, t));
     await h.api('POST', '/api/practice', { ids: [a, b] });
     await h.api('DELETE', `/api/videos/${a}`);
@@ -105,7 +105,7 @@ describe('practice list', () => {
     expect((await h.api<VideoCard[]>('GET', '/api/practice'))[0]!.practicePosition).toBe(1);
   });
 
-  it('PRC-2: previous and next follow the list; linked videos are part of it', async () => {
+  it('PRC-2.1, PRC-2.2, LNK-2.2: previous and next follow the list; linked videos are part of it', async () => {
     const a = makeVideo(h, 'A', { kind: 'local', status: 'ready' });
     const b = makeVideo(h, 'B');
     const c = makeVideo(h, 'C', { kind: 'local', status: 'ready' });
@@ -118,5 +118,12 @@ describe('practice list', () => {
     expect(await n(a)).toEqual({ prev: null, next: b, index: 0, total: 3 });
     expect(await n(b)).toEqual({ prev: a, next: c, index: 1, total: 3 });
     expect(await n(c)).toEqual({ prev: b, next: null, index: 2, total: 3 });
+  });
+
+  it('PRC-1.1, PRC-1.2: adding in bulk puts the new videos at the end and leaves those already in the list in place', async () => {
+    const [a, b, c, d] = ['A', 'B', 'C', 'D'].map((t) => makeVideo(h, t));
+    await h.api('POST', '/api/practice', { ids: [a, b] });
+    await h.api('POST', '/api/videos/bulk', { ids: [d, a, c], addToPractice: true });
+    expect(await practice()).toEqual(['A', 'B', 'D', 'C']);
   });
 });
