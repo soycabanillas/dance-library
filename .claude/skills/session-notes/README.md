@@ -46,6 +46,11 @@ the sidebar session to Claude Code, and the notes are kept under that name:
   are refused with a toast, and the list is read again; the typed text of such an edit is
   lost. An edit of a note deleted meanwhile is saved as a new note. Delete and "Pending
   again" go by the note alone, whatever changed meanwhile.
+- In the Code tab, after a rewind or `/clear` the button and the pane are gone until the
+  session runs again: the app stops the session's Claude Code and starts the next one only
+  at the next message, and nothing of a plug-in is drawn before that. Typing `/notes` is
+  such a message that Claude does not answer: it runs in Claude Code, opens the pane and
+  brings the button back, with every note.
 - What is typed in a field and not saved is lost when the app redraws the pane (another
   session opened, a rewind, a `/clear`).
 - A change another session makes to a shared list shows here at the next `/notes`, start or
