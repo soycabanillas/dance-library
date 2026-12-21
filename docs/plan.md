@@ -218,7 +218,7 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | MAC-1.2  | By hand: after a real Mac restart, `npm run health` shows the login item running and the app answering                                                          |
 | MAC-1.3  | Bug #45: the limits are counts of checks: an app that never answers is waited for about 5 minutes, and "5 times" is 5 tries in all                              |
 | MAC-1.5  | By hand: Safari › File › Add to Dock opens the app as its own Dock app (the title and icon are tested)                                                          |
-| MAC-3.1  | Later: #47: the build-info.json a real build writes (the function that makes it is tested)                                                                      |
+| MAC-3.1  | Later: #47: the `version` in a real build's build-info.json, which nothing reads (its commit and time are tested)                                               |
 | MAC-3.7  | Later: #47: the build time shown, and the Mac's row first in the table (both versions shown is tested)                                                          |
 | MAC-3.8  | Later: #47: the notice's "updates the next time you open it" sentence (the notice and Reload are tested)                                                        |
 | MAC-3.10 | Later: #47: the Diagnostics page in Spanish (the Spanish words are tested)                                                                                      |
@@ -227,7 +227,7 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | OFF-1.7  | Later: #47: the Install button when the browser offers its own install prompt                                                                                   |
 | OFF-1.8  | Later: #47: no install help when opened from the home screen                                                                                                    |
 | OFF-1.9  | By hand: README › Phones › "Check on your phones" step 1 at the phone address (tests run at 127.0.0.1, already secure)                                          |
-| OFF-1.10 | Later: #47: a unit test of the service worker's update, which needs a test setup for the phone's code                                                           |
+| OFF-1.10 | Bug #45: when the Mac takes over 4 s to answer, the update shows one open later; Later: #47: a unit test of the service worker's update                         |
 | OFF-1.11 | Later: #47: a unit test of the service worker's update, which needs a test setup for the phone's code                                                           |
 | OFF-1.12 | Later: #47: a unit test of the service worker's update, which needs a test setup for the phone's code                                                           |
 | OFF-2.1  | Later: #47: the words "Keep offline" and "Don't keep offline" (the switch and both bulk buttons are tested)                                                     |
@@ -239,18 +239,18 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | OFF-2.12 | Later: #47: a sync stores nothing while the switch is off, a unit test of the phone's code                                                                      |
 | OFF-2.13 | Later: #47: turning the switch off removes this device's copies                                                                                                 |
 | OFF-2.14 | Later: #47: the badge's word "Offline" (the badge on stored cards is tested)                                                                                    |
-| OFF-3.1  | Later: #47: the 6-second limit, in the page and in the service worker (a failed request is tested)                                                              |
+| OFF-3.1  | Bug #45: over 6 s only starts a check, so a slow Mac that answers it stays online; Later: #47: the 6-second limit (a failed request is tested)                  |
 | OFF-3.3  | Later: #47: the 15-second recheck, told apart from the network coming back (the banner going is tested)                                                         |
 | OFF-3.5  | Later: #47: opening offline in the last language; By hand: from the home screen                                                                                 |
 | OFF-3.6  | Later: #47: New offline, and a card's length and practice place (the offline library is tested)                                                                 |
-| OFF-3.7  | Later: #47: speed, frame step, saved loops, full screen and the synced details; By hand: full screen on iPhone                                                  |
+| OFF-3.7  | Bug #45: the practice place isn't shown; Later: #47: speed, frame step, saved loops, full screen, synced details; By hand: full screen on iPhone                |
 | OFF-3.8  | Later: #47: press and hold, or hover, plays the stored preview offline                                                                                          |
 | OFF-3.9  | Bug #45: Settings and Add aren't disabled offline; Later: #47: the video page's other edit controls (four are tested)                                           |
 | OFF-3.12 | Later: #47: previews from storage (videos and thumbnails are tested)                                                                                            |
 | OFF-3.13 | Later: #47: the 206's Content-Length (the part sent is tested)                                                                                                  |
 | OFF-4.1  | Later: #47: a sync on opening, after a Keep offline change here, and every 10 minutes (the connection coming back is tested)                                    |
 | OFF-4.3  | Later: #47: one at a time, the progress on the Offline page and the header's indicator (downloading is tested)                                                  |
-| OFF-4.4  | Later: #47: the sync downloading the new file and dropping the old one (the plan is tested)                                                                     |
+| OFF-4.4  | Bug #45: a new file of the same size isn't downloaded; Later: #47: the sync downloading the new file and dropping the old one (the plan is tested)              |
 | OFF-4.5  | Later: #47: a changed thumbnail or preview downloaded again (a new title is tested)                                                                             |
 | OFF-4.7  | Later: #47: a copy counts only once all its files are stored, a unit test of the phone's code                                                                   |
 | OFF-4.8  | Bug #44: one failing video stops the sync for every video after it; Later: #47: no partial copy, tried again                                                    |
@@ -259,7 +259,7 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | OFF-5.1  | Bug #44: the space used grows each time a thumbnail or preview changes; Later: #47: the space shown                                                             |
 | OFF-5.2  | Bug #44: a phone that never touches the switch never asks; By hand: README › Phones › "Check on your phones" step 4                                             |
 | OFF-5.3  | Later: #47: which answer is shown; By hand: the real browsers' answer (README › Phones › "Check on your phones" step 4)                                         |
-| OFF-5.4  | Later: #47: Remove on a copy kept as both (Remove on a marked copy is tested)                                                                                   |
+| OFF-5.4  | Bug #45: a copy kept only for the practice list has no Remove; Later: #47: Remove on a copy kept as both (on a marked copy it is tested)                        |
 | OFF-5.5  | Later: #47: Remove disabled offline (Remove unmarking it on the Mac is tested)                                                                                  |
 | OFF-5.6  | Later: #47: the hint pointing to the N setting, and no Remove                                                                                                   |
 | OFF-5.7  | Bug #44: Remove deletes a copy now kept as both, then downloads it again; Later: #47: a browser test of it                                                      |
