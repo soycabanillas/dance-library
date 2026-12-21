@@ -6,7 +6,7 @@ import { gitShortCommit, makeBuildInfo } from '../../scripts/lib/build-info.ts';
 import { formatVersion, parseBuildInfo, versionsDiffer } from '../../src/shared/version.ts';
 
 describe('running version', () => {
-  it('MAC-3: a build records the package version, its 7-character commit and the build time', () => {
+  it('MAC-3.1: a build records the package version, its 7-character commit and the build time', () => {
     const info = makeBuildInfo({
       version: '1.1.0',
       commit: () => 'abc1234',
@@ -28,7 +28,7 @@ describe('running version', () => {
     }
   });
 
-  it('MAC-3: a missing or malformed build-info.json reads as unknown, never as an error', () => {
+  it('MAC-3.5: a missing or malformed build-info.json reads as unknown, never as an error', () => {
     expect(
       parseBuildInfo({ version: '1.1.0', commit: 'abc1234', builtAt: '2026-12-16T18:40:00.000Z' }),
     ).toEqual({ version: '1.1.0', commit: 'abc1234', builtAt: '2026-12-16T18:40:00.000Z' });
@@ -37,7 +37,7 @@ describe('running version', () => {
     expect(parseBuildInfo({ builtAt: 'yesterday' }).builtAt).toBeNull();
   });
 
-  it('MAC-3: the device differs from the Mac when the version or the commit differs', () => {
+  it('MAC-3.8, MAC-3.9: the device differs from the Mac when the version or the commit differs', () => {
     const mac = { version: '1.1.0', commit: 'abc1234' };
     expect(versionsDiffer(mac, { version: '1.1.0', commit: 'abc1234' })).toBe(false);
     expect(versionsDiffer(mac, { version: '1.0.0', commit: 'abc1234' })).toBe(true);

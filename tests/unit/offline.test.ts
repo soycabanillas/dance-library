@@ -1,4 +1,6 @@
 // Offline copies (OFF-2 … OFF-4): what to keep, what to sync, and Range answers from storage.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   parseRange,
@@ -7,6 +9,7 @@ import {
   type OfflineCopy,
   type OfflineItem,
 } from '../../src/shared/offline.ts';
+import { rootVariables } from '../../scripts/lib/design.ts';
 import { offlineWanted, type OfflineCandidate } from '../../src/server/domain/offline.ts';
 
 const item = (id: string, v = 1, extra: Partial<OfflineItem> = {}): OfflineItem => ({
@@ -64,7 +67,7 @@ const candidate = (id: string, p: Partial<OfflineCandidate> = {}): OfflineCandid
 });
 
 describe('offline', () => {
-  it('OFF-2: keeps marked videos and the first N of the practice list, only when they can be kept', () => {
+  it('OFF-2.3, OFF-2.6, OFF-2.7, OFF-2.9: keeps marked videos and the first N of the practice list, only when they can be kept', () => {
     const list = offlineWanted(
       [
         candidate('marked1', { keepOffline: true, title: 'B marked' }),
@@ -93,7 +96,7 @@ describe('offline', () => {
     expect(offlineWanted(many, 500)).toHaveLength(100);
   });
 
-  it('OFF-4: plans removals first, then downloads (new or changed file), then refreshes', () => {
+  it('OFF-4.3, OFF-4.4, OFF-4.5, OFF-4.6: plans removals first, then downloads (new or changed file), then refreshes', () => {
     const a = item('a');
     const b = item('b');
     const c = item('c');
@@ -112,7 +115,7 @@ describe('offline', () => {
     expect(planOfflineSync([], [])).toEqual([]);
   });
 
-  it('OFF-3: the offline list is sorted by practice position, then title', () => {
+  it('OFF-3.6: the offline list is sorted by practice position, then title', () => {
     const sorted = sortOfflineCopies([
       { title: 'zeta', practicePosition: null },
       { title: 'Beta', practicePosition: 2 },
@@ -122,7 +125,7 @@ describe('offline', () => {
     expect(sorted.map((s) => s.title)).toEqual(['Omega', 'Beta', 'alpha', 'zeta']);
   });
 
-  it('OFF-3: Range answers from storage: 206 parts, 416 past the end, the whole file otherwise', () => {
+  it('OFF-3.13, OFF-3.14, OFF-3.15: Range answers from storage: 206 parts, 416 past the end, the whole file otherwise', () => {
     expect(parseRange(null, 1000)).toEqual({ kind: 'full' });
     expect(parseRange('bytes=0-99', 1000)).toEqual({ kind: 'partial', start: 0, end: 99 });
     expect(parseRange('bytes=0-1', 1000)).toEqual({ kind: 'partial', start: 0, end: 1 });
@@ -138,5 +141,48 @@ describe('offline', () => {
     expect(parseRange('bytes=0-1,5-9', 1000)).toEqual({ kind: 'full' });
     expect(parseRange('items=0-5', 1000)).toEqual({ kind: 'full' });
     expect(parseRange('bytes=-', 1000)).toEqual({ kind: 'full' });
+  });
+
+  it('OFF-1.1, OFF-1.2: the manifest, its PNG icons, and the page that links them with the iOS web-app tags', () => {
+    const file = (f: string) => readFileSync(join(import.meta.dirname, '../..', f));
+    /** Width x height of a PNG, from its IHDR chunk. */
+    const png = (f: string) => {
+      const b = file(`src/client/public${f}`);
+      expect(b.subarray(1, 4).toString('latin1'), f).toBe('PNG');
+      return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`;
+    };
+    const manifest = JSON.parse(
+      file('src/client/public/manifest.webmanifest').toString('utf8'),
+    ) as {
+      icons: { src: string; sizes: string; type: string; purpose: string }[];
+      [key: string]: unknown;
+    };
+    expect(manifest).toMatchObject({
+      name: 'Dance Library',
+      short_name: 'Dance',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+    });
+    // The app's colours: its background and its bar (docs/design.md).
+    const vars = rootVariables(file('src/client/styles.css').toString('utf8'));
+    expect([manifest.background_color, manifest.theme_color]).toEqual([
+      vars.get('--bg'),
+      vars.get('--panel'),
+    ]);
+    expect(manifest.icons.map((i) => [i.type, i.purpose, i.sizes, png(i.src)])).toEqual([
+      ['image/png', 'any', '192x192', '192x192'],
+      ['image/png', 'any', '512x512', '512x512'],
+      ['image/png', 'maskable', '512x512', '512x512'],
+    ]);
+    const page = file('src/client/index.html').toString('utf8');
+    expect(page).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
+    const touchIcon = /<link rel="apple-touch-icon" href="([^"]+)" \/>/.exec(page)?.[1];
+    expect(touchIcon && png(touchIcon)).toBe('180x180');
+    expect(page).toContain('<meta name="apple-mobile-web-app-capable" content="yes" />');
+    expect(page).toContain('<meta name="apple-mobile-web-app-title" content="Dance" />');
+    expect(page).toContain(
+      '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />',
+    );
   });
 });

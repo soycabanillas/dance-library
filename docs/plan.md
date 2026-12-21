@@ -195,6 +195,9 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | ADD-7.1  | Later: #29: the words "Already in library" on the Inbox page (the API's flag is tested)                                                                         |
 | ADD-7.2  | Later: #29: the words "Already in library" in the Add result (the API's result is tested)                                                                       |
 | ADD-8.1  | Bug #27: a video added with a teacher or a collection's pre-fill (COL-7, COL-8) gets category values                                                            |
+| BAK-1.1  | Later: #47: the custom-folder field in Settings (the drive list and choosing a drive are tested)                                                                |
+| BAK-4.1  | Bug #42: a file kept by "keep as link only" comes back into its video folder, so Trash › Restore and the purge miss it                                          |
+| BAK-5.1  | Bug #45: the header shows only the 7-day warning, not when the last backup ran; Later: #47: the time shown in Settings                                          |
 | BRW-1.1  | Later: #29: what the card draws (the API's fields are tested)                                                                                                   |
 | BRW-1.2  | Bug #25: the grid drops back to its first page while a video is busy; Later: #29: loading the next page as you scroll                                           |
 | BRW-4.1  | Bug #24: titles that start with an accented letter sort after Z                                                                                                 |
@@ -203,11 +206,63 @@ needs a reason; a criterion's starts with `By hand:`, `Later: #<issue>` or `Bug 
 | CLP-3.2  | Bug #35: the clips don't take a practice place set while the cut runs                                                                                           |
 | CLP-4.2  | Bug #39: restoring a kept-as-link file deletes it when the video has a file again                                                                               |
 | CLP-4.4  | Later: #40: "Empty now" asking first (emptying is tested)                                                                                                       |
+| LNG-1.1  | Later: #47: the Automatic option in Settings (choosing English or Español is tested)                                                                            |
+| LNG-1.3  | By hand: with Automatic on, change the Mac's first language and reload (tests never read the Mac's settings)                                                    |
+| LNG-1.4  | Bug #43: "Needs a connection to the Mac" and the Mac's error messages stay English; By hand: look at each new screen in Spanish                                 |
+| LNG-1.6  | Later: #47: a group name and a video title shown as typed on a Spanish page                                                                                     |
 | LNK-2.1  | Bug #27: loops can be added only on a video with a player, so not on a linked one (the API is tested)                                                           |
 | LNK-3.1  | Later: #29: the new tab (that the source opens is tested)                                                                                                       |
 | LNK-4.1  | Later: #29: "Open original" on the video's page (the kept source link is tested)                                                                                |
 | LNK-6.1  | Bug #27: the code also folds Facebook's extractors into `facebook:` and writes the extractor in lower case                                                      |
 | LNK-6.2  | Bug #23: a duplicate found only after resolving shows on the Queue page, untranslated and by ID                                                                 |
+| MAC-1.2  | By hand: after a real Mac restart, `npm run health` shows the login item running and the app answering                                                          |
+| MAC-1.3  | Bug #45: the limits are counts of checks: an app that never answers is waited for about 5 minutes, and "5 times" is 5 tries in all                              |
+| MAC-1.5  | By hand: Safari › File › Add to Dock opens the app as its own Dock app (the title and icon are tested)                                                          |
+| MAC-3.1  | Later: #47: the `version` in a real build's build-info.json, which nothing reads (its commit and time are tested)                                               |
+| MAC-3.7  | Later: #47: the build time shown, and the Mac's row first in the table (both versions shown is tested)                                                          |
+| MAC-3.8  | Later: #47: the notice's "updates the next time you open it" sentence (the notice and Reload are tested)                                                        |
+| MAC-3.10 | Later: #47: the Diagnostics page in Spanish (the Spanish words are tested)                                                                                      |
+| OFF-1.5  | Later: #47: `npm run dev` registers no service worker (needs a Playwright project on the dev server)                                                            |
+| OFF-1.6  | Later: #47: the Share, View More and Android "⋮ › Install app" steps ("Add to Home Screen" is tested)                                                           |
+| OFF-1.7  | Later: #47: the Install button when the browser offers its own install prompt                                                                                   |
+| OFF-1.8  | Later: #47: no install help when opened from the home screen                                                                                                    |
+| OFF-1.9  | By hand: README › Phones › "Check on your phones" step 1 at the phone address (tests run at 127.0.0.1, already secure)                                          |
+| OFF-1.10 | Bug #45: when the Mac takes over 4 s to answer, the update shows one open later; Later: #47: a unit test of the service worker's update                         |
+| OFF-1.11 | Later: #47: a unit test of the service worker's update, which needs a test setup for the phone's code                                                           |
+| OFF-1.12 | Later: #47: a unit test of the service worker's update, which needs a test setup for the phone's code                                                           |
+| OFF-2.1  | Later: #47: the words "Keep offline" and "Don't keep offline" (the switch and both bulk buttons are tested)                                                     |
+| OFF-2.3  | Bug #44: bulk Keep offline counts the linked videos it skips in its "Updated N videos" message                                                                  |
+| OFF-2.4  | Later: #47: a linked video's switch shown off (disabled, with its sentence, is tested)                                                                          |
+| OFF-2.7  | Later: #47: setting N in Settings › Offline (the default, the limits and saving are tested)                                                                     |
+| OFF-2.10 | Later: #47: the switch's words "Keep offline copies on this device" (the switch is tested)                                                                      |
+| OFF-2.11 | Later: #47: on by default at the phone address, a unit test of the phone's code (off at 127.0.0.1 is tested)                                                    |
+| OFF-2.12 | Later: #47: a sync stores nothing while the switch is off, a unit test of the phone's code                                                                      |
+| OFF-2.13 | Later: #47: turning the switch off removes this device's copies                                                                                                 |
+| OFF-2.14 | Later: #47: the badge's word "Offline" (the badge on stored cards is tested)                                                                                    |
+| OFF-3.1  | Bug #45: over 6 s only starts a check, so a slow Mac that answers it stays online; Later: #47: the 6-second limit (a failed request is tested)                  |
+| OFF-3.3  | Later: #47: the 15-second recheck, told apart from the network coming back (the banner going is tested)                                                         |
+| OFF-3.5  | Later: #47: opening offline in the last language; By hand: from the home screen                                                                                 |
+| OFF-3.6  | Later: #47: New offline, and a card's length and practice place (the offline library is tested)                                                                 |
+| OFF-3.7  | Bug #45: the practice place isn't shown; Later: #47: speed, frame step, saved loops, full screen, synced details; By hand: full screen on iPhone                |
+| OFF-3.8  | Later: #47: press and hold, or hover, plays the stored preview offline                                                                                          |
+| OFF-3.9  | Bug #45: Settings and Add aren't disabled offline; Later: #47: the video page's other edit controls (four are tested)                                           |
+| OFF-3.12 | Later: #47: previews from storage (videos and thumbnails are tested)                                                                                            |
+| OFF-3.13 | Later: #47: the 206's Content-Length (the part sent is tested)                                                                                                  |
+| OFF-4.1  | Later: #47: a sync on opening, after a Keep offline change here, and every 10 minutes (the connection coming back is tested)                                    |
+| OFF-4.3  | Later: #47: one at a time, the progress on the Offline page and the header's indicator (downloading is tested)                                                  |
+| OFF-4.4  | Bug #45: a new file of the same size isn't downloaded; Later: #47: the sync downloading the new file and dropping the old one (the plan is tested)              |
+| OFF-4.5  | Later: #47: a changed thumbnail or preview downloaded again (a new title is tested)                                                                             |
+| OFF-4.7  | Later: #47: a copy counts only once all its files are stored, a unit test of the phone's code                                                                   |
+| OFF-4.8  | Bug #44: one failing video stops the sync for every video after it; Later: #47: no partial copy, tried again                                                    |
+| OFF-4.9  | Later: #47: a full phone stops the sync and says so                                                                                                             |
+| OFF-4.10 | Later: #47: one sync at a time, a unit test of the phone's code                                                                                                 |
+| OFF-5.1  | Bug #44: the space used grows each time a thumbnail or preview changes; Later: #47: the space shown                                                             |
+| OFF-5.2  | Bug #44: a phone that never touches the switch never asks; By hand: README › Phones › "Check on your phones" step 4                                             |
+| OFF-5.3  | Later: #47: which answer is shown; By hand: the real browsers' answer (README › Phones › "Check on your phones" step 4)                                         |
+| OFF-5.4  | Bug #45: a copy kept only for the practice list has no Remove; Later: #47: Remove on a copy kept as both (on a marked copy it is tested)                        |
+| OFF-5.5  | Later: #47: Remove disabled offline (Remove unmarking it on the Mac is tested)                                                                                  |
+| OFF-5.6  | Later: #47: the hint pointing to the N setting, and no Remove                                                                                                   |
+| OFF-5.7  | Bug #44: Remove deletes a copy now kept as both, then downloads it again; Later: #47: a browser test of it                                                      |
 | PHN-1.2  | By hand: the forwarding is your own Tailscale setup, which tests never change; Settings › Phones shows whether `tailscale serve` forwards to this app (PHN-1.7) |
 | PHN-1.4  | Later: #19: typing the address in Settings › Phones, and the account then left empty                                                                            |
 | PHN-1.7  | Later: #19: the panel's forwarding line and "Tailscale isn't installed on this Mac" (the API is tested)                                                         |

@@ -35,7 +35,7 @@ async function keepCopiesHere(page: Page): Promise<void> {
 
 const copies = (page: Page) => page.getByTestId('offline-copy');
 
-test('OFF-1: installable, and the app opens without a connection', async ({
+test('OFF-1.1, OFF-1.2, OFF-1.3, OFF-1.4, OFF-1.6, OFF-3.1, OFF-3.2, OFF-3.3, OFF-3.4: installable, and the app opens without a connection', async ({
   page,
   request,
   context,
@@ -99,7 +99,7 @@ test('OFF-1: installable, and the app opens without a connection', async ({
   await expect(page.locator('main .error')).toHaveCount(0);
 });
 
-test('OFF-2, OFF-3, OFF-5: keep offline and the practice top N; browse and practice offline with Range', async ({
+test('OFF-2.1, OFF-2.2, OFF-2.6, OFF-2.10, OFF-2.11, OFF-2.14, OFF-3.1, OFF-3.6, OFF-3.7, OFF-3.9, OFF-3.10, OFF-3.11, OFF-3.12, OFF-3.13, OFF-3.14, OFF-3.15, OFF-4.2, OFF-4.3, OFF-5.1, OFF-5.3, OFF-5.6, OFF-5.8, OFF-5.9: keep offline and the practice top N; browse and practice offline with Range', async ({
   page,
   request,
   context,
@@ -242,7 +242,7 @@ test('OFF-2, OFF-3, OFF-5: keep offline and the practice top N; browse and pract
   await context.setOffline(false);
 });
 
-test('OFF-4, OFF-5: copies follow the Mac when connected again; Remove unmarks on the Mac', async ({
+test('OFF-3.1, OFF-3.3, OFF-4.1, OFF-4.2, OFF-4.3, OFF-4.5, OFF-4.6, OFF-5.4, OFF-5.5: copies follow the Mac when connected again; Remove unmarks on the Mac', async ({
   page,
   request,
   context,
@@ -282,7 +282,7 @@ test('OFF-4, OFF-5: copies follow the Mac when connected again; Remove unmarks o
   await expect(page.getByTestId('offline-device')).toBeChecked();
 });
 
-test('OFF-2: Keep offline in bulk from the library, and only for downloaded videos', async ({
+test('OFF-2.1, OFF-2.2, OFF-2.3, OFF-2.4: Keep offline in bulk from the library, and only for downloaded videos', async ({
   page,
   request,
 }) => {

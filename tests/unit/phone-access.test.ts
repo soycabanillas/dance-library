@@ -135,7 +135,7 @@ describe('phone access (ADR 0010)', () => {
     );
   });
 
-  it('PHN-1.12: POST, PUT, PATCH and DELETE are checked, a null Origin is refused, local origins on any port pass, reads are not checked', () => {
+  it('MAC-2.3, PHN-1.12: POST, PUT, PATCH and DELETE are checked, a null Origin is refused, local origins on any port pass, reads are not checked', () => {
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
       expect(isCrossSite(req(method, { origin: 'https://evil.example' }), ON)).toBe(true);
       expect(isCrossSite(req(method, { origin: 'null' }), ON)).toBe(true);

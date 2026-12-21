@@ -87,8 +87,8 @@ skill has the prefix and is named in `docs/runbook.md`, and that the runbook nam
 ### Numbered criteria
 
 A spec file that has the line `<!-- criteria -->` numbers its acceptance criteria, and `npm run trace` checks each
-one (`scripts/lib/criteria.ts`). ORG, PHN, ADD, SHR, BRW, LNK, PLY, PRC, THM and CLP do; the other areas follow one
-batch at a time, and then every file does.
+one (`scripts/lib/criteria.ts`). Every area but COL does (ORG, PHN, ADD, SHR, BRW, LNK, PLY, PRC, THM, CLP, BAK,
+LNG, MAC and OFF); COL follows, and then every file does.
 
 - **Each bullet under `### ID — title` is one of three things:**
   - a **criterion**: it starts with its number in backticks, `` `ORG-4.1` ``: the requirement's ID, a dot and a

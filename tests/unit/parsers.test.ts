@@ -1,7 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseProbe } from '../../src/server/adapters/ffmpeg.ts';
 import { parseYtInfo } from '../../src/server/adapters/ytdlp.ts';
-import { parseAppleLanguages } from '../../src/server/adapters/system.ts';
+import { listVolumes, parseAppleLanguages } from '../../src/server/adapters/system.ts';
 import { tailLog } from '../../src/server/services/diagnostics.ts';
 
 describe('ffprobe output', () => {
@@ -145,9 +148,24 @@ describe('yt-dlp output', () => {
 });
 
 describe('system output', () => {
-  it('LNG-1: reads the Mac preferred languages', () => {
+  it('LNG-1.3: reads the Mac preferred languages', () => {
     expect(parseAppleLanguages('(\n    "es-ES",\n    "en-US"\n)\n')).toEqual(['es-ES', 'en-US']);
     expect(parseAppleLanguages('(\n    en,\n    "zh-Hans-CN"\n)')).toEqual(['en', 'zh-Hans-CN']);
+  });
+
+  it('BAK-1.1: the drives are the folders in /Volumes, without the startup disk (a link to /)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dl-volumes-'));
+    try {
+      mkdirSync(join(dir, 'Backup'));
+      mkdirSync(join(dir, '.timemachine'));
+      writeFileSync(join(dir, 'notes.txt'), '');
+      symlinkSync('/', join(dir, 'Macintosh HD'));
+      expect(listVolumes(dir)).toEqual([{ name: 'Backup', path: join(dir, 'Backup') }]);
+      expect(listVolumes(join(dir, 'missing'))).toEqual([]);
+    } finally {
+      unlinkSync(join(dir, 'Macintosh HD'));
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('keeps only warnings and errors from the JSON log, newest first', () => {

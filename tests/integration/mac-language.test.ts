@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 describe('only this Mac', () => {
-  it('MAC-2, PHN-1.1: the server listens on 127.0.0.1 only', async () => {
+  it('MAC-2.1, PHN-1.1: the server listens on 127.0.0.1 only', async () => {
     const h = await harness();
     expect(h.ctx.config.host).toBe('127.0.0.1');
     const app = await h.app();
@@ -27,7 +27,7 @@ describe('only this Mac', () => {
     expect(res.status).toBe(200);
   });
 
-  it('MAC-2: requests for another host name get 403, for the API and for media files', async () => {
+  it('MAC-2.2: requests for another host name get 403, for the API and for media files', async () => {
     const h = await harness();
     const id = makeVideo(h, 'A');
     const app = await h.app();
@@ -41,7 +41,7 @@ describe('only this Mac', () => {
       expect((await app.inject({ url: '/api/videos', headers: { host } })).statusCode).toBe(200);
   });
 
-  it('MAC-2, PHN-1.12: data-changing requests from another site get 403 and change nothing', async () => {
+  it('MAC-2.3, PHN-1.12: data-changing requests from another site get 403 and change nothing', async () => {
     const h = await harness();
     const id = makeVideo(h, 'Keep me');
     const app = await h.app();
@@ -79,7 +79,7 @@ describe('only this Mac', () => {
 });
 
 describe('language', () => {
-  it('LNG-1: Automatic follows the Mac language; English or Español can be chosen and is kept', async () => {
+  it('LNG-1.1, LNG-1.3, LNG-1.7: Automatic follows the Mac language; English or Español can be chosen and is kept', async () => {
     const h = await harness();
     h.system.langs = ['es-ES', 'en-US'];
     expect(await h.api<Settings>('GET', '/api/settings')).toMatchObject({

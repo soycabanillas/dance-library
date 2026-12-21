@@ -30,7 +30,7 @@ const local = (h: Harness, title: string, size = 1000) =>
   });
 
 describe('offline marks', () => {
-  it('OFF-2: Keep offline is saved on the Mac; linked videos are refused alone and skipped in bulk', async () => {
+  it('OFF-2.1, OFF-2.2, OFF-2.3: Keep offline is saved on the Mac; linked videos are refused alone and skipped in bulk', async () => {
     const h = await harness();
     const a = local(h, 'Swing out');
     const b = local(h, 'Tuck turn');
@@ -46,7 +46,7 @@ describe('offline marks', () => {
     expect((await h.api<OfflineList>('GET', '/api/offline')).items).toEqual([]);
   });
 
-  it('OFF-2: GET /api/offline lists marked videos and the first N of the practice list, with reason, size and URLs', async () => {
+  it('OFF-2.3, OFF-2.6, OFF-2.7, OFF-2.8, OFF-2.9: GET /api/offline lists marked videos and the first N of the practice list, with reason, size and URLs', async () => {
     const h = await harness();
     const p1 = local(h, 'Practice one', 111);
     const link = makeVideo(h, 'Practice link');
@@ -92,10 +92,35 @@ describe('offline marks', () => {
     expect(s.offlinePracticeTopN).toBe(0);
     await h.api('PATCH', '/api/settings', { offlinePracticeTopN: 101 }, 400);
   });
+
+  it('OFF-2.5: a marked video that is still being processed is kept once it is ready', async () => {
+    const h = await harness();
+    const v = local(h, 'Still shrinking');
+    h.ctx.db.run("UPDATE videos SET status = 'processing' WHERE id = ?", v);
+    const d = await h.api<VideoDetail>('PUT', `/api/videos/${v}/offline`, { keep: true });
+    expect(d.keepOffline).toBe(true);
+    expect((await h.api<OfflineList>('GET', '/api/offline')).items).toEqual([]);
+    h.ctx.db.run("UPDATE videos SET status = 'ready' WHERE id = ?", v);
+    expect(
+      (await h.api<OfflineList>('GET', '/api/offline')).items.map((i) => [i.title, i.reason]),
+    ).toEqual([['Still shrinking', 'marked']]);
+  });
+
+  it('OFF-2.7: N is 10 until it is changed: the first 10 of the practice list are kept', async () => {
+    const h = await harness();
+    const ids = Array.from({ length: 11 }, (_, i) => local(h, `Practice ${i + 1}`));
+    await h.api('POST', '/api/practice', { ids });
+    expect((await h.api<Settings>('GET', '/api/settings')).offlinePracticeTopN).toBe(10);
+    const list = await h.api<OfflineList>('GET', '/api/offline');
+    expect(list.practiceTopN).toBe(10);
+    expect(list.items.map((i) => [i.practicePosition, i.reason])).toEqual(
+      Array.from({ length: 10 }, (_, i) => [i + 1, 'practice']),
+    );
+  });
 });
 
 describe("the app's files", () => {
-  it('OFF-1: a missing app file is 404, never the page, so a phone never stores a broken app', async () => {
+  it('OFF-1.13, OFF-1.14: a missing app file is 404, never the page, so a phone never stores a broken app', async () => {
     const client = mkdtempSync(join(tmpdir(), 'dl-client-'));
     mkdirSync(join(client, 'assets'));
     writeFileSync(
