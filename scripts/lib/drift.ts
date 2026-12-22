@@ -179,12 +179,13 @@ export const NO_PICTURE: Readonly<Record<string, string>> = {
 };
 
 /**
- * The pages of the app's router (`case 'queue':` in App.tsx's `Page`) that no screenshot test opens
- * (`path: '/#/queue'`). A page inside another (`/video/<id>/clips`) counts with its first part.
+ * The pages of the app's router (`case 'queue':` in App.tsx's `Page`; `case undefined:` is the library, '') that no
+ * screenshot test opens (`path: '/#/queue'`). It doesn't see a page inside another, such as a collection or the clip
+ * editor: those count with their first part.
  */
 export function pagesWithoutPicture(appTsx: string, screensSpec: string): string[] {
   const page = /function Page\([\s\S]*?\n\}/.exec(appTsx)?.[0] ?? '';
-  const routes = [...page.matchAll(/^\s*case '([\w-]+)':/gm)].map((m) => m[1]!);
+  const routes = [...page.matchAll(/^\s*case (?:'([\w-]+)'|undefined):/gm)].map((m) => m[1] ?? '');
   const opened = new Set([...screensSpec.matchAll(/\/#\/([\w-]*)/g)].map((m) => m[1]!));
   return routes.filter((r) => !opened.has(r) && !(r in NO_PICTURE));
 }
@@ -206,26 +207,81 @@ export function longFiles(
 }
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 
+/** A file that changed: the text to look for IDs in is what it holds now and the lines it lost. */
+export interface Change {
+  file: string;
+  text: string;
+  deleted?: boolean;
+}
+
+/** Each file of a patch (`git diff --no-renames`) with the lines it lost: code that's gone can be drift too. */
+export function lostLines(patch: string): Map<string, string> {
+  const lost = new Map<string, string>();
+  for (const part of patch.split(/^diff --git /m).slice(1)) {
+    const lines = part.split('\n');
+    // "a/<file> b/<file>", the same file twice.
+    const file = lines[0]!.slice(2, 2 + (lines[0]!.length - 5) / 2);
+    const removed = lines.filter((l) => l.startsWith('-') && !l.startsWith('--- a/'));
+    lost.set(file, removed.map((l) => l.slice(1)).join('\n'));
+  }
+  return lost;
+}
+
+/** When a spec was last compared with the code, and at which commit. */
+export interface Compared {
+  commit: string;
+  at: string;
+}
+
+/** The source files that cite no ID, compared like a spec. */
+export const NO_ID = 'no-id';
+/** So many are compared at a time; the others wait for the next one. */
+export const AT_ONCE = 5;
+
+const PICTURE = /\.(?:png|svg|ico|jpg|webp)$/;
+
+export interface Area {
+  /** A spec file, or NO_ID. */
+  name: string;
+  compared: Compared | null;
+  specChanged: boolean;
+  files: string[];
+}
+
 /**
- * The specs to compare with the code: each one that changed, or whose IDs a changed source file cites, with those
- * files; the ones with most changed files first.
+ * The specs to compare with the code: each one never compared, and each one that changed since, or whose IDs a source
+ * file changed since then cites (or cited). Never compared first, then the ones compared longest ago, then the ones
+ * that changed themselves and the ones with most files, so every spec gets its turn.
  */
-export function changedAreas(
+export function dueAreas(
   specs: readonly { file: string; content: string }[],
-  changed: readonly { file: string; content: string }[],
-): { spec: string; files: string[] }[] {
-  const sources = changed.filter((c) => c.file.startsWith('src/'));
-  return specs
-    .map((s) => {
-      const ids = specIds(s.content);
-      const cites = (text: string) => ids.some((id) => new RegExp(`\\b${id}\\b`).test(text));
-      return {
-        spec: s.file,
-        files: sources.filter((c) => cites(c.content)).map((c) => c.file),
-        changed: changed.some((c) => c.file === s.file),
-      };
-    })
-    .filter((a) => a.changed || a.files.length)
-    .sort((a, b) => b.files.length - a.files.length)
-    .map(({ spec, files }) => ({ spec, files }));
+  compared: Readonly<Record<string, Compared>>,
+  changesSince: (commit: string | null) => readonly Change[],
+): Area[] {
+  const citing = (ids: readonly string[]) => (c: Change) =>
+    ids.some((id) => new RegExp(`\\b${id}\\b`).test(c.text));
+  const area = (name: string, wanted: (c: Change) => boolean): Area => {
+    const last = compared[name] ?? null;
+    const changes = changesSince(last?.commit ?? null);
+    return {
+      name,
+      compared: last,
+      specChanged: last !== null && changes.some((c) => c.file === name),
+      files: changes
+        .filter((c) => c.file.startsWith('src/') && !PICTURE.test(c.file) && wanted(c))
+        .map((c) => (c.deleted ? `${c.file} (deleted)` : c.file)),
+    };
+  };
+  const any = citing(specs.flatMap((s) => specIds(s.content)));
+  return [
+    ...specs.map((s) => area(s.file, citing(specIds(s.content)))),
+    area(NO_ID, (c) => !any(c)),
+  ]
+    .filter((a) => a.files.length > 0 || a.specChanged || (!a.compared && a.name !== NO_ID))
+    .sort(
+      (a, b) =>
+        (a.compared?.at ?? '').localeCompare(b.compared?.at ?? '') ||
+        Number(b.specChanged) - Number(a.specChanged) ||
+        b.files.length - a.files.length,
+    );
 }

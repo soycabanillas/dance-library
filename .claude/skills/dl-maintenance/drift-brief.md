@@ -10,8 +10,9 @@ write either, and you get nothing from the session that asks: judge only from th
   commit, don't switch branches, don't install, build or run anything of the app, and never open the real library
   (`~/Movies/Dance Library`). Reading files, `git log`, `git show`, `git diff` and `grep` are fine; so is trying a
   tool such as ffmpeg on a file you generate in a temporary folder of your own, which you remove afterwards.
-- What changed since {{SINCE}}, the specs with most changed files first. Each line names a spec file and the changed
-  source files that cite one of its IDs:
+- What to compare, most urgent first. Each line names a spec file, when it was last compared, and the source files
+  changed since then that cite one of its IDs (for a spec never compared, every file that cites one). `no-id` stands
+  for the source files that cite no ID at all:
 
 {{AREAS}}
 
@@ -23,7 +24,9 @@ write either, and you get nothing from the session that asks: judge only from th
 For each spec, in that order:
 
 1. Read its criteria (`docs/specs/<area>.md`) and the requirements they belong to (`docs/requirements.md`).
-2. Read the source files listed, and what they call where a criterion depends on it.
+2. Read the source files listed, and what they call where a criterion depends on it. A spec compared before: start from
+   what changed (`git diff <that commit> HEAD -- <files>`; `git show <that commit>:<file>` for a deleted one) and the
+   criteria it touches. For `no-id`, find the spec each file's behaviour belongs to.
 3. Look for:
    - a criterion the code does differently, or only in part;
    - something the user sees or can do that no criterion describes;
@@ -36,8 +39,8 @@ refactoring, no wishes. If you can't do every spec, keep the order and say which
 
 ## How to answer
 
-Your final message is the answer; post nothing on GitHub and leave no file behind. First a line with the specs you compared
-and the ones you left out. Then one line per difference, the ones the user would notice first:
+Your final message is the answer; post nothing on GitHub and leave no file behind. First a line with the specs you
+compared and the ones you left out. Then one line per difference, the ones the user would notice first:
 
 `<kind> <criterion or document>: <what it says> / <what the code does> (<file>:<line>)`
 

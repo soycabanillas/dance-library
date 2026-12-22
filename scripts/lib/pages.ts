@@ -29,12 +29,15 @@ export const guideHash = (root: string) =>
     .update(GUIDE_SOURCES.map((f) => readFileSync(join(root, f), 'utf8')).join('\0'))
     .digest('hex');
 
-export function pagesFile(root: string): string {
+/** A file in <git common dir>/info, on this Mac only: every worktree shares it, and it never reaches the repository. */
+export function infoFile(root: string, name: string): string {
   const common = execFileSync('git', ['-C', root, 'rev-parse', '--git-common-dir'], {
     encoding: 'utf8',
   }).trim();
-  return join(resolve(root, common), 'info', 'artifact-pages.json');
+  return join(resolve(root, common), 'info', name);
 }
+
+export const pagesFile = (root: string) => infoFile(root, 'artifact-pages.json');
 
 export function readPages(file: string): PageRecords {
   return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as PageRecords) : {};

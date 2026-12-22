@@ -1,24 +1,30 @@
 // The drift audit (docs/runbook.md › Monthly health check): where the guides, the specs and the code stopped matching.
-//   npm run audit:drift                      the whole report (about 15 s)
-//   npm run audit:drift -- --quick           without the three checks the commit hook also runs
-//   npm run audit:drift -- --since <date>    what changed since then (default: a month ago)
-// It reads and reports; it changes nothing and doesn't fail on what it finds. /dl-maintenance runs it, then has a
-// fresh reviewer compare the changed specs with the code. Rules in scripts/lib/drift.ts.
+//   npm run audit:drift                                   the whole report (about 10 s)
+//   npm run audit:drift -- --quick                        without the three checks the commit hook also runs
+//   npm run audit:drift -- --compared <commit> <spec>…    remember that these were compared with the code at <commit>
+// The report changes nothing and doesn't fail on what it finds. /dl-maintenance runs it, has a fresh reviewer compare
+// the specs it lists with the code, then remembers them in <git common dir>/info/drift-audit.json. Rules in
+// scripts/lib/drift.ts.
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readArgs, valueOptions } from './lib/cli-args.ts';
 import {
-  changedAreas,
+  AT_ONCE,
+  type Change,
+  type Compared,
+  dueAreas,
   isRecord,
   LONG_FILE,
   longFiles,
+  lostLines,
   missingNames,
+  NO_ID,
   pagesWithoutPicture,
   skillsNotIn,
   unlistedScripts,
 } from './lib/drift.ts';
-import { GUIDE, guideHash, pagesFile, readPages } from './lib/pages.ts';
+import { GUIDE, guideHash, infoFile, pagesFile, readPages } from './lib/pages.ts';
 
 const root = join(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -26,16 +32,46 @@ const git = (...args: string[]) =>
   execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 ** 2 });
 const lines = (text: string) => text.split('\n').filter(Boolean);
 
-const args = readArgs(process.argv.slice(2), valueOptions('--since'));
-const unknown = [
-  ...args.options.filter((o) => !['--quick', '--since'].includes(o.name)).map((o) => o.name),
-  ...args.positionals.map((p) => p.value),
-];
-const since = args.options.find((o) => o.name === '--since')?.value ?? '1 month ago';
-if (unknown.length || !since) {
-  console.error('Usage: npm run audit:drift [-- --quick] [-- --since <date>]');
+// New files count before they're added; deleted ones don't.
+const files = lines(git('ls-files', '--cached', '--others', '--exclude-standard')).filter((f) =>
+  existsSync(join(root, f)),
+);
+const specs = files
+  .filter((f) => /^docs\/specs\/[^/]+\.md$/.test(f))
+  .map((file) => ({ file, content: read(file) }));
+
+const comparedFile = infoFile(root, 'drift-audit.json');
+const compared: Record<string, Compared> = existsSync(comparedFile)
+  ? (JSON.parse(readFileSync(comparedFile, 'utf8')) as Record<string, Compared>)
+  : {};
+const commitOf = (name: string) =>
+  spawnSync('git', ['-C', root, 'rev-parse', '--verify', '--quiet', `${name}^{commit}`], {
+    encoding: 'utf8',
+  }).stdout.trim();
+
+const args = readArgs(process.argv.slice(2), valueOptions('--compared'));
+const names = args.positionals.map((p) => p.value);
+const asked = args.options.find((o) => o.name === '--compared');
+const quick = args.options.some((o) => o.name === '--quick');
+const usage = (problem: string): never => {
+  console.error(
+    `${problem}\nUsage: npm run audit:drift [-- --quick | -- --compared <commit> <spec>…]`,
+  );
   process.exit(2);
+};
+const unknown = args.options.find((o) => !['--quick', '--compared'].includes(o.name));
+if (unknown) usage(`Unknown option ${unknown.name}`);
+if (asked) {
+  const commit = asked.value ? commitOf(asked.value) : '';
+  if (!commit) usage(`No commit "${asked.value}"`);
+  const wrong = names.find((n) => n !== NO_ID && !specs.some((s) => s.file === n));
+  if (wrong || !names.length) usage(wrong ? `No spec ${wrong}` : 'Which specs were compared?');
+  for (const n of names) compared[n] = { commit, at: new Date().toISOString() };
+  writeFileSync(comparedFile, `${JSON.stringify(compared, null, 2)}\n`);
+  console.log(`Remembered as compared at ${commit.slice(0, 7)}: ${names.join(', ')}`);
+  process.exit(0);
 }
+if (names.length) usage(`Unknown argument ${names[0]}`);
 
 /** Runs an npm script; its output when it fails, else null. */
 const check = (name: string) =>
@@ -45,7 +81,6 @@ const check = (name: string) =>
     ),
   );
 const CHECKS = { trace: 'Traceability', lint: 'Layers, lint', 'check:design': 'Design' };
-const quick = args.options.some((o) => o.name === '--quick');
 const checks = quick
   ? []
   : await Promise.all(
@@ -57,10 +92,6 @@ const checks = quick
     );
 
 // The guides and what they name.
-// New files count before they're added; deleted ones don't.
-const files = lines(git('ls-files', '--cached', '--others', '--exclude-standard')).filter((f) =>
-  existsSync(join(root, f)),
-);
 const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
 const skills = readdirSync(join(root, '.claude/skills')).filter((d) =>
   existsSync(join(root, '.claude/skills', d, 'SKILL.md')),
@@ -83,28 +114,55 @@ const unpictured = pagesWithoutPicture(
 const page = readPages(pagesFile(root)).guide;
 const stalePage = page !== undefined && page.sourceHash !== guideHash(root);
 
-// What changed: from the last commit before that date, or from nothing when the project is younger.
-const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
-const base = git('rev-list', '-1', `--before=${since}`, 'HEAD').trim() || EMPTY_TREE;
-const changed = lines(
-  git('diff', '--name-only', '--diff-filter=d', base, 'HEAD', '--', 'src', 'docs/specs'),
-)
-  .filter((f) => existsSync(join(root, f)))
-  .map((file) => ({ file, content: read(file) }));
-const areas = changedAreas(
-  guides.filter((g) => g.file.startsWith('docs/specs/')),
-  changed,
+// What changed since a commit, with the lines it lost; since null: every file.
+const seen = new Map<string | null, Change[]>();
+const changesSince = (commit: string | null): Change[] => {
+  const known = seen.get(commit);
+  if (known) return known;
+  const paths = ['src', 'docs/specs'];
+  const lost =
+    commit === null
+      ? new Map(files.filter((f) => paths.some((p) => f.startsWith(`${p}/`))).map((f) => [f, '']))
+      : lostLines(
+          git(
+            '-c',
+            'core.quotepath=off',
+            'diff',
+            '-U0',
+            '--no-renames',
+            '--no-color',
+            commit,
+            'HEAD',
+            '--',
+            ...paths,
+          ),
+        );
+  const changes = [...lost].map(([file, gone]) => {
+    const deleted = !existsSync(join(root, file));
+    return { file, deleted, text: deleted ? gone : `${read(file)}\n${gone}` };
+  });
+  seen.set(commit, changes);
+  return changes;
+};
+// A commit this clone no longer has counts as never compared.
+const due = dueAreas(
+  specs,
+  Object.fromEntries(Object.entries(compared).filter(([, c]) => commitOf(c.commit))),
+  changesSince,
 );
-const before = new Map<string, number>();
+
+// Long files, and their length a month ago (none in a younger project).
+const monthAgo = git('rev-list', '-1', '--before=1 month ago', 'HEAD').trim();
+const then = new Set(monthAgo ? lines(git('ls-tree', '-r', '--name-only', monthAgo)) : []);
 const count = (text: string) => text.split('\n').length - 1;
-const sources = files.filter((f) => /^(?:src|scripts)\/.*\.(?:tsx?|css)$/.test(f));
-const known = new Set(lines(git('ls-tree', '-r', '--name-only', base)));
 const long = longFiles(
-  sources.map((file) => {
-    const now = count(read(file));
-    if (now > LONG_FILE && known.has(file)) before.set(file, count(git('show', `${base}:${file}`)));
-    return { file, lines: now, before: before.get(file) ?? null };
-  }),
+  files
+    .filter((f) => /^(?:src|scripts)\/.*\.(?:tsx?|css)$/.test(f))
+    .map((file) => {
+      const now = count(read(file));
+      const known = now > LONG_FILE && then.has(file);
+      return { file, lines: now, before: known ? count(git('show', `${monthAgo}:${file}`)) : null };
+    }),
 );
 
 const drift = [
@@ -131,9 +189,26 @@ row('Pictures', found(unpictured, 'every page has one'));
 row('Guide page', page ? (stalePage ? 'STALE' : 'up to date') : 'not recorded on this Mac');
 console.log(drift.length ? '\nDrift found:' : '\nNo drift found.');
 for (const d of drift) console.log(`  - ${d.replaceAll('\n', '\n    ')}`);
-console.log(`\nLong files, only to know (growth since ${since}):`);
+console.log('\nLong files, only to know (growth in a month):');
 for (const l of long) console.log(`  ${l}`);
-console.log(`\nSpecs to compare with the code (changed since ${since}):`);
-for (const a of areas)
-  console.log(`  ${a.spec} (${a.files.length}): ${a.files.join(', ') || 'only the spec changed'}`);
-if (!areas.length) console.log('  none');
+const now = due.slice(0, AT_ONCE);
+console.log(
+  due.length
+    ? `\nTo compare with the code now (${now.length} of ${due.length} due):`
+    : '\nNo spec to compare with the code: nothing changed since they were compared.',
+);
+for (const a of now) {
+  const last = a.compared
+    ? `compared at ${a.compared.commit.slice(0, 7)} on ${a.compared.at.slice(0, 10)}`
+    : 'never compared';
+  const name = a.name === NO_ID ? `${NO_ID}, source files that cite no ID` : a.name;
+  const spec = a.specChanged ? '; the spec changed since' : '';
+  console.log(`  ${name} (${last}${spec}): ${a.files.join(', ') || 'no source file changed'}`);
+}
+if (due.length > now.length)
+  console.log(
+    `Next time: ${due
+      .slice(AT_ONCE)
+      .map((a) => a.name)
+      .join(', ')}`,
+  );

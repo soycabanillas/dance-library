@@ -295,7 +295,8 @@ The tests build the app the same way production does, with fakes: `createHarness
    added to `PHONE_SPECS` in `playwright.config.ts`, and checked with `expectNoHorizontalScroll`.
 5. Give it a picture: an entry in `SCREENS` (`tests/visual/screens.spec.ts`). CI's job "Screenshots (Linux)" then
    fails for its two missing pictures, which come from that job's `screenshots` artifact with the user's OK
-   (`docs/testing.md` › Screenshots).
+   (`docs/testing.md` › Screenshots). A page that can't have one gets its reason in `NO_PICTURE`
+   (`scripts/lib/drift.ts`) and in that section; the monthly `npm run audit:drift` reports any other.
 
 ### Add a background job
 

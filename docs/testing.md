@@ -106,13 +106,13 @@ itself. So an E2E test that pauses a video right after playing it first calls `e
 
 ## Screenshots
 
-`tests/visual/screens.spec.ts` takes fourteen screens (the library, a video, its clip editor, practice, add,
-upload, collections, a collection, queue, Inbox, Trash, categories, settings, diagnostics) at two sizes, full page:
-`desktop` (1280 × 800) and `phone` (Pixel 7, 412 wide, at scale 1). `toHaveScreenshot` compares each with its
-picture in `tests/visual/__screenshots__/<size>/<screen>.png`, pixel for pixel. They carry no requirement ID: they
-guard the look of every screen, whatever changed it. Offline has no picture: it shows this browser's storage and
-offline copies, and needs the service worker, which the screenshot browser blocks so that nothing cached changes a
-picture.
+`tests/visual/screens.spec.ts` takes fourteen screens (the library, a video, its clip editor, practice, add, upload,
+collections, a collection, queue, Inbox, Trash, categories, settings, diagnostics) at two sizes, full page: `desktop`
+(1280 × 800) and `phone` (Pixel 7, 412 wide, at scale 1). `toHaveScreenshot` compares each with its picture in
+`tests/visual/__screenshots__/<size>/<screen>.png`, pixel for pixel. They carry no requirement ID: they guard the look
+of every screen, whatever changed it. Two pages have no picture: New, which is the library with another filter, and
+Offline, which shows this browser's storage and offline copies and needs the service worker, which the screenshot
+browser blocks so that nothing cached changes a picture.
 
 - **Same input on every run.** `seed.setup.ts` adds the same synthetic library through the API (fake videos, a
   playlist followed as a collection, categories, tags, a practice list, a video in the Trash). The server
