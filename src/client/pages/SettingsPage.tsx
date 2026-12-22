@@ -24,6 +24,8 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
   const [custom, setCustom] = useState('');
   const [restoreFrom, setRestoreFrom] = useState('');
   const [busy, setBusy] = useState(false);
+  /** Counts the restores: the page is drawn anew after one, so every field shows its restored value. */
+  const [restores, setRestores] = useState(0);
   useInterval(() => void backup.reload(), 2000, backup.data?.running ?? false);
 
   if (!settings.data || !backup.data) return <p className="muted">{t('common.loading')}</p>;
@@ -71,6 +73,8 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
       const next = await api.settings();
       settings.setData(next);
       onSettings(next);
+      setInbox(null);
+      setRestores((n) => n + 1);
       await backup.reload();
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e));
@@ -80,7 +84,7 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
   };
 
   return (
-    <div data-testid="settings-page" style={{ maxWidth: 760 }}>
+    <div key={restores} data-testid="settings-page" style={{ maxWidth: 760 }}>
       <h1>{t('settings.title')}</h1>
       <div className="panel">
         <label className="field">

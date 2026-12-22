@@ -155,6 +155,22 @@ describe('a drive that already has a backup', () => {
     expect(contents(path)).toEqual(before);
   });
 
+  it('BAK-5.1, BAK-6.7: a drive that cannot be read is a failed backup, and the status still answers', async () => {
+    const { h, path } = await backedUp();
+    editManifest(path, (m) => delete m.libraryId); // so only its videos would say whose it is
+    const videos = join(root(path), 'videos');
+    rmSync(videos, { recursive: true });
+    writeFileSync(videos, 'not a folder');
+    const before = contents(path);
+    expect(await status(h)).toMatchObject({ driveConnected: true, refused: null });
+    await h.api('POST', '/api/backup/run', undefined, 500);
+    expect((await status(h)).lastRun).toMatchObject({ status: 'error', trigger: 'manual' });
+    await choose(h, path); // as if plugged in again
+    expect(await h.ctx.services.backup.tick()).toBe(true);
+    expect((await status(h)).lastRun).toMatchObject({ status: 'error', trigger: 'auto' });
+    expect(contents(path)).toEqual(before);
+  });
+
   it('BAK-6.7: a backup with no videos is refused to another library too', async () => {
     const { h, path } = await backedUp([]);
     const other = await harness();
@@ -219,11 +235,70 @@ describe('library IDs', () => {
       expect((await backup(back)).removed).toBe(0);
       expect(manifest(p).libraryId).toBe(libraryId(back));
     }
-    // Only for its own old ID: another library's backup is refused, even with the same videos in it.
+    // A library restored from this one keeps its backup, even with the same videos in it.
     const third = drive(h, 'Third');
     cpSync(root(path), root(third), { recursive: true });
-    editManifest(third, (m) => (m.libraryId = 'someone-else'));
+    editManifest(third, (m) => Object.assign(m, { libraryId: 'someone-else', restored: true }));
     expect((await choose(back, third)).refused?.reason).toBe('other-library');
+  });
+
+  it('BAK-6.8: after a rollback, a drive the older release or nobody wrote to does not make it forget the others', async () => {
+    const { h, path } = await backedUp();
+    const second = drive(h, 'Second');
+    await choose(h, second);
+    await backup(h);
+    h.ctx.db.run("DELETE FROM settings WHERE key LIKE 'library.%'"); // the copy from before the update
+    editManifest(path, (m) => delete m.libraryId); // 1.2.1 backed up here
+    const back = await harness({ libraryRoot: h.ctx.paths.root });
+    for (const p of [path, drive(h, 'Blank'), second]) {
+      expect((await choose(back, p)).refused).toBeNull();
+      await backup(back);
+    }
+  });
+
+  it('BAK-6.8: a library restored from a drive that had its earlier ID can use its other drives', async () => {
+    const { h, path } = await backedUp();
+    const second = drive(h, 'Second');
+    await choose(h, second);
+    await backup(h);
+    h.ctx.db.run("DELETE FROM settings WHERE key LIKE 'library.%'");
+    const back = await harness({ libraryRoot: h.ctx.paths.root });
+    await choose(back, path);
+    await backup(back);
+    const n = await harness();
+    await restore(n, path); // the second drive still has the earlier ID
+    expect((await choose(n, second)).refused).toBeNull();
+  });
+
+  it('BAK-4.7, BAK-6.8: an old Mac that just updated cannot take back what a restored library took over', async () => {
+    const { h, path } = await backedUp();
+    editManifest(path, (m) => delete m.libraryId); // made by 1.2.1
+    const n = await harness();
+    await restore(n, path);
+    await choose(n, path);
+    await backup(n);
+    h.ctx.db.run("DELETE FROM settings WHERE key LIKE 'library.%'"); // the old Mac updates now
+    const updated = await harness({ libraryRoot: h.ctx.paths.root });
+    expect((await status(updated)).refused?.reason).toBe('other-library');
+    await refused(updated);
+  });
+
+  it('BAK-6.8: a backup the previous version made of a library that was still empty goes on', async () => {
+    const { h, path } = await backedUp([]);
+    editManifest(path, (m) => delete m.libraryId);
+    makeVideo(h, 'First');
+    expect((await status(h)).refused).toBeNull();
+    expect((await backup(h)).copied).toBeGreaterThan(0);
+  });
+
+  it('BAK-6.5, BAK-6.8: a backup without an ID whose videos were all deleted since goes on and loses them', async () => {
+    const { h, path, ids } = await backedUp();
+    editManifest(path, (m) => delete m.libraryId);
+    for (const id of ids) h.ctx.services.trash.trashVideo(id, 'deleted');
+    h.ctx.services.trash.emptyNow();
+    expect((await status(h)).refused).toBeNull();
+    expect((await backup(h)).removed).toBe(2);
+    expect(folders(path)).toEqual([]);
   });
 });
 
@@ -324,12 +399,38 @@ describe('after a restore', () => {
     expect(manifest(path).libraryId).toBe(libraryId(n));
   });
 
-  it('BAK-4.1: a folder the backed-up library did not know stays in the backup, not in the restored library', async () => {
-    const { path } = await backedUp();
-    const stranger = addStranger(path);
+  it('BAK-4.10: a folder the backed-up library did not know is restored only from the video.json files', async () => {
+    const { h, path } = await backedUp();
+    const id = 'zzzzzzzzzzzz';
+    const folder = join(root(path), 'videos', id);
+    mkdirSync(folder);
+    const other = await harness();
+    const theirs = makeVideo(other, 'Of another library');
+    other.ctx.services.sidecars.write(theirs);
+    const sidecar = readFileSync(other.ctx.paths.sidecar(theirs), 'utf8');
+    writeFileSync(join(folder, 'video.json'), sidecar.replaceAll(theirs, id));
+
     const n = await harness();
-    expect((await restore(n, path)).count).toBe(2);
-    expect(existsSync(n.ctx.paths.videoDir('zzzzzzzzzzzz'))).toBe(false);
-    expect(existsSync(stranger)).toBe(true);
+    expect(await restore(n, path)).toEqual({ count: 2, method: 'database' });
+    expect(existsSync(n.ctx.paths.videoDir(id))).toBe(false);
+    expect(existsSync(folder)).toBe(true);
+
+    const copy = drive(h, 'Copy');
+    cpSync(root(path), root(copy), { recursive: true });
+    rmSync(join(root(copy), 'library.sqlite'));
+    const m = await harness();
+    expect(await restore(m, copy)).toEqual({ count: 3, method: 'sidecars' });
+    expect(m.ctx.services.videos.require(id).title).toBe('Of another library');
+  });
+
+  it('BAK-4.7, BAK-4.8: a restore that stops half-way does not leave the library with the backup’s ID or drive', async () => {
+    const { h, path } = await backedUp();
+    const n = await harness();
+    n.ctx.services.sidecars.write = () => {
+      throw new Error('disk full');
+    };
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('disk full');
+    expect(libraryId(n)).not.toBe(libraryId(h));
+    expect((await status(n)).backupPath).toBeNull();
   });
 });

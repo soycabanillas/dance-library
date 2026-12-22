@@ -33,6 +33,7 @@ export interface StoredSettings {
   'library.id': string | null;
   'library.formerIds': string[];
   'library.mayAdopt': boolean;
+  'library.restored': boolean;
 }
 
 export const SETTING_DEFAULTS: StoredSettings = {
@@ -59,6 +60,7 @@ export const SETTING_DEFAULTS: StoredSettings = {
   'library.id': null,
   'library.formerIds': [],
   'library.mayAdopt': false,
+  'library.restored': false,
 };
 
 export function createSettingsService(ctx: AppContext) {

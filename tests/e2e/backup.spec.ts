@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { BackupStatus, Volume } from '../../src/shared/types.ts';
+import type { BackupStatus, Settings, Volume } from '../../src/shared/types.ts';
 import { importIntoInbox, unique } from './helpers.ts';
 
 // One port per app: a stopped one may keep its port for a while, until the browser lets its connections go.
@@ -85,6 +85,7 @@ test('BAK-4.5, BAK-4.6, BAK-4.7, BAK-6.9, BAK-6.10: a drive with a backup is nev
   request,
 }) => {
   await importIntoInbox(request, unique('own'));
+  await request.patch('/api/settings', { data: { offlinePracticeTopN: 7 } });
   // A copy of this library's backup, on a "drive" of its own.
   const [vol] = (await (await request.get('/api/backup/volumes')).json()) as Volume[];
   await request.put('/api/backup/target', { data: { path: vol!.path } });
@@ -117,11 +118,26 @@ test('BAK-4.5, BAK-4.6, BAK-4.7, BAK-6.9, BAK-6.10: a drive with a backup is nev
     await expect(refused).toContainText('Choose another drive, or another folder on this one.');
     await expect(refused.getByRole('button')).toHaveCount(0);
 
+    // One without a readable date: only the number of videos.
+    writeFileSync(
+      join(broken, 'Dance Library Backup', 'backup-manifest.json'),
+      JSON.stringify({ format: 'dance-library/backup', formatVersion: 1, videoCount: 7 }),
+    );
+    await page.reload();
+    await expect(refused).toContainText('This drive already has a backup: 7 videos.');
+
     await chooseFolder(drive);
     await page.getByTestId('restore-this').click();
     await expect(page.getByTestId('toast')).toContainText(/Library restored: \d+ videos/);
     await expect(refused).toHaveCount(0);
     await expect(page.getByTestId('backup-path')).toHaveText(drive);
+    // The fields show the restored settings, so leaving one doesn't save an old value over them (BAK-4.1).
+    const topN = page.getByTestId('offline-top-n');
+    await expect(topN).toHaveValue('7');
+    await topN.focus();
+    await topN.blur();
+    const settings = (await (await request.get(`${other}/api/settings`)).json()) as Settings;
+    expect(settings.offlinePracticeTopN).toBe(7);
     // Back up now, or wait for the one that starts by itself after the restore: the drive is the new library's.
     await expect
       .poll(async () => {
@@ -141,6 +157,7 @@ test('BAK-4.5, BAK-4.6, BAK-4.7, BAK-6.9, BAK-6.10: a drive with a backup is nev
     await expect(refused).toContainText('Choose another drive, or another folder on this one.');
     await expect(page.getByTestId('backup-now')).toBeDisabled();
   } finally {
+    await request.patch('/api/settings', { data: { offlinePracticeTopN: 10 } }); // the default
     await request.put('/api/backup/target', { data: { path: vol!.path } });
     rmSync(drive, { recursive: true, force: true }); // made by this test
   }

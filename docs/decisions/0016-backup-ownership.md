@@ -18,9 +18,11 @@ A backup made the drive look like the library: it removed every video folder the
 - **A restored library is a new one:** it gets a new ID and remembers the ones it comes from (`library.formerIds`), so it
   takes the backup over with its next run, and the old Mac is refused from then on. A restore doesn't bring the backup
   drive back: a trial restore would otherwise take the real backup over by itself.
-- **Without an ID on one side, one shared video decides:** a backup from before 1.3.0 or one cut short, or a library that
-  just got its ID (`library.mayAdopt`: updated, or its database went back to an older copy). Video IDs are random, so
-  two libraries share one only when they come from the same one.
+- **When an ID is missing or lost, one shared video decides:** a backup from before 1.3.0 or one cut short, or a library
+  that got its ID when it already had videos (`library.mayAdopt`: updated, or its database went back to an older copy).
+  A video it deleted counts as shared. Video IDs are random, so two libraries share one only when they come from the
+  same one. A restored library's backups say so (`restored` in the manifest), and are never taken this way: otherwise
+  an old Mac that updates later would take its backup back.
 
 ## Alternatives
 
@@ -32,7 +34,10 @@ A backup made the drive look like the library: it removed every video folder the
 
 ## Consequences
 
-- The manifest only gains a field, so `formatVersion` stays 1 and the previous release restores new backups.
+- The manifest only gains two fields, so `formatVersion` stays 1 and the previous release restores new backups.
 - After a rollback, the older release writes backups without the ID and with its old rule; the next backup of a newer one
   writes the ID again.
-- A folder no library claims stays on the drive. A restore from the database skips it.
+- A folder no library claims stays on the drive: another library's, or a video purged before 1.3.0 that the drive hadn't
+  lost yet (the migration lists the ones that uploads and imported files still name; of the rest no trace is left). A restore from the database skips it; one from the `video.json` files, which has nothing to compare with,
+  brings it back (BAK-4.10).
+- Two copies of one library folder made by hand before 1.3.0 count as the same library to each other's backups.

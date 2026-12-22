@@ -43,6 +43,8 @@
   chosen; if there was none, none is, and no backup starts until I choose one.
 - `BAK-4.9` Backups made by earlier versions, without a library ID, still restore; and a backup with one keeps
   `formatVersion` 1, so the previous release can restore it.
+- `BAK-4.10` A video folder that the backup's database doesn't know (BAK-6.4) isn't restored, and stays in the backup. A
+  library rebuilt from the `video.json` files (BAK-4.2) gets every folder, also those.
 
 ### BAK-5 — Last backup and warning
 
@@ -56,6 +58,8 @@
 - `BAK-6.3` A file moved to the trash by "keep as link only" stays in the backup until purged.
 - `BAK-6.4` When a video is purged, the library keeps its ID for good, and each drive's next backup removes the folders
   of those IDs. A video folder the library doesn't know and didn't purge stays in the backup.
+- Note: the IDs are kept from 1.3.0 on. A video purged before that, whose folder was still on a drive, may stay
+  there: only some of those IDs are still known.
 - `BAK-6.5` **Given** a library whose videos were all purged, **when** its own backup runs, **then** their folders leave
   the backup, like any other deletion.
 - `BAK-6.6` Every library has an ID from the start: made with the library, or at the first start of 1.3.0. Each backup
@@ -63,9 +67,10 @@
 - `BAK-6.7` **Given** a drive whose backup has another library's ID (not this one's, nor one it was restored from,
   BAK-4.7; BAK-6.8 has the one exception), **then** no backup runs, neither by itself nor with "Back up now", and
   nothing in that backup changes, however many videos either of them has.
-- `BAK-6.8` When the backup has no ID (made before 1.3.0, or a first backup cut short), or this library never wrote its
-  ID in a backup (just updated, or its database went back to an older copy), the backup is this library's only if they
-  share at least one video; that backup then writes the ID.
+- `BAK-6.8` An ID can be missing or lost: the backup has none (made before 1.3.0, or a first backup cut short), or this
+  library got its own when it already had videos (it was updated, or its database went back to an older copy). The backup
+  is then this library's only if it holds at least one video this library has or deleted, and no restored library took
+  it over (BAK-4.7). A backup with no ID and no videos is free too. The next backup writes the ID.
 - `BAK-6.9` When a library with videos is refused, Settings › Backup says that the backup there is another library's,
   with its number of videos and its date (when known), that a library restored on another Mac may have taken it over,
   and asks for another drive or folder. An empty library gets BAK-4.5 or BAK-4.6 instead.

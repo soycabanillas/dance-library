@@ -52,14 +52,16 @@ describe('backup rules', () => {
 });
 
 describe('whose backup it is', () => {
-  const lib: LibraryIdentity = { id: 'lib-a', formerIds: [], mayAdopt: false };
+  const lib: LibraryIdentity = { id: 'lib-a', formerIds: [], mayAdopt: false, restored: false };
   const known = new Set(['aaaaaaaaaaaa', 'bbbbbbbbbbbb']);
   const none = new Set<string>();
+  const purged = new Set(['dddddddddddd']);
   const backup = (b: Partial<ExistingBackup>): ExistingBackup => ({
     libraryId: null,
     restorable: true,
     videoCount: 1,
     createdAt: null,
+    restored: false,
     videoIds: ['aaaaaaaaaaaa'],
     ...b,
   });
@@ -84,6 +86,24 @@ describe('whose backup it is', () => {
     expect(backupRefusal(backup({ libraryId: 'lib-b', ...strangers }), updated, known)).toBe(
       'other-library',
     );
+    // A restored library took it over: the old one can't take it back (BAK-4.7).
+    expect(backupRefusal(backup({ libraryId: 'lib-b', restored: true }), updated, known)).toBe(
+      'other-library',
+    );
+  });
+
+  it('BAK-6.8: a video it deleted counts as shared, and a backup with no ID and no videos is free', () => {
+    const old = backup({ videoIds: ['dddddddddddd'] });
+    expect(backupRefusal(old, lib, known, purged)).toBeNull();
+    expect(backupRefusal(old, lib, none, purged)).toBeNull(); // everything was deleted
+    expect(backupRefusal(backup(strangers), lib, none, purged)).toBe('restore-first');
+    const empty = backup({ videoIds: [], videoCount: 0 });
+    expect(backupRefusal(empty, lib, known)).toBeNull();
+    expect(backupRefusal(empty, lib, none)).toBeNull();
+    expect(backupRefusal({ ...empty, libraryId: 'lib-b' }, lib, known)).toBe('other-library');
+    // Its folders are gone or its manifest is damaged: not known to be empty.
+    expect(backupRefusal({ ...empty, videoCount: 4 }, lib, known)).toBe('other-library');
+    expect(backupRefusal({ ...empty, restorable: false }, lib, known)).toBe('other-library');
   });
 
   it('BAK-4.5, BAK-4.6, BAK-6.5: an empty library is offered a restore if there can be one; its own backup goes on', () => {
@@ -100,12 +120,14 @@ describe('whose backup it is', () => {
       libraryId: null,
       videoCount: 3,
       createdAt: null,
+      restored: false,
       formatVersion: 1,
     });
     const at = '2026-01-05T09:00:00.000Z';
     expect(
       readManifest(JSON.stringify({ ...good, libraryId: 'lib-a', createdAt: at })),
     ).toMatchObject({ restorable: true, libraryId: 'lib-a', createdAt: at });
+    expect(readManifest(JSON.stringify({ ...good, restored: true })).restored).toBe(true);
     expect(readManifest(JSON.stringify({ ...good, formatVersion: 2 })).restorable).toBe(false);
     for (const text of ['', '{"format":', 'null', '[]', '{}', '"x"'])
       expect(readManifest(text)).toMatchObject({ restorable: false, libraryId: null });

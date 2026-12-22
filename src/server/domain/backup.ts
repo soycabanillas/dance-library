@@ -62,6 +62,8 @@ export interface ManifestInfo {
   restorable: boolean;
   videoCount: number | null;
   createdAt: string | null;
+  /** The library that made it had been restored from a backup (BAK-4.7). */
+  restored: boolean;
   formatVersion: number | null;
 }
 
@@ -86,6 +88,7 @@ export function readManifest(text: string): ManifestInfo {
       typeof m.createdAt === 'string' && !Number.isNaN(Date.parse(m.createdAt))
         ? m.createdAt
         : null,
+    restored: m.restored === true,
     formatVersion: version,
   };
 }
@@ -96,32 +99,40 @@ export interface ExistingBackup {
   restorable: boolean;
   videoCount: number;
   createdAt: string | null;
+  restored: boolean;
   /** The video folders it holds. */
   videoIds: string[];
 }
 
 export interface LibraryIdentity {
   id: string;
-  /** The libraries this one was restored from, or was before its database went back (BAK-4.7, BAK-6.8). */
+  /** The IDs whose backups are its own too: the ones it was restored from, or had before its database went back. */
   formerIds: string[];
-  /** The ID was given to a library that already had videos and isn't in a backup yet (BAK-6.8). */
+  /** It got its ID when it already had videos, so it may have had another one before (BAK-6.8). */
   mayAdopt: boolean;
+  /** It was restored from a backup, which its own backups say (BAK-4.7). */
+  restored: boolean;
 }
 
 /**
  * Why this library may not back up over the backup that's already there; null when it may (BAK-6.7, BAK-6.8).
- * `known` are the library's videos, the ones in its trash included.
+ * `videos` are the library's videos, the ones in its trash included; `purged`, the ones it deleted for good.
  */
 export function backupRefusal(
   existing: ExistingBackup | null,
   library: LibraryIdentity,
-  known: ReadonlySet<string>,
+  videos: ReadonlySet<string>,
+  purged: ReadonlySet<string> = new Set(),
 ): BackupRefusal['reason'] | null {
   if (!existing) return null;
   const { libraryId } = existing;
   if (libraryId !== null && [library.id, ...library.formerIds].includes(libraryId)) return null;
-  const sharedDecides = libraryId === null || library.mayAdopt;
-  if (sharedDecides && existing.videoIds.some((id) => known.has(id))) return null;
-  if (known.size > 0) return 'other-library';
+  // The previous release's backup of a library that was still empty: no ID, and nothing to lose.
+  const holdsNothing = existing.videoIds.length === 0 && existing.videoCount === 0;
+  if (libraryId === null && existing.restorable && holdsNothing) return null;
+  const sharedDecides = libraryId === null || (library.mayAdopt && !existing.restored);
+  if (sharedDecides && existing.videoIds.some((id) => videos.has(id) || purged.has(id)))
+    return null;
+  if (videos.size > 0) return 'other-library';
   return existing.restorable ? 'restore-first' : 'cannot-restore';
 }
