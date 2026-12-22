@@ -222,10 +222,10 @@ export function createBackupService(ctx: AppContext) {
       const keep = new Set(files);
       if (fileInTrash.has(id)) keep.add('video.mp4').add('preview.mp4');
       for (const f of readdirSync(dest)) {
-        if (!keep.has(f)) {
-          rmSync(join(dest, f), { recursive: true, force: true });
-          result.removed++;
-        }
+        if (keep.has(f)) continue;
+        rmSync(join(dest, f), { recursive: true, force: true });
+        // Only what the backup had counts, not the hidden `._` file macOS makes next to each copy on FAT32 and exFAT.
+        if (isBackedUpFile(f)) result.removed++;
       }
     }
     // Videos purged from the app trash leave the backup (BAK-6). Trashed videos are still in the DB, so they stay, and

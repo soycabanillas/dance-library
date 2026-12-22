@@ -16,6 +16,9 @@
 - `BAK-2.1` A video file is copied only when it is missing in the backup or its size or modification time differ.
 - `BAK-2.2` Sidecars are rewritten only when their content changed.
 - `BAK-2.3` A second backup with no changes copies nothing.
+- Note: this holds on a FAT32 drive too, which keeps times in steps of 2 seconds and in local time: a difference of up
+  to 2 seconds, or of the hour a clock change makes, is the same time. The hidden `._` files macOS adds to each copy on
+  FAT32 and exFAT aren't part of the backup, so a run doesn't count them as removed.
 
 ### BAK-3 — Readable without the app
 

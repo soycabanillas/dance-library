@@ -253,6 +253,38 @@ describe('backup', () => {
     expect(statSync(copy('thumb.jpg')).size).toBe(statSync(thumb).size);
   });
 
+  it('BAK-2.3: on a FAT32 drive, a second backup with no changes copies and removes nothing', async () => {
+    const h = await harness();
+    const path = drive(h);
+    await h.api('PUT', '/api/backup/target', { path });
+    const id = makeVideo(h, 'A');
+    const file = join(h.ctx.paths.videoDir(id), 'video.mp4');
+    writeFileSync(file, 'video');
+    utimesSync(file, 1_750_000_001.9, 1_750_000_001.9);
+    const thumb = join(h.ctx.paths.videoDir(id), 'thumb.jpg');
+    writeFileSync(thumb, 'thumb');
+    await backup(h);
+    // What such a drive does to the copies: times in steps of 2 seconds, and a hidden companion of each file for its
+    // extended attributes. Finder leaves its own file, and a copy cut short a partial one.
+    const dir = join(path, BACKUP_DIR_NAME, 'videos', id);
+    utimesSync(join(dir, 'video.mp4'), 1_750_000_000, 1_750_000_000);
+    for (const f of [
+      '._video.mp4',
+      '._video.json',
+      '._thumb.jpg',
+      '.DS_Store',
+      'video.mp4.partial',
+    ])
+      writeFileSync(join(dir, f), 'x');
+    expect((await backup(h)).result).toMatchObject({ copied: 0, removed: 0 });
+
+    // A file that left the library still counts, once.
+    rmSync(thumb);
+    writeFileSync(join(dir, '._thumb.jpg'), 'x');
+    expect((await backup(h)).result).toMatchObject({ copied: 0, removed: 1 });
+    expect(readdirSync(dir).sort()).toEqual(['video.json', 'video.mp4']);
+  });
+
   it('BAK-2.2: a sidecar written again with the same content is not rewritten in the backup', async () => {
     const h = await harness();
     await h.api('PUT', '/api/backup/target', { path: drive(h) });

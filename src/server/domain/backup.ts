@@ -39,13 +39,20 @@ export function backupWarning(
   return now.getTime() - new Date(lastSuccessAt).getTime() > 7 * DAY;
 }
 
+/** FAT32 keeps modification times in steps of 2 seconds. */
+const TIME_STEP = 2000;
+/** It also keeps them in local time, so they all seem to move by an hour when the clocks change. */
+const CLOCK_CHANGE = 60 * 60 * 1000;
+
 /** Copy a file only when missing or when size or modification time differ (BAK-2). */
 export function needsCopy(
   src: { size: number; mtimeMs: number },
   dest: { size: number; mtimeMs: number } | null,
 ): boolean {
   if (!dest) return true;
-  return src.size !== dest.size || Math.abs(src.mtimeMs - dest.mtimeMs) > 1000;
+  const apart = Math.abs(src.mtimeMs - dest.mtimeMs);
+  const sameTime = apart <= TIME_STEP || Math.abs(apart - CLOCK_CHANGE) <= TIME_STEP;
+  return src.size !== dest.size || !sameTime;
 }
 
 /** Files of a video folder that belong in the backup (no temp files, no thumbnail candidates). */

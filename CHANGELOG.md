@@ -3,6 +3,15 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.3.1] - 2026-12-22
+
+### Fixed
+
+- On a backup drive formatted as FAT32, a backup no longer copies some files again every time, nor all of them after the
+  clocks change (BAK-2).
+- The number of files removed from a backup no longer includes hidden files that macOS adds to FAT32 and exFAT drives
+  (BAK-2).
+
 ## [1.3.0] - 2026-12-22
 
 ### Added
