@@ -82,7 +82,10 @@ export function ancestors(pid: number): number[] | null {
  */
 export function startersGone(recorded = ''): () => boolean {
   const starters = [
-    ...recorded.split(' ').filter(Boolean).map(Number),
+    ...recorded
+      .split(' ')
+      .filter((pid) => /^\d+$/.test(pid))
+      .map(Number),
     ...(ancestors(process.pid) ?? []),
   ];
   return () => {

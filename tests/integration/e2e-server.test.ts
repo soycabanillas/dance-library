@@ -61,7 +61,7 @@ it('stops and deletes its temp library when its run is killed, not before', asyn
   expect(existsSync(base)).toBe(false);
 });
 
-it('stops too when its run was killed while it was still starting', async () => {
+it('stops too when its run was already gone when it had started', async () => {
   const run = startRun();
   await kill(run);
   const { ended, base } = await startServer(run);

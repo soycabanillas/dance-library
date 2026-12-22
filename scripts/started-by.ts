@@ -4,4 +4,5 @@
 import { ancestors } from './lib/browser-lock.ts';
 
 const pid = Number(process.argv[2]);
+if (!Number.isInteger(pid)) throw new Error('Usage: node scripts/started-by.ts <pid>');
 console.log([pid, ...(ancestors(pid) ?? [])].join(' '));
