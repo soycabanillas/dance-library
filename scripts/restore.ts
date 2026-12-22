@@ -38,6 +38,10 @@ const ctx = createContext({
 try {
   const r = await ctx.services.backup.restore(resolve(values.from));
   console.log(`Restored ${r.count} videos into ${config.libraryRoot} (from the ${r.method}).`);
+  if (r.leftOut)
+    console.log(
+      `Left out, because their video.json is missing or damaged: ${r.leftOut.map((id) => `videos/${id}`).join(', ')}`,
+    );
 } finally {
   await ctx.close();
 }

@@ -196,12 +196,8 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | ADD-7.2   | Later: #29: the words "Already in library" in the Add result (the API's result is tested)                                                                       |
 | ADD-8.1   | Bug #27: a video added with a teacher or a collection's pre-fill (COL-7, COL-8) gets category values                                                            |
 | BAK-1.1   | Later: #47: the custom-folder field in Settings (the drive list and choosing a drive are tested)                                                                |
-| BAK-3.3   | In progress (change/backup-review-leftovers)                                                                                                                    |
 | BAK-4.1   | Bug #42: a file kept by "keep as link only" comes back into its video folder, so Trash › Restore and the purge miss it                                          |
-| BAK-4.12  | In progress (change/backup-review-leftovers)                                                                                                                    |
 | BAK-5.1   | Bug #45: the header shows only the 7-day warning, not when the last backup ran; Later: #47: the time shown in Settings                                          |
-| BAK-6.12  | In progress (change/backup-review-leftovers)                                                                                                                    |
-| BAK-6.13  | In progress (change/backup-review-leftovers)                                                                                                                    |
 | BRW-1.1   | Later: #29: what the card draws (the API's fields are tested)                                                                                                   |
 | BRW-1.2   | Bug #25: the grid drops back to its first page while a video is busy; Later: #29: loading the next page as you scroll                                           |
 | BRW-4.1   | Bug #24: titles that start with an accented letter sort after Z                                                                                                 |

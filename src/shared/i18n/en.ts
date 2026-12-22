@@ -286,6 +286,12 @@ export const en = {
   'settings.brokenBackup':
     "This drive already has a backup with {count} videos, but this app can't restore it: it's unfinished, damaged or made by a newer version.",
   'settings.otherBackup': "This drive has another library's backup: {what}.",
+  'settings.newerBackup': 'This drive has a newer backup of this library: {what}.',
+  'settings.newerKept':
+    'This library was restored from an older one, from {when}. Nothing was backed up, so the newer backup stays as it is.',
+  'settings.newerKeptUndated':
+    'This library was restored from an older one. Nothing was backed up, so the newer backup stays as it is.',
+  'settings.newerRestore': 'To use the newer backup instead, restore it into an empty library.',
   'settings.emptyKept':
     'This library is empty, so nothing was backed up and that backup stays as it is.',
   'settings.emptyRestore': 'Restore it, and backups go on from there.',
@@ -299,6 +305,11 @@ export const en = {
     'Rebuilds the whole library from a backup folder (for example on a new Mac). Only works on an empty library.',
   'settings.restoreFrom': 'Backup folder',
   'settings.restoreDone': 'Library restored: {count} videos',
+  'settings.leftOut':
+    "{count} videos couldn't be restored: their video.json files are missing or damaged.",
+  'settings.leftOutFolders': "They're still in the backup, in these folders:",
+  'settings.leftOutHelp':
+    'To add them again, put their video.mp4 files in the Inbox. Their details (title, tags, notes) are lost.',
 
   'header.backupWarning': 'No backup in 7 days',
 

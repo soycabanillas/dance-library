@@ -4,6 +4,7 @@ import {
   backupWarning,
   isBackedUpFile,
   needsCopy,
+  NO_ID,
   readManifest,
   shouldAutoBackup,
   type ExistingBackup,
@@ -45,30 +46,36 @@ describe('backup rules', () => {
 
   it('BAK-2.4: a copy on FAT32, which keeps times in steps of 2 seconds, is not copied again', () => {
     const at = (mtimeMs: number) => ({ size: 10, mtimeMs });
-    expect(needsCopy(at(1_750_000_001_995), at(1_750_000_000_000))).toBe(false); // rounded down
-    expect(needsCopy(at(1_750_000_000_005), at(1_750_000_002_000))).toBe(false); // or up
-    expect(needsCopy(at(1_750_000_002_100), at(1_750_000_000_000))).toBe(true);
-    expect(needsCopy({ size: 11, mtimeMs: 1_750_000_001_995 }, at(1_750_000_000_000))).toBe(true);
+    const copied = 1_750_000_000_000;
+    expect(needsCopy(at(copied + 1995), at(copied), true)).toBe(false); // rounded down
+    expect(needsCopy(at(copied + 5), at(copied + 2000), true)).toBe(false); // or up
+    expect(needsCopy(at(copied + 2000), at(copied), true)).toBe(false);
+    expect(needsCopy(at(copied + 2001), at(copied), true)).toBe(true);
+    expect(needsCopy({ size: 11, mtimeMs: copied + 1995 }, at(copied), true)).toBe(true);
+    expect(needsCopy(at(copied), null, true)).toBe(true);
   });
 
   it('BAK-2.4: a clock change, which moves the times on a FAT32 drive by an hour, copies nothing', () => {
     const at = (mtimeMs: number) => ({ size: 10, mtimeMs });
+    const copied = 1_750_000_000_000;
     const hour = 3_600_000;
-    expect(needsCopy(at(1_750_000_001_995), at(1_750_000_000_000 - hour))).toBe(false);
-    expect(needsCopy(at(1_750_000_001_995), at(1_750_000_000_000 + hour))).toBe(false);
-    expect(needsCopy(at(1_750_000_000_000), at(1_750_000_000_000 + hour / 2))).toBe(true);
-    expect(needsCopy(at(1_750_000_000_000), at(1_750_000_000_000 + 2 * hour))).toBe(true);
-    expect(needsCopy({ size: 11, mtimeMs: 0 }, at(hour))).toBe(true);
+    for (const way of [1, -1]) {
+      // Give or take 2 seconds, to the millisecond, whichever way the clocks went.
+      for (const apart of [hour - 2000, hour, hour + 2000])
+        expect(needsCopy(at(copied + way * apart), at(copied), true)).toBe(false);
+      for (const apart of [hour / 2, hour - 2001, hour + 2001, 2 * hour])
+        expect(needsCopy(at(copied + way * apart), at(copied), true)).toBe(true);
+    }
+    expect(needsCopy({ size: 11, mtimeMs: 0 }, at(hour), true)).toBe(true);
   });
 
-  it('BAK-2.1, BAK-2.4: on a drive that keeps exact times, a file changed 2 seconds or an hour later is copied', () => {
+  it('BAK-2.1, BAK-2.4: on any other drive, a file changed 2 seconds or an hour later is copied, also when its copy has an even second', () => {
     const at = (mtimeMs: number) => ({ size: 10, mtimeMs });
-    const copied = 1_750_000_000_123; // not on a step of 2 seconds, so not FAT32
-    expect(needsCopy(at(copied + 900), at(copied))).toBe(false);
-    expect(needsCopy(at(copied + 1500), at(copied))).toBe(true);
-    expect(needsCopy(at(copied + 3_600_000), at(copied))).toBe(true);
-    expect(needsCopy(at(copied + 3_601_000), at(copied))).toBe(true);
-    expect(needsCopy(at(1_750_000_002_500), at(1_750_000_001_000))).toBe(true); // an odd second
+    for (const copied of [1_750_000_000_123, 1_750_000_001_000, 1_750_000_000_000]) {
+      expect(needsCopy(at(copied + 1000), at(copied))).toBe(false);
+      for (const later of [1001, 2000, 3_600_000, 3_601_000])
+        expect(needsCopy(at(copied + later), at(copied))).toBe(true);
+    }
   });
 
   it('BAK-5.2: warning after 7 days without a backup, or never backed up with videos', () => {
@@ -80,7 +87,13 @@ describe('backup rules', () => {
 });
 
 describe('whose backup it is', () => {
-  const lib: LibraryIdentity = { id: 'lib-a', formerIds: [], mayAdopt: false, restored: false };
+  const lib: LibraryIdentity = {
+    id: 'lib-a',
+    formerIds: [],
+    mayAdopt: false,
+    restored: false,
+    restoredFrom: {},
+  };
   const known = new Set(['aaaaaaaaaaaa', 'bbbbbbbbbbbb']);
   const none = new Set<string>();
   const purged = new Set(['dddddddddddd']);
@@ -139,6 +152,70 @@ describe('whose backup it is', () => {
     expect(backupRefusal(backup({}), lib, none)).toBe('restore-first');
     expect(backupRefusal(backup({ restorable: false }), lib, none)).toBe('cannot-restore');
     expect(backupRefusal(backup({ libraryId: 'lib-a' }), lib, none)).toBeNull();
+  });
+
+  describe('a restored library', () => {
+    const [before, from, after] = ['2026-01-04', '2026-01-05', '2026-01-06'].map(
+      (d) => `${d}T09:00:00.000Z`,
+    ) as [string, string, string];
+    const restored: LibraryIdentity = {
+      ...lib,
+      formerIds: ['lib-b'],
+      restored: true,
+      restoredFrom: { 'lib-b': from },
+    };
+    const theirs = (createdAt: string | null, b: Partial<ExistingBackup> = {}) =>
+      backup({ libraryId: 'lib-b', createdAt, ...b });
+
+    it('BAK-6.12, BAK-4.7: goes on with the backup it came from and older ones, not with a newer one or one without a date', () => {
+      expect(backupRefusal(theirs(from), restored, known)).toBeNull();
+      expect(backupRefusal(theirs(before), restored, known)).toBeNull();
+      expect(backupRefusal(theirs(after), restored, known)).toBe('newer-backup');
+      expect(backupRefusal(theirs(null), restored, known)).toBe('newer-backup');
+      // Its own backups, whatever the Mac's clock said, and the ones of a library it isn't.
+      expect(
+        backupRefusal(backup({ libraryId: 'lib-a', createdAt: after }), restored, known),
+      ).toBeNull();
+      expect(backupRefusal(theirs(before, { libraryId: 'lib-c' }), restored, known)).toBe(
+        'other-library',
+      );
+      // Restored from one without a date: nothing is known to be older.
+      const undated = { ...restored, restoredFrom: { 'lib-b': null } };
+      expect(backupRefusal(theirs(before), undated, known)).toBe('newer-backup');
+    });
+
+    it('BAK-6.12: an ID from before it was restored by 1.3 has no known date, so it goes on', () => {
+      expect(backupRefusal(theirs(after), { ...restored, restoredFrom: {} }, known)).toBeNull();
+    });
+
+    it('BAK-6.12: each library it comes from has its own date', () => {
+      const twice = {
+        ...restored,
+        formerIds: ['lib-b', 'lib-c'],
+        restoredFrom: { 'lib-b': before, 'lib-c': after },
+      };
+      expect(backupRefusal(theirs(from), twice, known)).toBe('newer-backup');
+      expect(backupRefusal(theirs(from, { libraryId: 'lib-c' }), twice, known)).toBeNull();
+      // Of a backup accepted for its videos it isn't known whose it was: it must be older than all of them.
+      expect(backupRefusal(theirs(from, { libraryId: null }), twice, known)).toBe('newer-backup');
+      expect(backupRefusal(theirs(before, { libraryId: null }), twice, known)).toBeNull();
+    });
+
+    it('BAK-6.8, BAK-6.12: a backup accepted for a shared video must not be newer either', () => {
+      const adopts = { ...restored, mayAdopt: true, restoredFrom: { [NO_ID]: from } };
+      for (const libraryId of [null, 'lib-c']) {
+        expect(backupRefusal(theirs(before, { libraryId }), adopts, known)).toBeNull();
+        expect(backupRefusal(theirs(from, { libraryId }), adopts, known)).toBeNull();
+        expect(backupRefusal(theirs(after, { libraryId }), adopts, known)).toBe('newer-backup');
+      }
+    });
+
+    it('BAK-4.5, BAK-6.12: once it is empty, it is offered the newer backup', () => {
+      expect(backupRefusal(theirs(after), restored, none)).toBe('restore-first');
+      expect(backupRefusal(theirs(after, { restorable: false }), restored, none)).toBe(
+        'cannot-restore',
+      );
+    });
   });
 
   it('BAK-4.6, BAK-4.9: a damaged manifest or a newer format cannot be restored; one without an ID can', () => {

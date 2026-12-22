@@ -45,23 +45,23 @@ const FAT32_STEP = 2000;
 const CLOCK_CHANGE = 60 * 60 * 1000;
 
 /**
- * Whether a copy still has the time of its file (BAK-2.4). Only a copy whose time is on FAT32's step gets FAT32's
- * allowances: on other drives the copy's time is exact, and a file changed a little later must be copied.
+ * Whether a copy still has the time of its file (BAK-2.4). Only a copy on a FAT32 drive gets FAT32's allowances: on other
+ * drives the copy's time is exact, and a file changed a little later must be copied.
  */
-function sameTime(src: number, copy: number): boolean {
+function sameTime(src: number, copy: number, fat32: boolean): boolean {
   const apart = Math.abs(src - copy);
-  if (apart <= 1000) return true;
-  if (copy % FAT32_STEP !== 0) return false;
+  if (!fat32) return apart <= 1000;
   return apart <= FAT32_STEP || Math.abs(apart - CLOCK_CHANGE) <= FAT32_STEP;
 }
 
-/** Copy a file only when it's missing, or its size or time isn't the same (BAK-2). */
+/** Copy a file only when it's missing, or its size or time isn't the same (BAK-2). `fat32`: the drive's format. */
 export function needsCopy(
   src: { size: number; mtimeMs: number },
   dest: { size: number; mtimeMs: number } | null,
+  fat32 = false,
 ): boolean {
   if (!dest) return true;
-  return src.size !== dest.size || !sameTime(src.mtimeMs, dest.mtimeMs);
+  return src.size !== dest.size || !sameTime(src.mtimeMs, dest.mtimeMs, fat32);
 }
 
 /** Files of a video folder that belong in the backup (no temp files, no thumbnail candidates). */
@@ -120,18 +120,71 @@ export interface ExistingBackup {
   videoIds: string[];
 }
 
+/** In `restoredFrom`: a backup without a library ID, made before 1.3.0. */
+export const NO_ID = '';
+
 export interface LibraryIdentity {
   id: string;
   /** The IDs whose backups are its own too: the ones it was restored from, or had before its database went back. */
   formerIds: string[];
-  /** It got its ID when it already had videos, so it may have had another one before (BAK-6.8). */
+  /**
+   * It may have had an ID it doesn't know, so one shared video is enough (BAK-6.8): it got its ID when it already had
+   * videos, or it was rebuilt from the video.json files or from a backup without an ID, which don't say the earlier ones.
+   */
   mayAdopt: boolean;
   /** It was restored from a backup, which its own backups say (BAK-4.7). */
   restored: boolean;
+  /**
+   * The date of the backup it was restored from, for each library it comes from (null: that backup had none). A newer
+   * backup of that library has what this one doesn't (BAK-6.12). 1.3.0 and 1.3.1 didn't keep it.
+   */
+  restoredFrom: Record<string, string | null>;
 }
 
 /**
- * Why this library may not back up over the backup that's already there; null when it may (BAK-6.7, BAK-6.8).
+ * The date that a backup this library may go on with must not be newer than; undefined when there's no such limit, null
+ * when it isn't known (BAK-6.12).
+ */
+export function restoredFromDate(
+  libraryId: string | null,
+  library: LibraryIdentity,
+): string | null | undefined {
+  const from = library.restoredFrom;
+  if (libraryId !== null && [library.id, ...library.formerIds].includes(libraryId))
+    return from[libraryId];
+  // Accepted for its videos, so it isn't known whose it was: one without an ID, or else the oldest of them all.
+  if (NO_ID in from) return from[NO_ID];
+  const dates = Object.values(from);
+  if (dates.includes(null)) return null;
+  return (dates as string[]).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+}
+
+/** Whether that backup has, or may have, what the one this library was restored from didn't (BAK-6.12). */
+function isNewer(existing: ExistingBackup, library: LibraryIdentity): boolean {
+  const from = restoredFromDate(existing.libraryId, library);
+  if (from === undefined) return false;
+  return (
+    from === null ||
+    existing.createdAt === null ||
+    Date.parse(existing.createdAt) > Date.parse(from)
+  );
+}
+
+/** Whether a backup that's already there is this library's to go on with (BAK-6.7, BAK-6.8). */
+function isOwn(
+  existing: ExistingBackup,
+  library: LibraryIdentity,
+  videos: ReadonlySet<string>,
+  purged: ReadonlySet<string>,
+): boolean {
+  const { libraryId } = existing;
+  if (libraryId !== null && [library.id, ...library.formerIds].includes(libraryId)) return true;
+  const sharedDecides = libraryId === null || (library.mayAdopt && !existing.restored);
+  return sharedDecides && existing.videoIds.some((id) => videos.has(id) || purged.has(id));
+}
+
+/**
+ * Why this library may not back up over the backup that's already there; null when it may (BAK-6.7, BAK-6.8, BAK-6.12).
  * `videos` are the library's videos, the ones in its trash included; `purged`, the ones it deleted for good.
  */
 export function backupRefusal(
@@ -141,14 +194,11 @@ export function backupRefusal(
   purged: ReadonlySet<string> = new Set(),
 ): BackupRefusal['reason'] | null {
   if (!existing) return null;
-  const { libraryId } = existing;
-  if (libraryId !== null && [library.id, ...library.formerIds].includes(libraryId)) return null;
   // The previous release's backup of a library that was still empty: no ID, and nothing to lose.
   const holdsNothing = existing.videoIds.length === 0 && existing.videoCount === 0;
-  if (libraryId === null && existing.restorable && holdsNothing) return null;
-  const sharedDecides = libraryId === null || (library.mayAdopt && !existing.restored);
-  if (sharedDecides && existing.videoIds.some((id) => videos.has(id) || purged.has(id)))
-    return null;
-  if (videos.size > 0) return 'other-library';
+  if (existing.libraryId === null && existing.restorable && holdsNothing) return null;
+  const own = isOwn(existing, library, videos, purged);
+  if (own && !isNewer(existing, library)) return null;
+  if (videos.size > 0) return own ? 'newer-backup' : 'other-library';
   return existing.restorable ? 'restore-first' : 'cannot-restore';
 }

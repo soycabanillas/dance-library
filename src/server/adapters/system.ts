@@ -44,6 +44,31 @@ export class MacSystemInfo implements SystemInfo {
     const s = await statfs(path);
     return Number(s.bavail) * Number(s.bsize);
   }
+
+  async isFat32(path: string): Promise<boolean> {
+    try {
+      const { stdout } = await run('/sbin/mount', [], { timeoutMs: 5000 });
+      return isFatVolume(stdout, realpathSync(path));
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * Whether a folder is on a FAT drive, from the output of `mount`: `/dev/disk4s1 on /Volumes/Name (msdos, local, …)`. macOS
+ * calls FAT32 and its older kinds `msdos`, and exFAT `exfat`. Exported for tests.
+ */
+export function isFatVolume(mounts: string, path: string): boolean {
+  let best = { dir: '', format: '' };
+  for (const line of mounts.split('\n')) {
+    const m = /^.+? on (\/.*) \(([^,()]+)[^()]*\)$/.exec(line);
+    if (!m) continue;
+    const dir = m[1]!;
+    const holds = path === dir || path.startsWith(dir.endsWith('/') ? dir : `${dir}/`);
+    if (holds && dir.length >= best.dir.length) best = { dir, format: m[2]! };
+  }
+  return best.format === 'msdos';
 }
 
 /** External volumes in a folder like /Volumes, skipping the startup disk (a link to /). */

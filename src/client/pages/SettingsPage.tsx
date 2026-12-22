@@ -26,6 +26,8 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
   const [busy, setBusy] = useState(false);
   /** Counts the restores: the page is drawn anew after one, so every field shows its restored value. */
   const [restores, setRestores] = useState(0);
+  /** The videos the last restore couldn't read, shown until the page is left (BAK-4.12). */
+  const [leftOut, setLeftOut] = useState<string[]>([]);
   useInterval(() => void backup.reload(), 2000, backup.data?.running ?? false);
 
   if (!settings.data || !backup.data) return <p className="muted">{t('common.loading')}</p>;
@@ -69,6 +71,7 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
     try {
       const r = await api.restoreBackup(from);
       showToast(t('settings.restoreDone', { count: r.count }));
+      setLeftOut(r.leftOut ?? []);
       // The restored library brings its own settings (BAK-4.1) and may back up to the chosen drive now (BAK-4.7).
       const next = await api.settings();
       settings.setData(next);
@@ -219,9 +222,11 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
             refused={b.refused}
             busy={busy}
             when={b.refused.createdAt ? fmt(b.refused.createdAt) : null}
+            restoredFrom={b.refused.restoredFrom ? fmt(b.refused.restoredFrom) : null}
             onRestore={() => void restore(b.backupPath!)}
           />
         )}
+        {leftOut.length > 0 && <LeftOut ids={leftOut} />}
         {volumes.data && volumes.data.length === 0 && (
           <p className="muted">{t('settings.noDrives')}</p>
         )}
@@ -303,11 +308,13 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
 function BackupRefused({
   refused,
   when,
+  restoredFrom,
   busy,
   onRestore,
 }: {
   refused: BackupRefusal;
   when: string | null;
+  restoredFrom: string | null;
   busy: boolean;
   onRestore: () => void;
 }) {
@@ -317,7 +324,7 @@ function BackupRefused({
     ? t('settings.backupWhat', { count, when })
     : t('settings.backupWhatUndated', { count });
   return (
-    <div className="warning backup-refused" data-testid="backup-refused">
+    <div className="warning backup-notice" data-testid="backup-refused">
       {refused.reason === 'restore-first' && (
         <>
           <strong>{t('settings.existingBackup', { what })}</strong>
@@ -352,6 +359,38 @@ function BackupRefused({
           <p>{t('settings.takenOver')}</p>
         </>
       )}
+      {refused.reason === 'newer-backup' && (
+        <>
+          <strong>{t('settings.newerBackup', { what })}</strong>
+          <p>
+            {restoredFrom
+              ? t('settings.newerKept', { when: restoredFrom })
+              : t('settings.newerKeptUndated')}
+          </p>
+          <p>
+            {t('settings.chooseOther')} {t('settings.newerRestore')}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** What a restore couldn't bring back, and how to add it again (BAK-4.12). */
+function LeftOut({ ids }: { ids: string[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="warning backup-notice" data-testid="restore-left-out">
+      <strong>{t('settings.leftOut', { count: ids.length })}</strong>
+      <p>{t('settings.leftOutFolders')}</p>
+      <ul>
+        {ids.map((id) => (
+          <li key={id}>
+            <code>videos/{id}</code>
+          </li>
+        ))}
+      </ul>
+      <p>{t('settings.leftOutHelp')}</p>
     </div>
   );
 }
