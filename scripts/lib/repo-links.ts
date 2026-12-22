@@ -3,7 +3,6 @@
 // account's name, so it is made from `origin` when the page is made and never written in the repository. Pure.
 import { posix } from 'node:path';
 import { escapeHtml } from './markdown.ts';
-import { decodeEntities } from './privacy.ts';
 
 /** `origin`'s address → the repository's page on GitHub, without a final `/`; null when it isn't on GitHub. */
 export function repositoryUrl(remote: string): string | null {
@@ -12,6 +11,10 @@ export function repositoryUrl(remote: string): string | null {
   );
   return m ? `https://github.com/${m[1]}/${m[2]}` : null;
 }
+
+/** The address of a file (`blob`) or folder (`tree`) on GitHub's `main`. */
+const address = (repository: string, kind: 'blob' | 'tree', path: string) =>
+  `${repository}/${kind}/main/${encodeURI(path).replace(/[?#]/g, encodeURIComponent)}`;
 
 /**
  * A relative link in `from` → the same file or folder on GitHub's `main`, keeping its `#heading`. Null for an address
@@ -33,37 +36,36 @@ export function repositoryLink(
       ? 'tree'
       : null;
   if (!kind) throw new Error(`${from} links to ${href}, which isn't in the repository.`);
-  return `${repository}/${kind}/main/${encodeURI(path)}${heading}`;
+  return address(repository, kind, path) + heading;
 }
 
-/** An address's path as a browser reads it, or null when it can't be read or doesn't stay where it is written. */
-function readablePath(written: string): string | null {
-  let path: string;
-  try {
-    path = decodeURIComponent(decodeEntities(written));
-  } catch {
-    return null; // a `%` that encodes nothing
-  }
-  // A browser drops tabs and line breaks, takes `\\` for `/`, and follows `.` and `..`.
-  return /[\t\r\n\\]|(?:^|\/)\.{1,2}(?:[/?#]|$)/.test(path) ? null : path;
-}
+/** What a page holds, in order: comments and elements whose text isn't markup, whole; then each tag. */
+const MARKUP =
+  /<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea)\b[\s\S]*?(?:<\/\1\s*>|$)|<[a-z/](?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+/** A link as the guide's page writes it: nothing but its address. */
+const LINK = /^<a href="([^"]*)"(?: rel="noreferrer")?>$/;
 
 /**
- * The guide's page without the one thing the privacy check lets through on it: the repository's own address as the
- * target of a link to a file or folder of `main`. The path stays to be checked, as written and decoded (`%C3%B3` is ó);
- * so does any other appearance of the account's name (as text, in another address, in another attribute), and an
- * address that `..` takes elsewhere.
+ * The guide's page without the one thing the privacy check lets through on it: a link whose address is exactly a file
+ * or folder of this repository's `main`, written as `repositoryLink` writes it. It names what is allowed instead of
+ * looking for what isn't, so an unusual spelling is refused. The path and the heading stay to be checked; so does any
+ * other appearance of the account's name.
  */
-export function withoutRepositoryLinks(html: string, repository: string): string {
-  return html
-    .split(`<a href="${repository}/`)
-    .map((part, i) => {
-      if (i === 0) return part;
-      const [, written] = /^(?:blob|tree)\/main\/([^"]*)"/.exec(part) ?? [];
-      const path = written === undefined ? null : readablePath(written);
-      return path === null
-        ? `<a href="${repository}/${part}`
-        : `<a title="${escapeHtml(path)}" href="/${part}`;
-    })
-    .join('');
+export function withoutRepositoryLinks(
+  html: string,
+  repository: string,
+  tracked: readonly string[],
+): string {
+  const paths = new Map<string, string>();
+  for (const file of tracked) {
+    paths.set(escapeHtml(address(repository, 'blob', file)), file);
+    for (let dir = posix.dirname(file); dir !== '.'; dir = posix.dirname(dir))
+      paths.set(escapeHtml(address(repository, 'tree', dir)), dir);
+  }
+  return html.replace(MARKUP, (tag) => {
+    const [, whole, heading = ''] =
+      /^([^#]*)(#[\p{L}\p{M}\p{N}_-]*)?$/u.exec(LINK.exec(tag)?.[1] ?? '') ?? [];
+    const path = whole && paths.get(whole);
+    return path ? `<a href="${escapeHtml(path + heading)}">` : tag;
+  });
 }

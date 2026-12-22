@@ -114,7 +114,9 @@ if (mode === 'staged') {
   const page = refs[0]!;
   const html = readFileSync(resolve(process.env.INIT_CWD ?? process.cwd(), page), 'utf8');
   const repository = repositoryUrl(git(['remote', 'get-url', 'origin']));
-  findings = scanPage(page, repository ? withoutRepositoryLinks(html, repository) : html, denylist);
+  const tracked = git(['ls-files', '-z']).split('\0').filter(Boolean);
+  const checked = repository ? withoutRepositoryLinks(html, repository, tracked) : html;
+  findings = scanPage(page, checked, denylist);
   scanned = page;
 } else {
   const files = git(['ls-files', '-z']).split('\0').filter(Boolean);

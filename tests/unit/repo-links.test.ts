@@ -64,8 +64,9 @@ describe("the guide's links to GitHub", () => {
 });
 
 describe("the privacy check of the guide's page", () => {
+  const FILES = [...TRACKED, 'a.md', '.claude/skills/a..b/x.md', 'docs/año.md', 'docs/Canción.md'];
   const found = (html: string) =>
-    scanPage('page.html', withoutRepositoryLinks(html, REPO), [
+    scanPage('page.html', withoutRepositoryLinks(html, REPO, FILES), [
       'some-owner',
       'Lindy Friends',
       'Canción',
@@ -87,9 +88,16 @@ describe("the privacy check of the guide's page", () => {
       `<a href="${REPO}-two/blob/main/a.md">x</a>`,
       '<a href="https://github.com/some-owner">x</a>',
       '<a href="https://github.com/some-owner/other/blob/main/a.md">x</a>',
-      `<img src="${REPO}/blob/main/a.png">`,
+      `<img src="${REPO}/blob/main/a.md">`,
       `<a href="${REPO}/blob/main/some-owner.md">x</a>`,
       `<a href="${REPO}/blob/main/a.md">Lindy <b>Friends</b></a>`,
+      // Not a link, though it is written like one.
+      `<!-- <a href="${REPO}/blob/main/a.md"> -->`,
+      `<!-- <a href="${REPO}/blob/main/a.md">`,
+      `<script>'<a href="${REPO}/blob/main/a.md">'</script>`,
+      `<style>/* <a href="${REPO}/blob/main/a.md"> */</style>`,
+      `<title><a href="${REPO}/blob/main/a.md"></title>`,
+      `<p title='<a href="${REPO}/blob/main/a.md">'>x</p>`,
     ])
       expect(found(html), html).toBeGreaterThan(0);
   });
@@ -105,7 +113,7 @@ describe("the privacy check of the guide's page", () => {
     expect(found(`<a href="${REPO}/blob/main/a.md#Lindy%20Friends">x</a>`)).toBeGreaterThan(0);
   });
 
-  it('refuses an address that leaves the files of main, or that it cannot read', () => {
+  it('refuses an address that is not exactly a file or folder of main', () => {
     for (const path of [
       '../../settings',
       'docs/../../../settings',
@@ -115,9 +123,18 @@ describe("the privacy check of the guide's page", () => {
       './a.md',
       '..\\..\\settings',
       '.\t./.\n./settings',
+      '..&bsol;..&bsol;settings',
+      '.&Tab;./.&NewLine;./settings',
       'a%zz.md',
+      'gone.md',
+      'A.md',
+      'docs/specs',
+      'a.md?x=1',
+      'a.md#x&bsol;y',
+      '',
     ])
       expect(found(`<a href="${REPO}/blob/main/${path}">x</a>`), path).toBeGreaterThan(0);
+    expect(found(`<a href="${REPO}/tree/main/a.md">x</a>`)).toBeGreaterThan(0);
     expect(found(`<a href="${REPO}/tree/main/.claude/skills/a..b">x</a>`)).toBe(0);
   });
 
@@ -132,6 +149,8 @@ describe("the privacy check of the guide's page", () => {
       writeFileSync(join(d, '.git/info/privacy-denylist'), 'some-owner\n');
       writeFileSync(join(d, 'ok.html'), `<a href="${REPO}/blob/main/a.md">x</a>`);
       writeFileSync(join(d, 'bad.html'), `<a href="${REPO}/blob/main/a.md">some-owner</a>`);
+      writeFileSync(join(d, 'a.md'), '');
+      git('add', 'a.md');
       const check = (...args: string[]) =>
         spawnSync(process.execPath, ['scripts/check-privacy.ts', ...args], {
           cwd: d,
