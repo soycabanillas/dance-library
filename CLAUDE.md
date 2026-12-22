@@ -52,7 +52,7 @@ login. The real library is `~/Movies/Dance Library`.
 | `npm run check:release`     | The app changed → higher version and a changelog section (CI runs it on PRs)                                               |
 | `npm run check:pr -- <N>`   | Open, CI green and reviewed at its head: ready for "merge" (the merge guard runs it)                                       |
 | `npm run health`            | Read-only report on the running app: login item, version, backups, disk, tools, log errors                                 |
-| `npm run audit:drift`       | Read-only report: guides, specs and code that stopped matching, long files (`/dl-maintenance` runs it monthly)             |
+| `npm run audit:drift`       | Report: guides, specs and code that stopped matching; `-- --compared <commit> <spec>…` remembers specs (`/dl-maintenance`) |
 | `npm run deploy`            | Main checkout only, after "merge": preflight, DB copy, install, health checks, tag (`/dl-deploy`)                          |
 | `npm run rollback`          | Main checkout only: back to the previous tag, asking about the database (`/dl-rollback`)                                   |
 | `npm run format`            | Prettier write                                                                                                             |

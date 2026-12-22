@@ -21,6 +21,7 @@ import {
   namesIn,
   NO_ID,
   NO_PICTURE,
+  parseCompared,
   pagesWithoutPicture,
   skillsNotIn,
   unlistedScripts,
@@ -82,6 +83,15 @@ describe('what the guides name', () => {
       'docs/gone.md says',
       '`src/*/x.ts`',
       '`scripts/gone.ts:12`',
+      '`scripts/gone.ts:12-20`',
+      '`scripts/gone.ts:12:3`',
+      '`scripts/gone.ts#L3`',
+      '`./scripts/gone.ts`',
+      '- Say ` once\n- then `scripts/gone.ts`',
+      '| Say ` once |\n| `src/gone` |',
+      '1. Say ` once\n2. then `src/gone`',
+      'Say ` once\n## Then `src/gone`',
+      '## Say ` once\nThen `src/gone`',
       '```\nls src/gone\n```',
     ])
       expect(missing(text), text).toHaveLength(1);
@@ -116,7 +126,9 @@ describe('what the guides name', () => {
       '- [x] Wrote `scripts/gone.ts`\n  and `docs/gone.md`',
     ])
       expect(missing(text), text).toEqual([]);
-    expect(missing('- [x] Done\n- [ ] Write `scripts/gone.ts`')).toHaveLength(1);
+    // The record ends with the item.
+    for (const next of ['- [ ] Write', '## Next:', '1. See', '| See', 'See'])
+      expect(missing(`- [x] Done\n${next} \`scripts/gone.ts\``), next).toHaveLength(1);
   });
 
   it('is not checked in the diary, the decisions and the changelog', () => {
@@ -213,6 +225,22 @@ describe('what is only listed', () => {
       ['src/a b.ts', '// ABC-1\n-- two'],
       ['src/icon.png', ''],
     ]);
+  });
+
+  it('a damaged record of what was compared is told from a good one', () => {
+    const commit = '0123456789012345678901234567890123456789';
+    const good = { 'docs/specs/one.md': { commit, at: '2026-01-01T10:00:00Z' } };
+    expect(parseCompared(JSON.stringify(good))).toEqual(good);
+    expect(parseCompared('{}')).toEqual({});
+    for (const bad of [
+      '',
+      '{"docs/specs/one.md": {"commit"',
+      'null',
+      '{"a": null}',
+      `{"a": {"commit": "${commit}"}}`,
+      '{"a": {"commit": "HEAD", "at": "2026-01-01T10:00:00Z"}}',
+    ])
+      expect(parseCompared(bad), bad).toBeNull();
   });
 
   it('a spec is due when it was never compared, or it or its code changed since', () => {
@@ -338,7 +366,15 @@ describe('npm run audit:drift', () => {
       expect(run(script, '--compared', 'gone', ...specs).status).toBe(2);
       expect(run(script, '--compared', 'main').status).toBe(2);
       expect(due()).toHaveLength(6);
+      write('.git/info/drift-audit.json', '{ "docs/specs/one.md": {');
+      expect(due()).toHaveLength(7);
+      expect(due()[0]).toContain(
+        'drift-audit.json is damaged: every spec counts as never compared',
+      );
       expect(run(script, '--compared', 'main', ...specs).status).toBe(0);
+      const record = parseCompared(readFileSync(join(dir, '.git/info/drift-audit.json'), 'utf8'));
+      expect(Object.keys(record!)).toEqual(specs);
+      expect(new Set(Object.values(record!).map((c) => c.at)).size).toBe(1);
       expect(due()).toEqual([
         'No spec to compare with the code: nothing changed since they were compared.',
       ]);
@@ -347,10 +383,15 @@ describe('npm run audit:drift', () => {
       renameSync(join(dir, 'src/a.ts'), join(dir, 'src/z.ts'));
       write('src/b.ts', 'export {};');
       write('src/client/App.tsx', 'still none');
+      write('src/canción.ts', '// ABC-3');
+      // Settings of the user's own Git don't change the answer.
+      g('config', 'diff.noprefix', 'true');
+      g('config', 'diff.external', 'false');
       commit();
       const at = `compared at ${first.slice(0, 7)}`;
       expect(due()).toEqual([
         `docs/specs/one.md (${at}): src/a.ts (deleted), src/z.ts`,
+        `docs/specs/three.md (${at}): src/canción.ts`,
         `docs/specs/two.md (${at}): src/b.ts`,
         `no-id, source files that cite no ID (${at}): src/client/App.tsx`,
       ]);

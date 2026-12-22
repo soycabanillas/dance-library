@@ -183,7 +183,9 @@ also ask for it any time.
   finds what a script can see (a guide that names a file or command that's gone, a page without a screenshot, an old
   private page), and a fresh reviewer compares specs with the code: five each month, first the ones never compared,
   then the ones that changed, or whose code did, since the last time. The report names the ones still waiting, and you
-  can ask for them. It also lists the long files, only so you know.
+  can ask for them. What was compared (`npm run audit:drift -- --compared …`) and the differences you haven't dealt
+  with are kept on this Mac only, in `.git/info`; those differences come back in the next report. It also lists the
+  long files, only so you know.
 - It **reports only**: it never merges, deploys, restarts the app or changes your library. The report ends with
   "Needs you": for example "say merge on PR #8", "plug in the backup drive".
 - Change its day or pause it in Claude Desktop › Scheduled. The tests with your own accounts

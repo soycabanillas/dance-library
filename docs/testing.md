@@ -168,10 +168,10 @@ deploy copies, rollback), `health.test.ts` (the health report's rules, and `read
 test `health-report.test.ts` (the real `npm run health`, `printService()` and `processElapsed()`, against a fake
 `launchctl` and `ps` first on `PATH` with a temp home and library), `runbook-skills.test.ts` (the runbook and the `dl-`
 skills agree; the npm scripts and files they name exist), `drift.test.ts` (the monthly drift audit: what counts as a
-name of a file, command or skill, the lists that have to be complete, and `npm run audit:drift` on this repository) and
-the rollback test in `migrations.test.ts` (an older release starts on a database a newer one migrated).
-`tests/setup/safety.ts` removes git's `GIT_*` variables, so tests that create git repositories in temp folders never
-reach this one, even when the pre-commit hook runs them.
+name of a file, command or skill, the lists that have to be complete, and `npm run audit:drift` on this repository and
+on a temporary one) and the rollback test in `migrations.test.ts` (an older release starts on a database a newer one
+migrated). `tests/setup/safety.ts` removes git's `GIT_*` variables, so tests that create git repositories in temp
+folders never reach this one, even when the pre-commit hook runs them.
 
 ## Adding a feature
 

@@ -25,6 +25,10 @@ export const NOT_FILES: Readonly<Record<string, string>> = {
 /** The files written by hand that are looked up by the end of their path (`adapters/process.ts`, `styles.css`). */
 const CODE_FILE = /[\w*}>-]\.(?:tsx?|m?js|css|sh|sql|ya?ml|md)$/;
 
+/** A heading, a list item and a table row are read by themselves: a stray backtick in one reaches no other. */
+const HEADING = /^\s*#{1,6}\s/;
+const ITEM_OR_ROW = /^\s*(?:[-*+]\s|\d+[.)]\s|\|)/;
+
 /**
  * The files, npm scripts and skills a Markdown text names. A folder counts only inside code (`…` or a fenced block),
  * since "docs/tests" can be two words; done items of a checklist (`- [x]`) are a record, like the diary.
@@ -37,7 +41,12 @@ export function namesIn(md: string): Named[] {
   };
   const words = (line: number, text: string, code: boolean) => {
     for (const word of text.split(/\s+/)) {
-      const name = word.replace(/^['"(]+|['"),;:.]+$/g, '').replace(/:\d+$/, '');
+      const name = word
+        .replace(/^['"(]+|['"),;:.]+$/g, '')
+        // `x.ts#L3`, `x.ts:12`, `x.ts:12-20`, `x.ts:12:3` and `./x.ts` name x.ts.
+        .replace(/#.*$/, '')
+        .replace(/:\d+(?:[-–:]\d+)*$/, '')
+        .replace(/^\.\//, '');
       if (!/^[\w@.*{},<>/-]+$/.test(name) || /^\.{0,2}\//.test(name)) continue;
       if (code || CODE_FILE.test(name)) add(line, 'file', name);
     }
@@ -75,10 +84,14 @@ export function namesIn(md: string): Named[] {
       commands(i + 1, line);
       return;
     }
-    if (/^\s*[-*] /.test(line) || !line.trim()) done = /^\s*[-*] \[x\]/i.test(line);
+    const starts = HEADING.test(line) || ITEM_OR_ROW.test(line);
+    if (starts) flush();
+    // A done item goes on in the indented lines below it.
+    if (starts || !/^\s+\S/.test(line)) done = /^\s*[-*+] \[x\]/i.test(line);
     if (!line.trim() || done) return flush();
     if (!paragraph.length) start = i + 1;
     paragraph.push(line);
+    if (HEADING.test(line)) flush();
   });
   flush();
   return found.sort((a, b) => a.line - b.line);
@@ -231,6 +244,19 @@ export function lostLines(patch: string): Map<string, string> {
 export interface Compared {
   commit: string;
   at: string;
+}
+
+/** What drift-audit.json holds, by spec; null when the file is damaged. */
+export function parseCompared(json: string): Record<string, Compared> | null {
+  try {
+    const all = Object.entries(JSON.parse(json) as Record<string, Partial<Compared> | null>);
+    const good = all.every(
+      ([, c]) => /^[0-9a-f]{40}$/.test(c?.commit ?? '') && !Number.isNaN(Date.parse(c?.at ?? '')),
+    );
+    return good ? (Object.fromEntries(all) as Record<string, Compared>) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The source files that cite no ID, compared like a spec. */

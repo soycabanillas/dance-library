@@ -32,23 +32,27 @@ answers, don't trigger the Keychain prompt, and put everything that needs the us
 6. **Drift audit:** do the guides, the specs and the code still say the same? On an up-to-date `main` (in the main
    checkout, `git status -sb` shows nothing ahead or behind after `git fetch`; if it's behind, say so in the report
    and audit it as it is).
-   - `npm run audit:drift` (about 10 s, changes nothing): the traceability, layer and design checks; every file, command and
-     skill the guides name exists; `CLAUDE.md` lists every command; the user's guide names every skill; every page has
-     a picture; the guide's private page is up to date. It ends with the long files (only to know: report the ones that
-     grew, never as something to fix) and up to five specs **to compare with the code now**: the ones never compared,
-     then the ones that changed, or whose code did, since they last were. The others are named under "Next time".
+   - `npm run audit:drift` (about 10 s, changes nothing): the traceability, layer and design checks; every file,
+     command and skill the guides name exists; `CLAUDE.md` lists every command; the user's guide names every skill;
+     every page has a picture; the guide's private page is up to date. It ends with the long files (only to know:
+     report the ones that grew, never as something to fix) and up to five specs **to compare with the code now**: the
+     ones never compared, then the ones that changed, or whose code did, since they last were. The others are named
+     under "Next time".
    - When it lists specs to compare, start **one fresh reviewer** (Agent tool, `subagent_type: "general-purpose"`,
      description `Compare specs with code`). Its prompt is `.claude/skills/dl-maintenance/drift-brief.md` without its
-     first comment and with the placeholders filled in: `{{CHECKOUT}}`, `{{HEAD}}` (the
-     commit the audit names), and `{{AREAS}}` (the lines under "To compare with the code now", as printed). Add nothing
-     else: your own idea of the code would only be confirmed. Five at a time because it costs a lot (three took about
-     290,000 tokens); the user can ask for more.
+     first comment and with the placeholders filled in: `{{CHECKOUT}}`, `{{HEAD}}` (the commit the audit names), and
+     `{{AREAS}}` (the lines under "To compare with the code now", as printed). Add nothing else: your own idea of the
+     code would only be confirmed. Five at a time because it costs a lot (three took about 290,000 tokens); the user
+     can ask for more: after the next step, the audit lists the next five.
    - Its first line says which specs it compared. Remember those, and only those, so the next audit starts there:
      `npm run audit:drift -- --compared <HEAD> docs/specs/<area>.md …` (`no-id` for the files that cite no ID). It
      writes a private note in `.git/info`, nothing in the repository.
    - Check each difference it reports against the spec and the code yourself, and drop what isn't one. Fix nothing and
-     create no issue: they go under "Needs you", each with its skill: `/dl-fix-bug` (the spec is right),
-     `/dl-change-requirement` (the spec should change), `/dl-small-change` (a guide or a command).
+     create no issue.
+   - Keep the differences in `.git/info/drift-differences.txt` (private, on this Mac; one line each), so none is lost
+     when nobody acts on the report: drop the lines that are fixed by now or have an issue, and add the new ones. All
+     of them go under "Needs you", each with its skill: `/dl-fix-bug` (the spec is right), `/dl-change-requirement`
+     (the spec should change), `/dl-small-change` (a guide or a command). Offer one issue for them.
 7. **Report** to the user, short and in plain words:
    - one line per area: app and version, backups, disk, logs, download tools, live tests, dependencies (PR link or
      "up to date"), privacy list, clean-up candidates, drift (what the audit and the reviewer found, or "none");

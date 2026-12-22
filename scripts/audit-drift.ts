@@ -6,7 +6,7 @@
 // the specs it lists with the code, then remembers them in <git common dir>/info/drift-audit.json. Rules in
 // scripts/lib/drift.ts.
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readArgs, valueOptions } from './lib/cli-args.ts';
 import {
@@ -21,6 +21,7 @@ import {
   missingNames,
   NO_ID,
   pagesWithoutPicture,
+  parseCompared,
   skillsNotIn,
   unlistedScripts,
 } from './lib/drift.ts';
@@ -29,7 +30,11 @@ import { GUIDE, guideHash, infoFile, pagesFile, readPages } from './lib/pages.ts
 const root = join(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 const git = (...args: string[]) =>
-  execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 ** 2 });
+  // Names with accents as they are, not quoted and escaped.
+  execFileSync('git', ['-C', root, '-c', 'core.quotepath=off', ...args], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 ** 2,
+  });
 const lines = (text: string) => text.split('\n').filter(Boolean);
 
 // New files count before they're added; deleted ones don't.
@@ -41,9 +46,10 @@ const specs = files
   .map((file) => ({ file, content: read(file) }));
 
 const comparedFile = infoFile(root, 'drift-audit.json');
-const compared: Record<string, Compared> = existsSync(comparedFile)
-  ? (JSON.parse(readFileSync(comparedFile, 'utf8')) as Record<string, Compared>)
-  : {};
+const remembered = parseCompared(
+  existsSync(comparedFile) ? readFileSync(comparedFile, 'utf8') : '{}',
+);
+const compared: Record<string, Compared> = remembered ?? {};
 const commitOf = (name: string) =>
   spawnSync('git', ['-C', root, 'rev-parse', '--verify', '--quiet', `${name}^{commit}`], {
     encoding: 'utf8',
@@ -66,8 +72,11 @@ if (asked) {
   if (!commit) usage(`No commit "${asked.value}"`);
   const wrong = names.find((n) => n !== NO_ID && !specs.some((s) => s.file === n));
   if (wrong || !names.length) usage(wrong ? `No spec ${wrong}` : 'Which specs were compared?');
-  for (const n of names) compared[n] = { commit, at: new Date().toISOString() };
-  writeFileSync(comparedFile, `${JSON.stringify(compared, null, 2)}\n`);
+  // One time for all of them: which goes first next time doesn't depend on their order here.
+  const at = new Date().toISOString();
+  for (const n of names) compared[n] = { commit, at };
+  writeFileSync(`${comparedFile}.new`, `${JSON.stringify(compared, null, 2)}\n`);
+  renameSync(`${comparedFile}.new`, comparedFile);
   console.log(`Remembered as compared at ${commit.slice(0, 7)}: ${names.join(', ')}`);
   process.exit(0);
 }
@@ -125,12 +134,14 @@ const changesSince = (commit: string | null): Change[] => {
       ? new Map(files.filter((f) => paths.some((p) => f.startsWith(`${p}/`))).map((f) => [f, '']))
       : lostLines(
           git(
-            '-c',
-            'core.quotepath=off',
             'diff',
             '-U0',
             '--no-renames',
             '--no-color',
+            // Whatever diff.* settings this Mac's Git has.
+            '--no-ext-diff',
+            '--src-prefix=a/',
+            '--dst-prefix=b/',
             commit,
             'HEAD',
             '--',
@@ -171,6 +182,11 @@ const drift = [
   ...unlisted.map((s) => `CLAUDE.md's table of commands leaves out npm run ${s}`),
   ...unnamed.map((s) => `${GUIDE} doesn't name /${s}`),
   ...unpictured.map((p) => `the page /${p} has no picture in tests/visual/screens.spec.ts`),
+  ...(remembered
+    ? []
+    : [
+        `${comparedFile} is damaged: every spec counts as never compared until the next --compared`,
+      ]),
   ...(stalePage ? ["the guide's private page is older than the guide (/dl-deploy step 3)"] : []),
 ];
 const row = (label: string, text: string) => console.log(`  ${`${label}:`.padEnd(15)}${text}`);
