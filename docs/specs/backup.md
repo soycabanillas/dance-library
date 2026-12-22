@@ -45,6 +45,8 @@
   `formatVersion` 1, so the previous release can restore it.
 - `BAK-4.10` A video folder that the backup's database doesn't know (BAK-6.4) isn't restored, and stays in the backup. A
   library rebuilt from the `video.json` files (BAK-4.2) gets every folder, also those.
+- `BAK-4.11` A rebuild from the `video.json` files that fails leaves the library empty and the backup as it was, so it's
+  still refused (BAK-4.5) and the restore can be tried again.
 
 ### BAK-5 — Last backup and warning
 
@@ -70,9 +72,13 @@
 - `BAK-6.8` An ID can be missing or lost: the backup has none (made before 1.3.0, or a first backup cut short), or this
   library got its own when it already had videos (it was updated, or its database went back to an older copy). The backup
   is then this library's only if it holds at least one video this library has or deleted, and no restored library took
-  it over (BAK-4.7). A backup with no ID and no videos is free too. The next backup writes the ID.
+  it over (BAK-4.7). A backup with no ID whose readable manifest says it has no
+  videos is free too. A library rebuilt from the `video.json` files (BAK-4.2) can't know the IDs it had, so its other
+  drives follow this rule as well. The next backup writes the ID.
 - `BAK-6.9` When a library with videos is refused, Settings › Backup says that the backup there is another library's,
   with its number of videos and its date (when known), that a library restored on another Mac may have taken it over,
   and asks for another drive or folder. An empty library gets BAK-4.5 or BAK-4.6 instead.
 - `BAK-6.10` While a drive is refused, "Back up now" is disabled, and the stopped backup doesn't count as a failed run or
   as the last backup (BAK-5).
+- `BAK-6.11` A connected drive that can't be read isn't refused, because it isn't known whose backup it has: Settings
+  still opens, and a backup there changes nothing and counts as a failed run.

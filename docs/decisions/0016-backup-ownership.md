@@ -38,6 +38,7 @@ A backup made the drive look like the library: it removed every video folder the
 - After a rollback, the older release writes backups without the ID and with its old rule; the next backup of a newer one
   writes the ID again.
 - A folder no library claims stays on the drive: another library's, or a video purged before 1.3.0 that the drive hadn't
-  lost yet (the migration lists the ones that uploads and imported files still name; of the rest no trace is left). A restore from the database skips it; one from the `video.json` files, which has nothing to compare with,
-  brings it back (BAK-4.10).
+  lost yet (the migration lists the ones that uploads and imported files still name; of the rest no trace is left). A
+  restore from the database skips it; one from the `video.json` files, which has nothing to compare with, brings it back
+  (BAK-4.10).
 - Two copies of one library folder made by hand before 1.3.0 count as the same library to each other's backups.

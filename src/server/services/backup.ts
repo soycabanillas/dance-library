@@ -618,8 +618,8 @@ export function createBackupService(ctx: AppContext) {
               restored.id,
               ...(manifest.libraryId ? [manifest.libraryId] : []),
             ].filter((id) => id !== ''),
-            // Its other drives may still have an ID the library had before that (BAK-6.8).
-            mayAdopt: restored.mayAdopt,
+            // Its other drives may still have an ID the library had before that, and the video.json files know none (BAK-6.8).
+            mayAdopt: restored.mayAdopt || !inDatabase,
             restored: true,
           });
           settings().set('backupPath', chosen);
@@ -643,8 +643,12 @@ export function createBackupService(ctx: AppContext) {
             "UPDATE videos SET status = 'error', error = 'Interrupted by restore' WHERE status = 'processing' AND has_file = 0",
           );
         } else {
-          becomeNewLibrary();
-          rebuildFromSidecars(videosDir);
+          // All or nothing: a library rebuilt in part would pass for the backup's own, and its next backup would replace
+          // the good one.
+          ctx.db.tx(() => {
+            becomeNewLibrary();
+            rebuildFromSidecars(videosDir);
+          });
           method = 'sidecars';
         }
         wasConnected = false;

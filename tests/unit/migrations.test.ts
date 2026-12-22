@@ -66,12 +66,15 @@ describe('database migrations', () => {
         "INSERT INTO originals (path, file_name, size, hash, video_id, created_at) VALUES ('p', 'f', 1, 'h', ?, '2025-01-01')",
         id,
       );
+    db.run(
+      "INSERT INTO uploads (id, file_name, size, quick_hash, status, video_id, created_at, updated_at) VALUES ('u', 'f', 1, 'h', 'imported', 'cccccccccccc', '2025-01-01', '2025-01-01')",
+    );
     migrate(db);
     const purged = () =>
       db.all<{ video_id: string }>('SELECT video_id FROM purged_videos').map((r) => r.video_id);
-    expect(purged()).toEqual(['bbbbbbbbbbbb']);
+    expect(purged().sort()).toEqual(['bbbbbbbbbbbb', 'cccccccccccc']);
     db.run("DELETE FROM videos WHERE id = 'aaaaaaaaaaaa'");
-    expect(purged().sort()).toEqual(['aaaaaaaaaaaa', 'bbbbbbbbbbbb']);
+    expect(purged().sort()).toEqual(['aaaaaaaaaaaa', 'bbbbbbbbbbbb', 'cccccccccccc']);
     db.close();
   });
 

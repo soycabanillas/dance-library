@@ -155,7 +155,7 @@ describe('a drive that already has a backup', () => {
     expect(contents(path)).toEqual(before);
   });
 
-  it('BAK-5.1, BAK-6.7: a drive that cannot be read is a failed backup, and the status still answers', async () => {
+  it('BAK-6.11: a drive that cannot be read is a failed backup, and the status still answers', async () => {
     const { h, path } = await backedUp();
     editManifest(path, (m) => delete m.libraryId); // so only its videos would say whose it is
     const videos = join(root(path), 'videos');
@@ -268,6 +268,24 @@ describe('library IDs', () => {
     const n = await harness();
     await restore(n, path); // the second drive still has the earlier ID
     expect((await choose(n, second)).refused).toBeNull();
+  });
+
+  it('BAK-6.8: a library rebuilt from the video.json files of such a drive can use its other drives', async () => {
+    const { h, path } = await backedUp();
+    const second = drive(h, 'Second');
+    await choose(h, second);
+    await backup(h);
+    h.ctx.db.run("DELETE FROM settings WHERE key LIKE 'library.%'");
+    const back = await harness({ libraryRoot: h.ctx.paths.root });
+    await choose(back, path);
+    await backup(back);
+    rmSync(join(root(path), 'library.sqlite'));
+    const n = await harness();
+    expect((await restore(n, path)).method).toBe('sidecars');
+    expect((await choose(n, second)).refused).toBeNull();
+    // Not one that another restored library took over.
+    editManifest(second, (m) => Object.assign(m, { libraryId: 'someone-else', restored: true }));
+    expect((await status(n)).refused?.reason).toBe('other-library');
   });
 
   it('BAK-4.7, BAK-6.8: an old Mac that just updated cannot take back what a restored library took over', async () => {
@@ -421,6 +439,34 @@ describe('after a restore', () => {
     const m = await harness();
     expect(await restore(m, copy)).toEqual({ count: 3, method: 'sidecars' });
     expect(m.ctx.services.videos.require(id).title).toBe('Of another library');
+  });
+
+  it('BAK-4.5, BAK-4.11: a rebuild from the video.json files that fails leaves the library empty and the backup safe', async () => {
+    // With an ID, and made by an earlier version.
+    for (const withoutId of [false, true]) {
+      const { h, path, ids } = await backedUp();
+      if (withoutId) editManifest(path, (m) => delete m.libraryId);
+      rmSync(join(root(path), 'library.sqlite'));
+      const last = join(root(path), 'videos', [...ids].sort().at(-1)!, 'video.json');
+      const good = readFileSync(last, 'utf8');
+      writeFileSync(last, good.slice(0, 40)); // cut short, and read after the other video
+      const before = contents(path);
+
+      const n = await harness();
+      await choose(n, path);
+      await expect(n.ctx.services.backup.restore(path)).rejects.toThrow();
+      expect(n.ctx.db.all('SELECT id FROM videos')).toEqual([]);
+      expect((await status(n)).refused?.reason).toBe('restore-first');
+      expect(await n.ctx.services.backup.tick()).toBe(false);
+      await refused(n);
+      expect(contents(path)).toEqual(before);
+
+      // Nothing was used up: once the file is good again, the same restore works.
+      writeFileSync(last, good);
+      expect(await restore(n, path)).toEqual({ count: 2, method: 'sidecars' });
+      expect((await status(n)).refused).toBeNull();
+      expect(libraryId(n)).not.toBe(libraryId(h));
+    }
   });
 
   it('BAK-4.7, BAK-4.8: a restore that stops half-way does not leave the library with the backup’s ID or drive', async () => {
