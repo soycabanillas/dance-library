@@ -257,12 +257,15 @@ Skill: `/dl-restore-library`. Claude asks before replacing anything, and copies 
 
 - **Backups:** pick the drive once in Settings › Backup; they run when it's plugged in, or with "Back up now". The
   app warns after 7 days without one.
-- **Restore everything:** Settings › Restore, or `node scripts/restore.ts --from "<backup folder>" --to "<library>"`
-  with the app stopped.
+- **Whose backup it is:** a drive that has another library's backup is left alone, and Settings says why. An empty
+  library is offered the restore. A backup only loses the videos you deleted for good in its own library.
+- **Restore everything:** choose the drive in Settings › Backup and press "Restore this backup", or Settings ›
+  Restore, or `node scripts/restore.ts --from "<backup folder>" --to "<library>"` with the app stopped.
+  The restored library is a new one that goes on with that backup; the old Mac can't use it any more. A restore doesn't choose the backup drive: if you hadn't chosen it, do it afterwards.
 - **Undo a deploy's database changes:** `/dl-rollback` uses the copy made before the deploy.
-- **A new Mac:** Homebrew tools, `gh repo clone`, `sh scripts/setup-clone.sh`, `npm ci`, restore the library,
-  `sh scripts/launchd/install-login-item.sh`, Tailscale and `tailscale serve --bg 4747`, the phones open the new
-  address, and the monthly task is created again.
+- **A new Mac:** Homebrew tools, `gh repo clone`, `sh scripts/setup-clone.sh`, `npm ci`, **restore the library first**,
+  `sh scripts/launchd/install-login-item.sh`, then choose the backup drive in Settings › Backup. Then Tailscale and
+  `tailscale serve --bg 4747`, the phones open the new address, and the monthly task is created again.
 
 ### Sync your Instagram collections
 
