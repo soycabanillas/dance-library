@@ -25,10 +25,11 @@ Claude makes one (`/dl-new-feature` and `/dl-change-requirement` point here). Wh
 2. **Draw the screens** in an HTML file in the scratchpad, starting from a copy of
    `tests/fixtures/mockup/screens.html`:
    - each screen or state is an element with `data-screen="<id>"` and `data-title="<its button's text>"`; what's
-     outside them (the top bar) shows on every screen;
+     outside them (the top bar) shows on every screen. One inside another shows on top of it: draw a dialog inside its
+     page, once;
    - `data-go="<id>"` on a button or a link goes to that screen; everything else does nothing when clicked;
    - use the app's own markup and classes: read the page's `.tsx` in `src/client` and copy them. New styles go in a
-     `<style>` and follow `docs/design.md` (the script checks the colours and the spacing);
+     `<style>` and follow `docs/design.md`, with the app's variables as they are (the script checks);
    - for a change to a screen that exists, draw it as it is now too (`data-title="Now"`), next to the new one;
    - sample data only, in English (`docs/process.md` § 10): no real collections, accounts, videos or links, also when
      the idea came from an issue;
@@ -36,11 +37,12 @@ Claude makes one (`/dl-new-feature` and `/dl-change-requirement` point here). Wh
 3. **Make the page:**
    `node scripts/mockup.ts --ids <ID>[,<ID>] --screens <file.html> --out <scratchpad>/mockup-<ID>`. It stops at
    anything wrong in the drawing, runs the privacy check on every file (and removes them if it finds something), and
-   prints the title, the files and the `slug` of the page already recorded for these IDs, or `null`.
+   prints the title, the files and the `slug` of the page this branch already has, or `null`.
 4. **Create or update the page** with `publish_files`, sending the five files it printed under the names it gives:
    - no `slug` yet: the printed title and the icon `mockup`;
    - a `slug`: `get_artifact` for its `base_version`, `list_files`, then the same call with both. One page per
-     feature, so the user's link keeps working while the spec changes.
+     branch, also when the IDs change, so the user's link keeps working while the spec does. If the page is gone (the
+     user deleted it), `node scripts/mockup.ts --forget <branch>` and create a new one.
 
    Then `node scripts/mockup.ts --ids <ID>[,<ID>] --record <slug>`.
 
@@ -59,4 +61,5 @@ condition of it.
 - Nothing of a mockup is committed, and its address never goes in the repository, an issue or a PR: it's kept in
   `.git/info/artifact-pages.json` (`node scripts/mockup.ts --list` shows them). The lasting pictures are the
   screenshot tests' (`docs/testing.md` › Screenshots).
-- `/dl-cleanup` lists the mockups of merged branches and deletes the ones you confirm.
+- `/dl-cleanup` lists the mockups that are done with (the PR was merged or closed, or the idea was dropped) and deletes
+  the ones you confirm.

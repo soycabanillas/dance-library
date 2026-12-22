@@ -26,7 +26,7 @@ Runbook: docs/runbook.md › Which skill. The guide for the user is `docs/workin
 | review a PR independently                                      | `/dl-review`                     |
 | merge and ship a PR they said "merge" to                       | `/dl-deploy`                     |
 | go back to the previous version                                | `/dl-rollback`                   |
-| tidy old worktrees and branches                                | `/dl-cleanup`                    |
+| tidy old worktrees, branches and mockup pages                  | `/dl-cleanup`                    |
 | run the monthly health check                                   | `/dl-maintenance`                |
 | update npm packages or Playwright                              | `/dl-update-dependencies`        |
 | fix downloads, links or collection refreshes that fail         | `/dl-fix-downloads`              |

@@ -101,7 +101,7 @@ from the repository or the PR into the comment. Then answer with the same text.
   by `scripts/mockup.ts` from a drawing that isn't committed. The criteria are what was agreed: a look the
   description says the mockup settled, with no criterion for it, is a finding. When the app's menu or the classes of
   the collection page change, `tests/fixtures/mockup/screens.html` (the drawing to copy) follows
-  (`tests/unit/mockup.test.ts`). `docs/working-with-claude.md` names
+  (`tests/unit/mockup.test.ts`); a drawing's own styles set none of the app's variables. `docs/working-with-claude.md` names
   every `dl-` skill and stays the README's first link (`tests/unit/runbook-skills.test.ts`). The converter refuses an
   HTML comment outside fenced code, rather than hiding it (`scripts/lib/markdown.ts`).
 - Imports in `src/` follow the layer table (`docs/architecture.md` › Layer rules), checked by `npm run lint`

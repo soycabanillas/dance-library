@@ -107,11 +107,11 @@ it on any PR (`/dl-review 12`).
 
 ## 2. Ship
 
-| Procedure                         | Skill          |
-| --------------------------------- | -------------- |
-| Deploy (after your "merge")       | `/dl-deploy`   |
-| Roll back to the previous version | `/dl-rollback` |
-| Clean up old worktrees, branches  | `/dl-cleanup`  |
+| Procedure                                         | Skill          |
+| ------------------------------------------------- | -------------- |
+| Deploy (after your "merge")                       | `/dl-deploy`   |
+| Roll back to the previous version                 | `/dl-rollback` |
+| Clean up old worktrees, branches and mockup pages | `/dl-cleanup`  |
 
 ### Deploy
 
@@ -159,7 +159,7 @@ Skill: `/dl-rollback`. The new version misbehaves and you want the previous one 
 Skill: `/dl-cleanup`. Finished worktrees and branches pile up in `.claude/worktrees/`.
 
 1. Claude lists the worktrees and branches whose PRs were merged and that have no unsaved work, and the mockup pages
-   of merged features.
+   that are done with (the PR was merged or closed, or the idea was dropped).
 2. You choose what goes; Claude removes only that. A deleted mockup page can't be brought back. The build-phase
    worktrees (phases 2 and 3, the first Instagram sync) stay until you say otherwise.
 

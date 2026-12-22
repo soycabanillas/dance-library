@@ -27,7 +27,8 @@ answers, don't trigger the Keychain prompt, and put everything that needs the us
 4. **Dependencies:** `npm outdated` and `npm audit --omit=dev`. If anything is outdated or vulnerable, do
    `/dl-update-dependencies` in its own worktree and branch (`deps/<YYYY-MM>`), up to an open PR. Never merge it.
    Node itself: report the installed and latest 24.x versions; upgrading Node is the user's call.
-5. **Clean-up candidates:** `git worktree list` and merged PRs (`/dl-cleanup` step 2). List them; remove nothing.
+5. **Clean-up candidates:** `git worktree list`, merged PRs and `node scripts/mockup.ts --list` (`/dl-cleanup` steps 2
+   and 3). List them; remove nothing.
 6. **Report** to the user, short and in plain words:
    - one line per area: app and version, backups, disk, logs, download tools, live tests, dependencies (PR link or
      "up to date"), privacy list, clean-up candidates;

@@ -145,41 +145,52 @@ const ENTITIES: Record<string, string> = {
 const BLOCK_TAG =
   /<\/?(?:p|div|li|ul|ol|tr|td|th|table|thead|tbody|h[1-6]|br|pre|blockquote|nav|header|main|button)\b[^>]*>/gi;
 
-/**
- * One line of HTML as the browser shows it: tags removed (block tags leave a space), numeric references decoded
- * with or without their `;`, and the common named ones.
- */
-function shownText(html: string): string {
-  return html
-    .replace(BLOCK_TAG, ' ')
-    .replace(/<[^>]*>/g, '')
-    .replace(
-      /&(?:#x([0-9a-f]+);?|#(\d+);?|([a-z]+);)/gi,
-      (m, hex?: string, dec?: string, name?: string) => {
-        if (name !== undefined) return ENTITIES[name.toLowerCase()] ?? m;
-        const code = hex !== undefined ? Number.parseInt(hex, 16) : Number(dec);
-        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
-      },
-    );
+/** HTML's character references as text: numeric ones with or without their `;`, and the common named ones. */
+export function decodeEntities(html: string): string {
+  return html.replace(
+    /&(?:#x([0-9a-f]+);?|#(\d+);?|([a-z]+);)/gi,
+    (m, hex?: string, dec?: string, name?: string) => {
+      if (name !== undefined) return ENTITIES[name.toLowerCase()] ?? m;
+      const code = hex !== undefined ? Number.parseInt(hex, 16) : Number(dec);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    },
+  );
 }
 
+/** HTML as the browser shows it: tags removed (block tags leave a space) and references decoded. */
+const shownText = (html: string) =>
+  decodeEntities(html.replace(BLOCK_TAG, ' ').replace(/<[^>]*>/g, ''));
+
+/** A whole page on one line, as written and as shown: a browser reads a line break as a space. */
+const onOneLine = (html: string) =>
+  [html, shownText(html)].map((text) => ({ n: 1, text: text.replace(/\s+/g, ' ') }));
+
 /**
- * Scans a rendered HTML page (`check:privacy --file`) twice: as written, and as the browser shows it, so a term
- * split by escaping (`&amp;`, `&#39;`) or inline markup (`<strong>`) is still found.
+ * Scans a rendered HTML page (`check:privacy --file`) as written, and as the browser shows it, so a term split by
+ * escaping (`&amp;`, `&#39;`) or inline markup (`<strong>`) is still found; then the whole page on one line, for a
+ * term wrapped over two. Those are reported at the line they end on.
  */
 export function scanPage(file: string, html: string, denylist: readonly string[] = []): Finding[] {
-  const seen = new Set<string>();
-  return scanLines(
+  const lines = html.split('\n');
+  const same = (a: Finding) => (b: Finding) => a.rule === b.rule && a.hint === b.hint;
+  const found: Finding[] = [];
+  for (const f of scanLines(
     file,
-    html.split('\n').flatMap((t, i) => [
+    lines.flatMap((t, i) => [
       { n: i + 1, text: t },
       { n: i + 1, text: shownText(t) },
     ]),
     denylist,
-  ).filter((f) => {
-    const key = `${f.line}\0${f.rule}\0${f.hint}`;
-    return !seen.has(key) && Boolean(seen.add(key));
-  });
+  ))
+    if (!found.some((g) => g.line === f.line && same(f)(g))) found.push(f);
+  for (const f of scanLines(file, onOneLine(html), denylist)) {
+    if (found.some(same(f))) continue;
+    const end = lines.findIndex((_l, i) =>
+      scanLines(file, onOneLine(lines.slice(0, i + 1).join('\n')), denylist).some(same(f)),
+    );
+    found.push({ ...f, line: end + 1 });
+  }
+  return found.sort((a, b) => a.line - b.line);
 }
 
 /**

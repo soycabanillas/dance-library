@@ -9,10 +9,11 @@ import {
   mockupPage,
   readScreens,
   requirementMarkdown,
+  specPart,
   specSection,
   stylesFor,
 } from '../../scripts/lib/mockup.ts';
-import { readPages, recordPage } from '../../scripts/lib/pages.ts';
+import { mockupKey, readPages, recordPage } from '../../scripts/lib/pages.ts';
 import { en } from '../../src/shared/i18n/en.ts';
 
 const EXAMPLE = 'tests/fixtures/mockup/screens.html';
@@ -57,6 +58,13 @@ describe('reading a drawing', () => {
     ['a frame', screen('<iframe srcdoc="x"></iframe>'), /<iframe> can't be in a drawing/],
     ['an event attribute', screen('<button onclick="x()">x</button>'), /onclick/],
     ['a remote picture', screen('<img src="https://e.test/a.png">'), /won't load on the page/],
+    ['one without quotes', screen('<img src=https://e.test/a.png>'), /won't load on the page/],
+    ['a remote SVG picture', screen('<svg><image href="//e.test/a.png"/></svg>'), /won't load/],
+    ['a remote inline style', screen('<p style="background:url(//e.test/a)">x</p>'), /blocks/],
+    ['a stylesheet it imports', `<style>@import "a.css";</style>${screen()}`, /blocks/],
+    ['an event without quotes', screen('<button onclick=x()>x</button>'), /onclick/],
+    ['a button to nowhere, unquoted', screen('<button data-go=b>x</button>'), /names no screen/],
+    ["one of the app's variables", `<style>:root{--accent:#fff}</style>${screen()}`, /--accent/],
     [
       'a remote background',
       `<style>.x{background:url(https://e.test/a.png)}</style>${screen()}`,
@@ -72,11 +80,22 @@ describe('reading a drawing', () => {
     expect(readScreens(html).problems.join('\n')).toMatch(problem);
   });
 
-  it('accepts a data: picture, inline SVG and styles that follow docs/design.md', () => {
-    const html = `<style>.x{color:var(--accent);padding:8px}</style>${screen(
-      '<img src="data:image/gif;base64,R0lGOD"><svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>',
-    )}`;
+  it('accepts data: pictures, inline SVG, links and styles that follow docs/design.md', () => {
+    const html = `<style>.x{color:var(--accent);padding:8px;background:url( "data:image/gif;base64,R0")}
+      .y{fill:url(#shade)}</style>${screen(
+        `<img src="data:image/gif;base64,R0lGOD"><a href="/library" style="background:url('data:image/gif;base64,R0')">x</a>
+        <svg xmlns="http://www.w3.org/2000/svg"><use href="#shape"/><path d="M0 0"/></svg>`,
+      )}`;
     expect(readScreens(html).problems).toEqual([]);
+  });
+
+  it('reads a title as the browser does', () => {
+    const { screens, problems } = readScreens(
+      `<div data-screen=cut data-title="Cut &amp; trim"></div><div data-screen="b" data-title=B></div>`,
+    );
+    expect(problems).toEqual([]);
+    expect(screens.map((s) => s.title)).toEqual(['Cut & trim', 'B']);
+    expect(mockupPage([], screens)).toContain('>Cut &amp; trim</button>');
   });
 });
 
@@ -165,6 +184,22 @@ describe('the spec on the page', () => {
     expect(specSection(spec, 'ABC-3')).toBeNull();
   });
 
+  it('shows a removed requirement by its own words, and refuses one with no criteria yet', () => {
+    const md = `${requirements}\n- ~~**ABC-5** Gone.~~ _(removed in 9.1.0)_\n- **ABC-6** New.`;
+    expect(specPart(md, ['# Other', spec], 'ABC-2')).toEqual({
+      title: 'ABC-2 — The title',
+      requirement: requirementMarkdown(requirements, 'ABC-2'),
+      criteria: '- `ABC-2.1` First <b>.',
+    });
+    expect(specPart(md, [spec], 'ABC-5')).toEqual({
+      title: 'ABC-5 — removed',
+      requirement: '- **ABC-5** Gone. _(removed in 9.1.0)_',
+      criteria: '',
+    });
+    expect(specPart(md, [spec], 'ABC-6')).toBeNull();
+    expect(specPart(md, [spec], 'ABC-7')).toBeNull();
+  });
+
   it('shows them escaped, with a button per screen, and loads the frames from files', () => {
     const page = mockupPage(
       [
@@ -223,7 +258,7 @@ describe('scripts/mockup.ts', () => {
       /names no screen/,
     );
     expect(run('--ids', 'COL-999', '--screens', EXAMPLE, '--out', out).stderr).toMatch(
-      /COL-999 isn't in docs\/requirements\.md yet/,
+      /COL-999 isn't in docs\/requirements\.md and docs\/specs yet/,
     );
     expect(run('--ids', 'COL-5', '--screen', EXAMPLE, '--out', out).status).toBe(2);
     expect(run('--ids', 'nope', '--screens', EXAMPLE, '--out', out).status).toBe(2);
@@ -236,11 +271,12 @@ describe("the pages' records", () => {
     const file = join(temp(), 'artifact-pages.json');
     expect(readPages(file)).toEqual({});
     const guide = { slug: 'g', sourceHash: 'h', publishedAt: '2026-01-01T00:00:00.000Z' };
-    const mockup = { slug: 'm', branch: 'feat/x', publishedAt: '2026-01-02T00:00:00.000Z' };
+    const mockup = { slug: 'm', ids: ['COL-5'], publishedAt: '2026-01-02T00:00:00.000Z' };
+    const key = mockupKey('feat/x');
     recordPage(file, 'guide', guide);
-    recordPage(file, 'mockup:COL-5', mockup);
-    expect(readPages(file)).toEqual({ guide, 'mockup:COL-5': mockup });
-    recordPage(file, 'mockup:COL-5', null);
+    recordPage(file, key, mockup);
+    expect(readPages(file)).toEqual({ guide, 'mockup:feat/x': mockup });
+    recordPage(file, key, null);
     expect(readPages(file)).toEqual({ guide });
   });
 });

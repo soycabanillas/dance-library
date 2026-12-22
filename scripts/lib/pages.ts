@@ -10,10 +10,13 @@ export interface PageRecord {
   publishedAt: string;
   /** The guide: the hash of what the page was made from. */
   sourceHash?: string;
-  /** A mockup: the branch it was made on. */
-  branch?: string;
+  /** A mockup: the requirements it shows. */
+  ids?: string[];
 }
 export type PageRecords = Record<string, PageRecord>;
+
+/** A mockup's key: one page per branch, so the link stays the same while the spec and its IDs change. */
+export const mockupKey = (branch: string) => `mockup:${branch}`;
 
 export function pagesFile(root: string): string {
   const common = execFileSync('git', ['-C', root, 'rev-parse', '--git-common-dir'], {

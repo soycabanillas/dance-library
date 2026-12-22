@@ -35,9 +35,10 @@ project skills in `.claude/skills/`; `docs/runbook.md` is the same procedures wr
 
 Every kind that opens a PR runs `/dl-review` before the merge gate (§ 6, item 11).
 
-Maintenance has its own skills: `/dl-maintenance` (the monthly health check), `/dl-fix-downloads` (yt-dlp or gallery-dl
-broke), `/dl-cleanup` (old worktrees and branches), `/dl-troubleshoot` and `/dl-restore-library`. They change no code by
-themselves; anything they find that needs code goes through one of the kinds above.
+Maintenance has its own skills: `/dl-maintenance` (the monthly health check), `/dl-fix-downloads` (yt-dlp or
+gallery-dl broke), `/dl-cleanup` (old worktrees, branches and mockup pages), `/dl-troubleshoot` and
+`/dl-restore-library`. They change no code by themselves; anything they find that needs code goes through one of the
+kinds above.
 
 **Every project skill's name starts with `dl-`**, so typing `/dl-` in Claude Code lists them all. They live in the
 repository (`.claude/skills/dl-*/SKILL.md`), so every worktree and every clone has them. A test checks that each
@@ -258,14 +259,15 @@ Tests use synthetic data (`tests/fixtures/`, `src/server/adapters/fakes/world.ts
 names, emails) and against a private list of your own terms kept outside the repository
 (`.git/info/privacy-denylist`, rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI runs the generic patterns on the whole tree.
 
-**Private Claude pages** (artifacts) are another copy outside the Mac: the guide `docs/working-with-claude.md`, and the
-spec gate's mockups (`docs/mockups.md`). They follow the same rules. Before a page is created or updated, its rendered
-HTML passes `npm run check:privacy -- --file <page.html>`, which reads it as written and as the browser shows it (tags
-removed, `&amp;` decoded); `scripts/mockup.ts` runs that check itself and leaves no file when it fails. A mockup shows
-sample data only, also when the idea came from an issue. Pages stay private to you (Claude can't share them; you can,
-from claude.ai). Their addresses aren't committed: they are kept in `.git/info/artifact-pages.json`, the guide's with
-the hash of what it was made from, so `/dl-deploy` can tell when it's out of date. If Claude's page tools aren't
-available, the page is skipped and reported; it never blocks a gate or a deploy.
+**Private Claude pages** (artifacts) are another copy outside the Mac: the guide `docs/working-with-claude.md`, and
+the spec gate's mockups (`docs/mockups.md`). They follow the same rules. Before a page is created or updated, its
+rendered HTML passes `npm run check:privacy -- --file <page.html>`, which reads it as written and as the browser shows
+it (tags removed, `&amp;` decoded, a term wrapped over two lines found); `scripts/mockup.ts` runs that check itself
+and leaves no file when it fails. A mockup shows sample data only, also when the idea came from an issue. Pages stay
+private to you (Claude can't share them; you can, from claude.ai). Their addresses aren't committed: they are kept in
+`.git/info/artifact-pages.json`, the guide's with the hash of what it was made from, so `/dl-deploy` can tell when
+it's out of date. If Claude's page tools aren't available, the page is skipped and reported; it never blocks a gate or
+a deploy.
 
 **Your GitHub account.** The repository is `dance-library` under your personal GitHub account. `gh` on this Mac may
 have another account active, so:

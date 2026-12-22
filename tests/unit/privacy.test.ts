@@ -83,6 +83,12 @@ describe('privacy patterns', () => {
     expect(scanPage('page.html', '<p>mail me&#64gmail.com</p>').map((f) => f.rule)).toEqual([
       'email address',
     ]);
+    // A term wrapped over two lines, in the text or in an attribute, at the line it ends on.
+    const wrapped = '<h1\n  >Lindy &amp;\n  Friends</h1\n>\n<p title="Ana\'s\n  Studio">x</p>';
+    expect(scanPage('page.html', wrapped, terms)).toEqual([
+      { file: 'page.html', line: 3, rule: 'private denylist', hint: 'term #1' },
+      { file: 'page.html', line: 6, rule: 'private denylist', hint: 'term #2' },
+    ]);
     // Cells and paragraphs stay apart, so neighbours don't make a false match.
     expect(scanPage('page.html', '<tr><td>tail</td><td>abcdef1</td></tr>')).toEqual([]);
   });

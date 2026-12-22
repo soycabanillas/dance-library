@@ -1,8 +1,10 @@
 // The spec gate's mockup (docs/mockups.md): a private page that shows the screens a change adds or alters, clickable,
 // in a phone frame and a Mac frame that use the app's real stylesheet, above the requirement and its criteria.
 // Pure; scripts/mockup.ts reads and writes the files. Tests in tests/unit/mockup.test.ts.
-import { checkCss } from './design.ts';
+import { checkCss, cssDeclarations } from './design.ts';
 import { escapeHtml, markdownToHtml } from './markdown.ts';
+import { decodeEntities } from './privacy.ts';
+import { removedIds } from './traceability.ts';
 
 /** The frames: the app's own breakpoints (720px, 1024px) see these widths, whatever screen the page is read on. */
 export const FRAMES = {
@@ -16,12 +18,26 @@ export interface Screen {
   title: string;
 }
 
-/** `name="value"` or `name='value'` pairs of a tag. */
+/** A tag's attributes, as a browser reads them: quoted or not, with their character references decoded. */
 function attributes(tag: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const m of tag.matchAll(/\s([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g))
-    out.set(m[1]!.toLowerCase(), m[2] ?? m[3] ?? '');
+  const inside = tag.replace(/^<[^\s>/]+/, '').replace(/>$/, '');
+  for (const m of inside.matchAll(
+    /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g,
+  ))
+    out.set(m[1]!.toLowerCase(), decodeEntities(m[2] ?? m[3] ?? m[4] ?? ''));
   return out;
+}
+
+/** What's wrong with a drawing's own styles: files the page's host blocks, and a look off docs/design.md. */
+function styleProblems(css: string, where: string): string[] {
+  const problems = checkCss('drawing', css).problems.map((p) => p.message);
+  if (/@import|url\((?!\s*['"]?\s*(?:data:|#))/i.test(css))
+    problems.push('it loads another file, which the page blocks: use a data: address');
+  for (const d of cssDeclarations(css))
+    if (d.property.startsWith('--'))
+      problems.push(`it sets ${d.property}: use the app's variables as they are (docs/design.md)`);
+  return problems.map((p) => `${where}: ${p}`);
 }
 
 /**
@@ -53,18 +69,19 @@ export function readScreens(html: string): { screens: Screen[]; problems: string
     for (const [name, value] of a) {
       if (/^on/.test(name))
         problems.push(`${name}="…": use data-go="<screen>" to make something clickable`);
-      if (/^(src|srcset|poster)$/.test(name) && !value.startsWith('data:'))
+      // An SVG picture's address is its href; a link's (`<a href>`) is never followed.
+      const loads =
+        /^(src|srcset|poster)$/.test(name) ||
+        (/^(xlink:)?href$/.test(name) && /^<(image|use|feimage)\b/i.test(tag) && value[0] !== '#');
+      if (loads && !value.startsWith('data:'))
         problems.push(
           `${name}="${value}" won't load on the page: use a data: address or inline SVG`,
         );
-      if (name === 'style') problems.push(...look(`x{${value}}`, `style="${value}"`));
+      if (name === 'style') problems.push(...styleProblems(`x{${value}}`, `style="${value}"`));
     }
   }
-  for (const [, css = ''] of source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
-    if (/@import|url\(\s*['"]?(?!data:)/i.test(css))
-      problems.push('<style> loads another file, which the page blocks: use a data: address');
-    problems.push(...look(css, '<style>'));
-  }
+  for (const [, css = ''] of source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi))
+    problems.push(...styleProblems(css, '<style>'));
   if (!screens.length)
     problems.push(
       'no screens: give each one an element with data-screen="<id>" data-title="<name>"',
@@ -73,9 +90,6 @@ export function readScreens(html: string): { screens: Screen[]; problems: string
     if (!screens.some((s) => s.id === go)) problems.push(`data-go="${go}" names no screen`);
   return { screens, problems };
 }
-
-const look = (css: string, where: string) =>
-  checkCss('drawing', css).problems.map((p) => `${where}: ${p.message}`);
 
 /**
  * The app's stylesheet as one frame sees it. A frame can't have its own kind of pointer, so the touch rules
@@ -103,9 +117,11 @@ ${drawing.trim()}
 <script>
 {
   const screens = [...document.querySelectorAll('[data-screen]')];
+  // A screen inside another (a dialog over its page) shows with the ones around it.
   const show = (id) => {
-    if (!screens.some((s) => s.dataset.screen === id)) return;
-    for (const s of screens) s.hidden = s.dataset.screen !== id;
+    const target = screens.find((s) => s.dataset.screen === id);
+    if (!target) return;
+    for (const s of screens) s.hidden = !s.contains(target);
     scrollTo(0, 0);
   };
   document.addEventListener('click', (e) => {
@@ -159,6 +175,23 @@ export interface SpecPart {
   title: string;
   requirement: string;
   criteria: string;
+}
+
+/**
+ * What the page says about a requirement, or null when it isn't in both files yet. One marked as removed has no
+ * criteria any more (docs/process.md § 5), so its own words are enough.
+ */
+export function specPart(
+  requirementsMd: string,
+  specs: readonly string[],
+  id: string,
+): SpecPart | null {
+  const requirement = requirementMarkdown(requirementsMd, id);
+  if (!requirement) return null;
+  const section = specs.map((s) => specSection(s, id)).find(Boolean);
+  if (section) return { title: section.title, requirement, criteria: section.body };
+  if (!removedIds(requirementsMd).has(id)) return null;
+  return { title: `${id} — removed`, requirement: requirement.replaceAll('~~', ''), criteria: '' };
 }
 
 /** The page around the frames: a button per screen, the two frames, then the requirement and its criteria. */

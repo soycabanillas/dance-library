@@ -1,24 +1,16 @@
 // Makes the spec gate's mockup page (docs/mockups.md), a folder of files for a private Claude page.
 //   node scripts/mockup.ts --ids COL-5[,COL-6] --screens <file.html> --out <folder>
 //       writes index.html, phone.html, mac.html and the frames' stylesheets, and checks them for personal data;
-//       prints the files to send and the page already recorded for these IDs, if any
-//   node scripts/mockup.ts --ids COL-5 --record <slug>   records the page after it's created or updated
-//   node scripts/mockup.ts --list                        the recorded mockup pages, with their branches
-//   node scripts/mockup.ts --forget <ids>                drops the record of a page that was deleted
+//       prints the files to send and the page this branch already has, if any
+//   node scripts/mockup.ts --ids COL-5 --record <slug>   records this branch's page once it's created or updated
+//   node scripts/mockup.ts --list                        the recorded mockup pages: branch, IDs, page, date
+//   node scripts/mockup.ts --forget <branch>             drops the record of a page that was deleted
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readArgs, valueOptions } from './lib/cli-args.ts';
-import {
-  framePage,
-  mockupPage,
-  readScreens,
-  requirementMarkdown,
-  specSection,
-  stylesFor,
-  type SpecPart,
-} from './lib/mockup.ts';
-import { pagesFile, readPages, recordPage } from './lib/pages.ts';
+import { framePage, mockupPage, readScreens, specPart, stylesFor } from './lib/mockup.ts';
+import { mockupKey, pagesFile, readPages, recordPage } from './lib/pages.ts';
 
 const root = join(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -35,10 +27,9 @@ const unknown = [
   ...args.positionals.map((p) => p.value),
 ];
 const USAGE =
-  'Usage: node scripts/mockup.ts --ids <ID,…> (--screens <file.html> --out <folder> | --record <slug>) | --list | --forget <ID,…>';
+  'Usage: node scripts/mockup.ts --ids <ID,…> (--screens <file.html> --out <folder> | --record <slug>) | --list | --forget <branch>';
 if (unknown.length) stop(`Don't know ${unknown.join(' ')}. ${USAGE}`, 2);
 
-const keyOf = (ids: string) => `mockup:${ids}`;
 const pages = pagesFile(root);
 
 if (args.options.some((o) => o.name === '--list')) {
@@ -46,15 +37,15 @@ if (args.options.some((o) => o.name === '--list')) {
   if (!mockups.length) console.log('No mockup pages are recorded.');
   for (const [key, p] of mockups)
     console.log(
-      `${key.slice('mockup:'.length)}  ${p.slug}  ${p.branch}  ${p.publishedAt.slice(0, 10)}`,
+      `${key.slice('mockup:'.length)}  ${(p.ids ?? []).join(',')}  ${p.slug}  ${p.publishedAt.slice(0, 10)}`,
     );
   process.exit(0);
 }
 
 const forget = value('--forget');
 if (forget) {
-  if (!readPages(pages)[keyOf(forget)]) stop(`No mockup page is recorded for ${forget}.`);
-  recordPage(pages, keyOf(forget), null);
+  if (!readPages(pages)[mockupKey(forget)]) stop(`No mockup page is recorded for ${forget}.`);
+  recordPage(pages, mockupKey(forget), null);
   console.log(`Forgot the mockup page of ${forget}.`);
   process.exit(0);
 }
@@ -62,17 +53,15 @@ if (forget) {
 const ids = (value('--ids') ?? '').split(',').filter(Boolean);
 if (!ids.length || ids.some((id) => !/^[A-Z]{3}-\d+$/.test(id))) stop(USAGE, 2);
 
+const branch = execFileSync('git', ['-C', root, 'branch', '--show-current'], {
+  encoding: 'utf8',
+}).trim();
+
 const slug = value('--record');
 if (slug) {
-  const branch = execFileSync('git', ['-C', root, 'branch', '--show-current'], {
-    encoding: 'utf8',
-  });
-  recordPage(pages, keyOf(ids.join(',')), {
-    slug,
-    publishedAt: new Date().toISOString(),
-    branch: branch.trim(),
-  });
-  console.log(`Recorded the mockup page of ${ids.join(', ')}.`);
+  if (!branch) stop('No branch is checked out: a mockup page belongs to the branch of its spec.');
+  recordPage(pages, mockupKey(branch), { slug, publishedAt: new Date().toISOString(), ids });
+  console.log(`Recorded the mockup page of ${branch} (${ids.join(', ')}).`);
   process.exit(0);
 }
 
@@ -89,15 +78,11 @@ const requirements = read('docs/requirements.md');
 const specs = readdirSync(join(root, 'docs/specs'))
   .filter((f) => f.endsWith('.md'))
   .map((f) => read(`docs/specs/${f}`));
-const parts = ids.map((id): SpecPart => {
-  const requirement = requirementMarkdown(requirements, id);
-  const section = specs.map((s) => specSection(s, id)).find(Boolean);
-  if (!requirement || !section)
-    stop(
-      `${id} isn't in ${requirement ? 'docs/specs' : 'docs/requirements.md'} yet: write the spec first.`,
-    );
-  return { title: section.title, requirement, criteria: section.body };
-});
+const parts = ids.map(
+  (id) =>
+    specPart(requirements, specs, id) ??
+    stop(`${id} isn't in docs/requirements.md and docs/specs yet: write the spec first.`),
+);
 
 const css = read('src/client/styles.css');
 const title = parts.map((p) => p.title).join(', ');
@@ -131,7 +116,7 @@ console.log(
     {
       title: `Mockup: ${title}`,
       files: Object.keys(files).map((as) => ({ as, path: join(out, as) })),
-      slug: readPages(pages)[keyOf(ids.join(','))]?.slug ?? null,
+      slug: readPages(pages)[mockupKey(branch)]?.slug ?? null,
     },
     null,
     2,

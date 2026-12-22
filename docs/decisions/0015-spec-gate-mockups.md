@@ -32,4 +32,4 @@ tested, when changing it costs the most. The user reads both gates on the phone 
 
 - The drawing copies the app's markup by hand, so it can differ from what ships. The merge gate's pictures show the
   real screens.
-- Pages pile up in the user's Claude account until `/dl-cleanup` offers to delete those of merged branches.
+- Pages pile up in the user's Claude account until `/dl-cleanup` offers to delete those that are done with.
