@@ -23,8 +23,8 @@ environment does that for you, so a new session is one click.
   session in the sidebar: a rewind or `/clear` keeps them all, whatever branch or pull request the session is on
   (in a terminal, they belong to the folder). In the Code tab, after a rewind or `/clear` the button is gone until your
   next message; type `/notes` to bring it back without Claude answering. It is a plug-in of its own, installed once on
-  the Mac for every project, not part of this one: it lives in `~/.claude/skills/session-notes`, where its README says
-  how to install it and what its limits are.
+  the Mac for every project, not part of this one: it is a private repository named `session-notes`, in the same GitHub
+  account, cloned into `~/.claude/skills/session-notes` (its README has the limits).
 
 The labels can move between app versions; the steps stay the same.
 
