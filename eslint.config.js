@@ -38,6 +38,8 @@ export default tseslint.config(
       'playwright-report/',
       'dev-library/',
       'eslint.config.js',
+      // In the main checkout: the sessions' worktrees, each a whole copy of the project.
+      '.claude/worktrees/',
       // The session-notes plug-in for the Claude desktop app: its own TypeScript, outside the app's tsconfig, and
       // checked with `claude plugin validate` and `claude plugin test` (its README).
       '.claude/skills/session-notes/',
