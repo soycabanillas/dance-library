@@ -221,10 +221,14 @@ Keep `max` effort for something a `high` attempt couldn't solve.
 
 ## 8. Where things are
 
+Read them in the project folder on the Mac, `~/Developer/DanceVideos`, or in the GitHub app on the phone: repository
+`dance-library` › **Code** › `docs`.
+
 - `docs/runbook.md`: every procedure, step by step.
 - `docs/process.md`: the rules (gates, versions, deploy, compatibility, privacy).
 - `docs/requirements.md` and `docs/specs/`: what the app does, and how each piece is checked.
 - `docs/architecture.md`: how the code is built, the layer rules lint checks, and recipes for the usual changes.
 - `docs/design.md`: how the app looks: colours, spacing, type and touch sizes.
+- `docs/testing.md`: how the app is tested: unit, integration, E2E and screenshot tests.
 - `docs/mockups.md`: how Claude makes the spec gate's mockup.
 - `CHANGELOG.md`: what changed in each version.
