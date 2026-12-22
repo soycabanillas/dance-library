@@ -139,7 +139,7 @@ test('COL-12: the test harness behaves like javascript_tool: a Promise prints {}
   expect(await page.evaluate<string>('(async () => "x".repeat(1500))()')).toHaveLength(1500);
 });
 
-test('COL-12: the collector answers at once, makes one pass however often it is run, and hands out 30 collections in checked slices', async ({
+test('COL-12.5, COL-12.6, COL-12.7, COL-12.8, COL-12.9, COL-12.10, COL-12.11, COL-12.15: the collector answers at once, makes one pass however often it is run, and hands out 30 collections in checked slices', async ({
   page,
 }) => {
   // How much one pass scrolls on this page, when the collector is run once.
@@ -218,7 +218,7 @@ test('COL-12: the collector answers at once, makes one pass however often it is 
   expect(new Set(requested)).toEqual(new Set([`${ORIGIN}/fake_me/saved/`]));
 });
 
-test('COL-12: a slice changed or cut off on the way is caught by its check value and read again from the page, without scrolling again', async ({
+test('COL-12.8, COL-12.11, COL-12.12, COL-12.13, COL-12.14: a slice changed or cut off on the way is caught by its check value and read again from the page, without scrolling again', async ({
   page,
 }) => {
   const { run } = await openFixture(page, '/fake_me/saved/', { collections: LONG });
@@ -296,7 +296,24 @@ test('COL-12: a slice changed or cut off on the way is caught by its check value
   expect(await scrollCalls(page)).toBe(scrolled);
 });
 
-test('COL-12: the collector stops on a verification check, a rate-limit message or a login page, also mid-pass, and refuses other pages', async ({
+test('COL-12.21: a pass that ends before the page does gives a list marked as not complete', async ({
+  page,
+}) => {
+  const { run } = await openFixture(page, '/fake_me/saved/');
+  // One scroll only: the page still grows, so the collector can't know that it saw the end.
+  await page.evaluate(() => {
+    const w = window as unknown as { __danceLibrarySyncOptions: Record<string, number> };
+    w.__danceLibrarySyncOptions.maxRounds = 1;
+  });
+  const s = await collect(page, run);
+  expect(s).toMatchObject({ status: 'done', round: 1, complete: false });
+  expect(s.count).toBeGreaterThan(0);
+  const r = assemble(await readSlices(run, s), s);
+  expect(r.ok).toBe(true);
+  expect(r.payload!.complete).toBe(false);
+});
+
+test('COL-12.16: the collector stops on a verification check, a rate-limit message or a login page, also mid-pass, and refuses other pages', async ({
   page,
 }) => {
   const html = (body: string) => `<!doctype html><html><body>${body}</body></html>`;
@@ -348,7 +365,7 @@ test('COL-12: the collector stops on a verification check, a rate-limit message 
   await other.close();
 });
 
-test('COL-12: synced collections show their Instagram names; one deleted on Instagram is marked gone on both pages', async ({
+test('COL-12.25, COL-12.29, COL-12.30: synced collections show their Instagram names; one deleted on Instagram is marked gone on both pages', async ({
   page,
   request,
 }) => {

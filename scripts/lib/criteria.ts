@@ -1,6 +1,7 @@
-// Acceptance criteria one by one (docs/process.md § 5 › Numbered criteria). A spec file that has the line
-// `<!-- criteria -->` numbers each criterion under its requirement's heading (`ORG-4.1`), and tests cite those
-// numbers. Pure parsing, so it can be unit-tested; scripts/lib/traceability.ts uses it.
+// Acceptance criteria one by one (docs/process.md § 5 › Numbered criteria). Every spec file numbers each criterion
+// under its requirement's heading (`ORG-4.1`), and tests cite those numbers. The file says so with the line
+// `<!-- criteria -->`; one without it is refused (`unnumberedSpecs`). Pure parsing, so it can be unit-tested;
+// scripts/lib/traceability.ts and scripts/check-traceability.ts use it.
 //
 // Under a `### ID — title` heading, every bullet is one of:
 //   - a criterion: it starts with `ID.n` in backticks. Its sub-bullets are either all criteria themselves (each with
@@ -41,15 +42,29 @@ interface Item {
   children: Item[];
 }
 
-/** The file has opted in to numbered criteria. */
+/** The file has the line that says it numbers its criteria. */
 export function optedIn(md: string): boolean {
   return md.split('\n').some((l) => l.trim() === CRITERIA_MARKER);
+}
+
+/**
+ * Every spec file numbers its criteria: an error for each one that has requirements and no `<!-- criteria -->` line.
+ * Without the line nothing in the file is checked, so forgetting it would pass unnoticed.
+ */
+export function unnumberedSpecs(specs: readonly { file: string; content: string }[]): string[] {
+  return specs
+    .map((s) => parseCriteria(s.file, s.content))
+    .filter((p) => !p.optedIn && p.requirements.length > 0)
+    .map(
+      (p) =>
+        `${p.file}: has no ${CRITERIA_MARKER} line: every spec file numbers its acceptance criteria (docs/process.md § 5)`,
+    );
 }
 
 /** The requirement a criterion ID belongs to: `ORG-4.1` → `ORG-4`. */
 export const requirementOf = (id: string) => id.replace(/\.\d+$/, '');
 
-/** Reads the criteria of a spec file. Only an opted-in file is checked; another one gives its headings alone. */
+/** Reads the criteria of a spec file. One without the `<!-- criteria -->` line gives its headings alone. */
 export function parseCriteria(file: string, md: string): SpecCriteria {
   const result: SpecCriteria = {
     file,

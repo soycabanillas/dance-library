@@ -168,8 +168,8 @@ export function evaluate(input: {
   const specCovered = new Set(input.specs.flatMap((s) => specIds(s.content)));
   const matrix = new Map<string, string[]>(traced.map((id) => [id, []]));
 
-  // Numbered criteria (docs/process.md § 5): the requirements of the spec files that opted in are checked per
-  // criterion.
+  // Numbered criteria (docs/process.md § 5): the requirements of the spec files that number them are checked per
+  // criterion. scripts/check-traceability.ts refuses a file that doesn't.
   const parsed = input.specs.map((s) => parseCriteria(s.file, s.content));
   const numbered = new Set(parsed.filter((p) => p.optedIn).flatMap((p) => p.requirements));
   const criteria = new Map<string, Criterion>();

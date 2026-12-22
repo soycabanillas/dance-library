@@ -12,12 +12,12 @@
 
 ## Rules
 
-- **Traceability:** test titles start with requirement IDs (`'COL-2: …'`). `npm run trace` fails when an active
-  ID (phases 1–3 and § 12 of the requirements) has no test or spec entry, unless `docs/plan.md` defers it with a
-  reason; `npm run trace -- --release` (CI) also fails on an `In progress` row. `.only` is an error; `.skip`
-  doesn't count. A spec file with `<!-- criteria -->` numbers its criteria: unit and integration titles cite them
-  (`'ORG-4.1: …'`), each needs a test or a reason, and `docs/traceability.md` must be current (`docs/process.md`
-  § 5, `tests/unit/criteria.test.ts`).
+- **Traceability:** unit and integration titles start with the numbered criteria they check (`'ORG-4.1: …'`); an E2E
+  journey may name the requirement alone (`'ORG-4: …'`). `npm run trace` fails when an active ID (phases 1–3 and
+  § 12 of the requirements) has no spec entry, when one of its criteria has no test and `docs/plan.md` doesn't defer
+  it with a reason, when a spec file doesn't number its criteria, or when `docs/traceability.md` is out of date;
+  `npm run trace -- --release` (CI) also fails on an `In progress` row. `.only` is an error; `.skip` doesn't count
+  (`docs/process.md` § 5, `tests/unit/criteria.test.ts`).
 - **No binary fixtures.** Videos are generated at test time (`tests/helpers/media.ts`: ffmpeg `testsrc` +
   `sine`, 1–6 s, tiny sizes). Text fixtures (sidecars, backup manifests) are fine. The one exception is the
   screenshot tests' pictures (`tests/visual/__screenshots__`, § Screenshots).

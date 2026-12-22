@@ -40,7 +40,7 @@ const jobs = () => h.ctx.db.all<{ type: string }>('SELECT type FROM jobs ORDER B
 const NO_PREFILL: Prefill = { addTag: false, valueIds: [], remember: false };
 
 describe('Sync your Instagram saved collections (COL-12)', () => {
-  it('COL-12, COL-9: a sync adds your saved collections with their Instagram names and lists none; opening one lists it', async () => {
+  it('COL-9.6, COL-12.18, COL-12.25, COL-12.26, COL-12.35: a sync adds your saved collections with their Instagram names and lists none; opening one lists it', async () => {
     const r = await sync({ complete: true, collections: [LINDY, SHIM] });
     expect(r).toEqual({
       added: ['Lindy moves', 'Shim Sham!'],
@@ -73,7 +73,7 @@ describe('Sync your Instagram saved collections (COL-12)', () => {
     expect(page.counts.all).toBe(3);
   });
 
-  it('COL-12: a second sync renames by ID and marks missing ones gone, keeping items, choices, visits and library videos', async () => {
+  it('COL-12.24, COL-12.27, COL-12.29, COL-12.30, COL-12.31, COL-12.32, COL-12.35: a second sync renames by ID and marks missing ones gone, keeping items, choices, visits and library videos', async () => {
     await sync({ complete: true, collections: [LINDY, SHIM] });
     const lindy = (await byExternal(LINDY_ID))!;
     await h.api('POST', `/api/collections/${lindy.id}/visit`);
@@ -146,7 +146,7 @@ describe('Sync your Instagram saved collections (COL-12)', () => {
     expect(h.lister.calls).toHaveLength(1); // only the one visit listed anything
   });
 
-  it('COL-12, COL-3: a pasted collection is matched by ID; a name you gave it wins; removing one hides it, so the next sync does not bring it back', async () => {
+  it('COL-3.4, COL-3.5, COL-12.24, COL-12.28, COL-12.33: a pasted collection is matched by ID; a name you gave it wins; removing one hides it, so the next sync does not bring it back', async () => {
     const pasted = await h.api<{ id: number }>('POST', '/api/collections', { url: LINDY.url });
     await h.drain();
     expect((await h.api<CollectionDetail>('GET', `/api/collections/${pasted.id}`)).name).toBe(
@@ -178,7 +178,7 @@ describe('Sync your Instagram saved collections (COL-12)', () => {
     expect((await byExternal(LINDY_ID))!.itemCount).toBe(3);
   });
 
-  it('COL-12: a rename by a sync while the collection is being listed is kept', async () => {
+  it('COL-12.27: a rename by a sync while the collection is being listed is kept', async () => {
     await sync({ complete: true, collections: [LINDY] });
     const lindy = (await byExternal(LINDY_ID))!;
     const list = h.lister.instagram.bind(h.lister);
@@ -195,7 +195,7 @@ describe('Sync your Instagram saved collections (COL-12)', () => {
     });
   });
 
-  it('COL-12: a partial list marks nothing gone; bad links, an ID twice or an empty complete list are refused and change nothing', async () => {
+  it('COL-12.19, COL-12.20, COL-12.22: a partial list marks nothing gone; bad links, an ID twice or an empty complete list are refused and change nothing', async () => {
     await sync({ complete: true, collections: [LINDY, SHIM] });
     expect(await sync({ complete: false, collections: [BIG_APPLE] })).toEqual({
       added: ['Big Apple'],
@@ -227,7 +227,7 @@ describe('Sync your Instagram saved collections (COL-12)', () => {
     expect(JSON.stringify(h.ctx.db.all('SELECT * FROM collections ORDER BY id'))).toBe(snapshot);
   });
 
-  it('COL-12, COL-10: a sync works while Instagram work is stopped and never calls Instagram or reads the sign-in', async () => {
+  it('COL-12.23: a sync works while Instagram work is stopped and never calls Instagram or reads the sign-in', async () => {
     h.ctx.services.instagram.trigger('challenge', 'checkpoint_required');
     const r = await sync({ complete: true, collections: [LINDY, SHIM, BIG_APPLE] });
     expect(r.added).toHaveLength(3);
@@ -237,5 +237,33 @@ describe('Sync your Instagram saved collections (COL-12)', () => {
     expect(jobs()).toEqual([]);
     // Saved (all posts) is untouched and still there.
     expect((await overview()).collections.filter((c) => c.kind === 'saved')).toHaveLength(1);
+  });
+
+  it('COL-12.19: takes up to 500 collections and names of 1 to 200 characters; one more is refused and changes nothing', async () => {
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        url: link(`list-${i}`, `1790000000002${String(1000 + i)}`),
+        name: i === 0 ? 'x'.repeat(200) : 'x',
+      }));
+    await sync({ complete: true, collections: many(501) }, 400);
+    await sync({ complete: true, collections: [{ ...LINDY, name: '' }] }, 400);
+    expect(await savedCollections()).toEqual([]);
+    expect((await sync({ complete: true, collections: many(500) })).added).toHaveLength(500);
+    // An empty list is fine when it isn't the whole page.
+    expect((await sync({ complete: false, collections: [] })).gone).toEqual([]);
+  });
+
+  it('COL-12.34: a sync leaves Saved (all posts) and Instagram accounts as they are', async () => {
+    const saved = (await overview()).collections.find((c) => c.kind === 'saved')!;
+    await h.api('POST', '/api/collections', { url: 'https://www.instagram.com/fake_teacher/' });
+    await h.api('POST', `/api/collections/${saved.id}/visit`);
+    await h.drain();
+    const others = () =>
+      h.ctx.db.all("SELECT * FROM collections WHERE kind IN ('saved', 'account') ORDER BY id");
+    const before = others();
+    expect(before).toHaveLength(2);
+    await sync({ complete: true, collections: [LINDY] });
+    await sync({ complete: true, collections: [SHIM] });
+    expect(others()).toEqual(before);
   });
 });

@@ -48,7 +48,7 @@ const B = '17900000000000002';
 const C = '17900000000000003';
 
 describe('Instagram saved-collections sync plan (COL-12)', () => {
-  it('COL-12: adds collections that are new, by Instagram ID, with their Instagram names', () => {
+  it('COL-12.24, COL-12.25, COL-12.35: adds collections that are new, by Instagram ID, with their Instagram names', () => {
     const plan = planInstagramSync(
       [stored(1, A, 'Lindy moves')],
       [incoming(A, 'Lindy moves'), incoming(B, 'Shim sham')],
@@ -64,7 +64,7 @@ describe('Instagram saved-collections sync plan (COL-12)', () => {
     });
   });
 
-  it('COL-12: a collection renamed on Instagram keeps its row and gets the new name and link', () => {
+  it('COL-12.27: a collection renamed on Instagram keeps its row and gets the new name and link', () => {
     const plan = planInstagramSync(
       [stored(7, A, 'lindy moves')],
       [incoming(A, 'Lindy moves!')],
@@ -84,7 +84,7 @@ describe('Instagram saved-collections sync plan (COL-12)', () => {
     expect(plan.result.renamed).toEqual([{ from: 'lindy moves', to: 'Lindy moves!' }]);
   });
 
-  it('COL-12: a name you gave it in the app wins, unless it equals the new Instagram name', () => {
+  it('COL-12.28: a name you gave it in the app wins, unless it equals the new Instagram name', () => {
     const plan = planInstagramSync(
       [
         stored(1, A, 'lindy moves', { customName: 'My Lindy' }),
@@ -99,7 +99,7 @@ describe('Instagram saved-collections sync plan (COL-12)', () => {
     ]);
   });
 
-  it('COL-12: collections missing from a complete list are marked gone, never deleted; a partial list marks nothing', () => {
+  it('COL-12.20, COL-12.29, COL-12.30: collections missing from a complete list are marked gone, never deleted; a partial list marks nothing', () => {
     const rows = [stored(1, A, 'Lindy moves'), stored(2, B, 'Shim sham', { customName: 'Shims' })];
     const complete = planInstagramSync(rows, [incoming(A, 'Lindy moves')], true);
     expect(complete.gone).toEqual([2]);
@@ -111,7 +111,7 @@ describe('Instagram saved-collections sync plan (COL-12)', () => {
     expect(partial.result.gone).toEqual([]);
   });
 
-  it('COL-12: an already-gone collection is not reported again; one that is back loses the mark', () => {
+  it('COL-12.29, COL-12.31: an already-gone collection is not reported again; one that is back loses the mark', () => {
     const rows = [
       stored(1, A, 'Lindy moves', { goneAt: '2026-12-01T00:00:00.000Z' }),
       stored(2, B, 'Shim sham', { goneAt: '2026-12-01T00:00:00.000Z' }),
@@ -123,7 +123,7 @@ describe('Instagram saved-collections sync plan (COL-12)', () => {
     expect(plan.update.map((u) => u.rowId)).toEqual([1]);
   });
 
-  it('COL-12: collections you removed from the app are updated but not reported, and not added again', () => {
+  it('COL-12.33: collections you removed from the app are updated but not reported, and not added again', () => {
     const plan = planInstagramSync(
       [stored(1, A, 'old', { hidden: true }), stored(2, B, 'Shim sham', { hidden: true })],
       [incoming(A, 'Lindy moves'), incoming(C, 'Big Apple')],
@@ -141,7 +141,7 @@ describe('Instagram saved-collections sync plan (COL-12)', () => {
     });
   });
 
-  it('COL-12: refuses a complete list with no collections, and an ID listed twice', () => {
+  it('COL-12.19, COL-12.22: refuses a complete list with no collections, and an ID listed twice', () => {
     expect(() => planInstagramSync([stored(1, A, 'Lindy moves')], [], true)).toThrow(SyncPlanError);
     expect(planInstagramSync([stored(1, A, 'Lindy moves')], [], false).gone).toEqual([]);
     expect(() =>
@@ -153,7 +153,7 @@ describe('Instagram saved-collections sync plan (COL-12)', () => {
 describe('the sync skill (COL-12)', () => {
   const dir = '.claude/skills/dl-sync-instagram-collections';
 
-  it('COL-12: the skill posts a payload the app accepts, to the endpoint the app serves, with the collector it ships', () => {
+  it('COL-12.1, COL-12.18: the skill posts a payload the app accepts, to the endpoint the app serves, with the collector it ships', () => {
     const skill = readFileSync(`${dir}/SKILL.md`, 'utf8');
     expect(skill).toMatch(/^---\nname: dl-sync-instagram-collections\ndescription: .+\n---\n/);
     expect(skill).toContain('/api/collections/instagram-sync');
@@ -196,14 +196,14 @@ describe('putting the sync slices back together (COL-12)', () => {
     sha256Groups(JSON.stringify({ complete, collections: list }));
   const lines = (slices: SyncSlice[]) => slices.map((s) => JSON.stringify(s)).join('\n');
 
-  it('COL-12: FNV-1a and the grouped SHA-256 give their reference values', () => {
+  it('COL-12.10, COL-12.11: FNV-1a and the grouped SHA-256 give their reference values', () => {
     expect([fnv1a(''), fnv1a('a'), fnv1a('foobar')]).toEqual(['811c9dc5', 'e40c292c', 'bf9cf968']);
     expect(sha256Groups('abc')).toBe(
       'ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad',
     );
   });
 
-  it('COL-12: slices are put back together in order, however they were copied, and match the page SHA-256', () => {
+  it('COL-12.12: slices are put back together in order, however they were copied, and match the page SHA-256', () => {
     const slices = makeSlices();
     expect(slices).toHaveLength(3);
     const text = `\n  ${lines([slices[2]!, slices[0]!])}\nresult: ${JSON.stringify(slices[1])}  \n`;
@@ -219,7 +219,7 @@ describe('putting the sync slices back together (COL-12)', () => {
     expect(assembleSlices(makeSlices(false), pageSha(false)).payload?.complete).toBe(false);
   });
 
-  it('COL-12: a slice changed in copying, cut off or missing is named for re-reading; a whole-list mismatch asks for all', () => {
+  it('COL-12.11, COL-12.12: a slice changed in copying, cut off or missing is named for re-reading; a whole-list mismatch asks for all', () => {
     const slices = makeSlices();
     // One character changed while copying slice 1: its check value no longer matches.
     const changed = JSON.stringify(slices[1]).replace('Técnica', 'Tecnica');
@@ -250,7 +250,7 @@ describe('putting the sync slices back together (COL-12)', () => {
     expect(assembleSlices([], pageSha()).ok).toBe(false);
   });
 
-  it('COL-12: the assemble script writes the checked payload, or exits 1 naming the slices to read again', () => {
+  it('COL-12.12: the assemble script writes the checked payload, or exits 1 naming the slices to read again', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dl-ig-sync-'));
     try {
       const slices = makeSlices();

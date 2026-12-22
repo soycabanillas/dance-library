@@ -83,11 +83,10 @@ login. The real library is `~/Movies/Dance Library`.
 
 1. **Update the spec before the code.** Requirements live in `docs/requirements.md` (IDs like `ORG-3`; new ones in
    § 12 "Since 1.0.0"); acceptance criteria in `docs/specs/<area>.md`. Change those first, then tests, then code.
-2. **Every requirement ID needs tests.** Test titles start with the ID: `it('COL-2: …')`. Several IDs:
-   `'COL-1, COL-3: …'`. Where a spec file numbers its criteria (`<!-- criteria -->`: all but COL so far), unit and
-   integration titles cite those instead (`'MAC-2.1, MAC-2.2: …'`) and each criterion needs a test
-   (`docs/process.md` § 5). `npm run trace` fails if an active ID or criterion has no test,
-   unless `docs/plan.md` defers it with a reason; CI refuses `In progress` rows. After changing a title, run
+2. **Every acceptance criterion needs a test.** Spec files number their criteria, and unit and integration titles
+   cite them: `it('MAC-2.1, MAC-2.2: …')`, never the bare `MAC-2`; an E2E journey may keep it (`docs/process.md`
+   § 5). `npm run trace` fails if an active ID or criterion has no test, unless `docs/plan.md` defers it with a
+   reason, and if a spec file doesn't number its criteria; CI refuses `In progress` rows. After changing a title, run
    `npm run trace:report`.
 3. **Never weaken, skip or delete a test to get green**, locally or in CI. Fix the code, or change the requirement
    first (`/dl-change-requirement`) and name the removed test in the PR. `.only` fails the traceability check;

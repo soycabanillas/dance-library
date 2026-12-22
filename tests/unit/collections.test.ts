@@ -29,7 +29,7 @@ const video = (over: Partial<LibraryMatch> = {}): LibraryMatch => ({
 });
 
 describe('item status (COL-11)', () => {
-  it('COL-11, COL-4: Downloaded, Linked, In queue or Not in library, matched against the library', () => {
+  it('COL-4.5, COL-11.4, COL-11.5, COL-11.6, COL-11.7: Downloaded, Linked, In queue or Not in library, matched against the library', () => {
     const none = { resolveActive: false, videoJobActive: false };
     expect(itemStatus({ video: null, ...none })).toBe('not-in-library');
     expect(itemStatus({ video: video({ hasFile: true }), ...none })).toBe('downloaded');
@@ -53,7 +53,7 @@ describe('item status (COL-11)', () => {
 });
 
 describe('new since last visit (COL-4)', () => {
-  it('COL-4: a visit becomes the "previous visit" only after a 30-minute gap', () => {
+  it('COL-4.8: a visit becomes the "previous visit" only after a 30-minute gap', () => {
     const t0 = new Date('2026-03-01T10:00:00.000Z');
     const first = nextVisit({ lastVisitAt: null, previousVisitAt: null }, t0);
     expect(first).toEqual({ lastVisitAt: t0.toISOString(), previousVisitAt: null });
@@ -68,7 +68,7 @@ describe('new since last visit (COL-4)', () => {
     });
   });
 
-  it('COL-4: new = first seen after the previous visit; nothing is new on the first visit', () => {
+  it('COL-4.7, COL-4.9: new = first seen after the previous visit; nothing is new on the first visit', () => {
     expect(isNewItem('2026-03-01T10:00:00.000Z', null)).toBe(false);
     expect(isNewItem('2026-03-02T10:00:00.000Z', '2026-03-01T10:00:00.000Z')).toBe(true);
     expect(isNewItem('2026-02-28T10:00:00.000Z', '2026-03-01T10:00:00.000Z')).toBe(false);
@@ -76,7 +76,7 @@ describe('new since last visit (COL-4)', () => {
 });
 
 describe('tool errors (COL-1, COL-10)', () => {
-  it('COL-10: challenges, rate limits and login redirects are recognised', () => {
+  it('COL-10.5, COL-10.6, COL-10.7: challenges, rate limits and login redirects are recognised', () => {
     const cases: [string, string][] = [
       [
         '[instagram][error] HTTP redirect to challenge page (https://www.instagram.com/challenge/)',
@@ -99,7 +99,7 @@ describe('tool errors (COL-1, COL-10)', () => {
     expect(refreshStatusFor('not-found')).toBe('error');
   });
 
-  it('COL-1: only private, age-restricted and members-only YouTube videos are retried with the sign-in', () => {
+  it('COL-1.22, COL-1.24: only private, age-restricted and members-only YouTube videos are retried with the sign-in', () => {
     expect(
       needsYouTubeSignIn(
         "ERROR: [youtube] x: Private video. Sign in if you've been granted access",
@@ -117,7 +117,7 @@ describe('tool errors (COL-1, COL-10)', () => {
 });
 
 describe('accounts and pacing', () => {
-  it('COL-8: account keys are the YouTube channel ID or the lower-case Instagram username', () => {
+  it('COL-8.8, COL-8.9: account keys are the YouTube channel ID or the lower-case Instagram username', () => {
     expect(accountKeyFor('youtube', 'UCfakeswingteacher000001')).toBe(
       'youtube:channel:UCfakeswingteacher000001',
     );
@@ -128,7 +128,7 @@ describe('accounts and pacing', () => {
     expect(accountKeyFor('youtube', null)).toBeNull();
   });
 
-  it('COL-10: Instagram jobs are spaced by the setting times 1 to 1.5; listing waits at least 3 s', () => {
+  it('COL-10.1, COL-10.3: Instagram jobs are spaced by the setting times 1 to 1.5; listing waits at least 3 s', () => {
     expect(instagramSpacingMs(45, 0)).toBe(45_000);
     expect(instagramSpacingMs(45, 1)).toBe(67_500);
     expect(instagramSpacingMs(45, 7)).toBe(67_500);
@@ -141,7 +141,7 @@ describe('accounts and pacing', () => {
 });
 
 describe('collection links (COL-2, COL-3)', () => {
-  it('COL-2: YouTube playlists, Liked, Watch later and channels', () => {
+  it('COL-2.4, COL-2.5: YouTube playlists, Liked, Watch later and channels', () => {
     expect(
       parseCollectionUrl('https://www.youtube.com/playlist?list=PLfakelindybasics000000000000000'),
     ).toEqual({
@@ -180,7 +180,7 @@ describe('collection links (COL-2, COL-3)', () => {
     expect(parseCollectionUrl('')).toBeNull();
   });
 
-  it('COL-3: Instagram Saved, a saved collection (named from its link) and an account', () => {
+  it('COL-3.2, COL-3.7: Instagram Saved, a saved collection (named from its link) and an account', () => {
     expect(parseCollectionUrl('https://www.instagram.com/fake_me/saved/')).toMatchObject({
       kind: 'saved',
       externalId: 'saved',
@@ -210,7 +210,7 @@ describe('collection links (COL-2, COL-3)', () => {
     expect(nameFromSlug('lindy-hop_moves%20two')).toBe('lindy hop moves two');
   });
 
-  it('COL-3: a slide of a multi-video post has its own link, and the tools get the post plus the slide', () => {
+  it('COL-3.12, COL-3.13, COL-3.14: a slide of a multi-video post has its own link, and the tools get the post plus the slide', () => {
     expect(
       instagramItemUrl({ postShortcode: 'FakePostCAR1', slide: 3, slideCount: 3, reel: false }),
     ).toBe('https://www.instagram.com/p/FakePostCAR1/?img_index=3');
@@ -244,7 +244,7 @@ describe('collection links (COL-2, COL-3)', () => {
     });
   });
 
-  it('COL-3, COL-8: a resolved slide keeps its own key, the post caption and the account', () => {
+  it('COL-3.11, COL-8.8, COL-8.9: a resolved slide keeps its own key, the post caption and the account', () => {
     const r = parseSlideInfo(
       {
         _type: 'playlist',

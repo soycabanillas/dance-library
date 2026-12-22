@@ -78,17 +78,17 @@ skill has the prefix and is named in `docs/runbook.md`, and that the runbook nam
 - **Removing a requirement** strikes it through and marks it `_(removed in 2.0.0)_`; its criteria and tests go in
   the same PR.
 - A **new area** gets a three-letter code, a heading in § 12 and a spec file `docs/specs/<area>.md`.
-- **Acceptance criteria** go in `docs/specs/<area>.md` under `### <ID> — <title>`, written so each one can be
-  checked by a test.
+- **Acceptance criteria** go in `docs/specs/<area>.md` under `### <ID> — <title>`, each with its number (below) and
+  written so that a test can check it.
 - **While a feature is being built**, the spec commit lists its new IDs in the Deferred table of `docs/plan.md` as
   `In progress (<branch>)`, so the traceability check passes. The commit that adds their tests removes the row. CI
   runs `npm run trace -- --release`, which fails on any `In progress` row, so it can't be merged that way.
 
 ### Numbered criteria
 
-A spec file that has the line `<!-- criteria -->` numbers its acceptance criteria, and `npm run trace` checks each
-one (`scripts/lib/criteria.ts`). Every area but COL does (ORG, PHN, ADD, SHR, BRW, LNK, PLY, PRC, THM, CLP, BAK,
-LNG, MAC and OFF); COL follows, and then every file does.
+Every spec file numbers its acceptance criteria, and `npm run trace` checks each one (`scripts/lib/criteria.ts`). The
+line `<!-- criteria -->` under the file's title says so; a spec file with requirements and without it is refused, so
+a new area's file starts with it.
 
 - **Each bullet under `### ID — title` is one of three things:**
   - a **criterion**: it starts with its number in backticks, `` `ORG-4.1` ``: the requirement's ID, a dot and a
@@ -107,9 +107,9 @@ LNG, MAC and OFF); COL follows, and then every file does.
   semicolon ends, and a subject that has to be repeated goes in brackets: `` `ORG-4.1` I can add, rename, reorder
 and delete groups; `` then `` `ORG-4.2` [I can] add, rename, move (change parent), reorder, merge and delete
 values. `` The PR lists every split.
-- **Test titles cite criteria:** `it('ORG-4.2, ORG-4.4: merging A into B …')`. In a file that numbers its criteria,
-  a unit or integration title cites criteria, never the bare requirement ID. An E2E journey may keep the bare ID,
-  which counts for the requirement only. A criterion is covered only by a title that cites it.
+- **Test titles cite criteria:** `it('ORG-4.2, ORG-4.4: merging A into B …')`. A unit or integration title cites
+  criteria, never the bare requirement ID. An E2E journey may keep the bare ID, which counts for the requirement
+  only. A criterion is covered only by a title that cites it.
 - **A criterion without a test**, or with a part no test checks, has its own row in the Deferred table of
   `docs/plan.md`, whose reason starts with:
   - `By hand: <where it's checked>`: no automated test can check it;
@@ -119,12 +119,12 @@ values. `` The PR lists every split.
 
   A row for a part says which part, after the prefix (`Later: #19: the status labels as shown`); `trace` can't tell
   a part from the whole, so the reviewer checks the row names something its tests don't. The PR that adds the
-  missing test removes the row. A whole requirement of such a file is deferred only as `In progress (<branch>)`.
+  missing test removes the row. A whole requirement is deferred only as `In progress (<branch>)`.
 
 - **`docs/traceability.md`** lists each criterion under its requirement, with the tests that cite it or its
   deferral. `npm run trace` fails when the file is out of date: run `npm run trace:report` after changing a test
   title or a criterion.
-- **A PR that numbers an area's criteria** changes test titles, not tests:
+- **A PR that numbers or renumbers existing criteria** changes test titles, not tests:
   - `npm run check:titles-only` shows that existing test files changed only their titles (and gained whole new
     tests). The reviewer runs it too;
   - a new test for something that already works is first seen failing: break the code on purpose, watch the test
@@ -138,9 +138,8 @@ A change is done, and its PR can ask for "merge", when all of these hold. The PR
 
 1. The requirement and its acceptance criteria say what the code does (features and requirement changes: approved
    at the spec gate).
-2. Every new or changed requirement ID has tests whose titles start with the ID (or cite its criteria, where the
-   spec file numbers them: § 5), and they were seen failing before the code was written (bug fixes: a test that
-   reproduces the bug).
+2. Every criterion of a new or changed requirement has tests whose titles cite it (§ 5), and they were seen failing
+   before the code was written (bug fixes: a test that reproduces the bug).
 3. No test was weakened, skipped or deleted to get green. A test removed because its requirement changed is named
    in the PR.
 4. `npm run verify` is green on the Mac (it runs everything, including what CI can't), and CI is green on the PR.
