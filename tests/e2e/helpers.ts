@@ -72,16 +72,15 @@ export async function importIntoInbox(
 }
 
 /**
- * Waits until a video really plays: not paused, and its playhead moving. `paused` turns false as soon as `play()`
- * is called, while the browser may still be starting playback. WebKit on Linux (GStreamer) can lose a pause sent
- * in that moment and play on, so a test that pauses right after playing waits for this first.
+ * Waits until a video really plays: not paused, and its playhead moving (either way: an A/B loop sends it back).
+ * `paused` turns false as soon as `play()` is called, while the browser may still be starting playback. WebKit on
+ * Linux (GStreamer) can lose a pause sent in that moment and play on, so a test that pauses right after playing
+ * waits for this first.
  */
 export async function expectPlaying(video: Locator): Promise<void> {
   await expect(video).toHaveJSProperty('paused', false);
   const from = await video.evaluate((v: HTMLVideoElement) => v.currentTime);
-  await expect
-    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
-    .toBeGreaterThan(from);
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).not.toBe(from);
 }
 
 /** Fails the test if the page scrolls sideways (narrow screens). */

@@ -67,6 +67,7 @@ test('PLY-3: an A/B loop jumps back to A and can be saved', async ({ page, reque
   expect(Math.max(...seen)).toBeLessThan(2.3);
   expect(Math.min(...seen.slice(3))).toBeLessThan(1.6); // went back to A at least once
   await page.getByTestId('play').click();
+  await expect(video(page)).toHaveJSProperty('paused', true);
   await page.getByTestId('loop-name').fill('Swingout');
   await page.getByTestId('save-loop').click();
   await expect(page.getByTestId('loop-row')).toContainText('Swingout');

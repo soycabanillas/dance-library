@@ -362,8 +362,7 @@ asks you to allow the merge.
     `source <(…)`), and `. /dev/stdin` with a here-document;
   - a `<<` the shell doesn't read as a here-document (in `((…))`, `${…}` or `$[…]`), which hides the lines up to
     its "delimiter";
-  - a `;` or `|` inside `$(…)`, where the guard cuts the command in two (`x=$(true; gh pr merge)`), and the
-    `$(…)` of an unquoted here-document, checked in the folder the command starts in, not the one after `cd`;
+  - the `$(…)` of an unquoted here-document, checked in the folder the command starts in, not the one after `cd`;
   - other shells and interpreters (`fish -c`, `python3 -c`), and `env -iS '…'`;
   - the arguments `xargs` adds and the folder `env -C` or `sudo -D` switches to: such a merge asks for your
     approval, but the check reads the PR and the folder as written.

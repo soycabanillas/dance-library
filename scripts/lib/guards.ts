@@ -77,13 +77,25 @@ const oldBranch = (b: string) =>
 // ---------------------------------------------------------------------------------------------------------------
 // Shell parsing: enough for the commands Claude runs. The git hooks are the backstop for anything it misses.
 
-/** Splits a command line into simple commands at `&&`, `||`, `;`, `|`, `&` and new lines, outside quotes. */
-export function splitCommands(line: string): string[] {
+/**
+ * Splits a command line into simple commands at `&&`, `||`, `;`, `|`, `&` and new lines, outside quotes. With
+ * `keepSubstitutions`, a `$(…)`, `<(…)`, `>(…)` or backtick span stays whole, so what is inside can be read as the
+ * command line it is.
+ */
+export function splitCommands(line: string, keepSubstitutions = false): string[] {
   const out: string[] = [];
   let cur = '';
   let quote: '"' | "'" | null = null;
   for (let i = 0; i < line.length; i++) {
     const c = line[i]!;
+    if (keepSubstitutions && quote !== "'") {
+      const end = substitutionEnd(line, i, quote === null);
+      if (end !== null) {
+        cur += line.slice(i, end + 1);
+        i = end;
+        continue;
+      }
+    }
     if (quote) {
       if (c === quote) quote = null;
       else if (c === '\\' && quote === '"' && i + 1 < line.length) {
@@ -116,6 +128,19 @@ export function splitCommands(line: string): string[] {
   }
   out.push(cur);
   return out.map((s) => s.trim()).filter(Boolean);
+}
+
+/** The index where the substitution starting at `i` ends, or null if none starts there. */
+function substitutionEnd(s: string, i: number, unquoted: boolean): number | null {
+  const c = s[i]!;
+  if ((c === '$' || (unquoted && (c === '<' || c === '>'))) && s[i + 1] === '(')
+    return closingParen(s, i + 2);
+  if (c !== '`') return null;
+  for (let j = i + 1; j < s.length; j++) {
+    if (s[j] === '\\') j++;
+    else if (s[j] === '`') return j;
+  }
+  return s.length;
 }
 
 /** One word of a simple command: its text without quotes, and whether the shell fills in part of it. */
@@ -973,6 +998,12 @@ function resolveDir(cwd: string, home: string, to: string): string {
   return posix.resolve(cwd, to);
 }
 
+/** The folder `cd` or `pushd` with these arguments goes to. */
+function cdTarget(cwd: string, home: string, args: string[]): string {
+  const to = args.find((a) => !a.startsWith('-'));
+  return to === undefined ? home : resolveDir(cwd, home, to);
+}
+
 /** The verdict for one Bash tool call: the strictest verdict of its simple commands. */
 export function checkBash(command: string, ctx: BashContext): Verdict {
   let result: Verdict = ALLOW;
@@ -986,6 +1017,18 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }
+  // The split below also cuts at a `;` or `|` inside `$(…)`, where no substitution can be read whole. So they are
+  // read first from a split that keeps them, following `cd`.
+  let subCwd = ctx.cwd;
+  for (const part of splitCommands(docs.text, true)) {
+    for (const sub of substitutions(part)) {
+      const v = checkBash(sub, { ...ctx, cwd: subCwd, outerExpands: outer });
+      if (v.decision === 'deny') return v;
+      if (v.decision === 'ask') result = v;
+    }
+    const p = program(words(part));
+    if (p?.name === 'cd' || p?.name === 'pushd') subCwd = cdTarget(subCwd, ctx.home, p.args);
+  }
   for (const part of splitCommands(docs.text)) {
     for (const sub of substitutions(part)) {
       const v = checkBash(sub, { ...ctx, cwd, outerExpands: outer });
@@ -1001,8 +1044,7 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
     if (/[$`]/.test(p.name) && (outer || filled.has(p.word))) return deny(PROGRAM_UNSEEN);
     if (p.stdin) return deny(SHELL_STDIN);
     if (p.name === 'cd' || p.name === 'pushd') {
-      const to = p.args.find((a) => !a.startsWith('-'));
-      cwd = to === undefined ? ctx.home : resolveDir(cwd, ctx.home, to);
+      cwd = cdTarget(cwd, ctx.home, p.args);
       continue;
     }
     let v: Verdict = ALLOW;

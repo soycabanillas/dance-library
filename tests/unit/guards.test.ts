@@ -119,6 +119,21 @@ describe('shell parsing', () => {
     expect(substitutions(`a "$(b ")" c)" <(d) "<(e)"`)).toEqual(['b ")" c', 'd']);
   });
 
+  it('sees a merge after a ; or | inside $(…), backticks or process substitution', () => {
+    for (const command of [
+      'x=$(git fetch; gh pr merge)',
+      'x=$(git fetch | gh pr merge 3)',
+      'x=$(true && gh pr merge 3) && echo done',
+      'echo $(echo $(date); gh pr merge 3)',
+      'x=$(echo ")"; gh pr merge 3)',
+      'x=`true; gh pr merge 3`',
+      'cat <(true; gh pr merge 3)',
+    ])
+      expect(decision(command), command).toBe('deny');
+    expect(decision('x=$(git fetch; git log --oneline | head -1)')).toBe('allow');
+    expect(decision(`echo '$(true; gh pr merge)'`)).toBe('allow');
+  });
+
   it('splits command lines outside quotes and keeps redirections', () => {
     expect(splitCommands('a && b || c; d | e & f')).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
     expect(splitCommands('git commit -m "a && b; c"')).toEqual(['git commit -m "a && b; c"']);
