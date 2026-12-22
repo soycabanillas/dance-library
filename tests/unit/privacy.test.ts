@@ -165,6 +165,9 @@ describe('privacy patterns', () => {
       term(1),
       term(2),
     ]);
+    // Two addresses whose masks are the same are two findings, however they are written.
+    expect(rules('some.one@gmail.com, some.two%40gmail.com')).toHaveLength(2);
+    expect(rules('some.one@gmail.com, some.one%40gmail.com')).toHaveLength(1);
     // A term that looks encoded is still found as written.
     expect(scanText('docs/a.md', '/Lindy%2041', ['Lindy%2041'])).toHaveLength(1);
     const diff = (file: string) =>
@@ -189,6 +192,13 @@ describe('privacy patterns', () => {
       '?to=https%3A%2F%2Fexample.test%2F%3Fq%3DLindy%2BFriends',
     ])
       expect(found(address), address).toEqual([1, 1]);
+    // A space in the query, as written or once decoded, doesn't end it.
+    for (const address of [
+      '?q=the best+Lindy+Friends',
+      '?to=https%3A%2F%2Fexample.test%2F%3Fq%3Dthe%20best%2BLindy%2BFriends',
+      '?to=https%3A%2F%2Fexample.test%2F%3Fq%3Dthe+best%2BLindy%2BFriends',
+    ])
+      expect(found(address), address).toEqual([1, 1]);
     expect(found('?q=Canci%C3%B3n+Lindy', 'Canción Lindy')).toEqual([1, 1]);
     expect(found("?q=Ana's+Studio", "ana's studio")).toEqual([1, 1]);
     // Decoded, a real plus looks like the one of an address inside another one: found too, to be safe.
@@ -196,6 +206,9 @@ describe('privacy patterns', () => {
     // A term with a plus is still found.
     expect(found('?q=Lindy+Friends', 'Lindy+Friends')).toEqual([1, 1]);
     expect(found('?q=%C3%B3+Lindy+Friends', 'ó+Lindy+Friends')).toEqual([1, 1]);
+    // As a browser writes a term with both: its plus encoded, its space as a plus.
+    expect(found('?q=A%2BB+Friends', 'A+B Friends')).toEqual([1, 1]);
+    expect(found('?q=C%2B%2B+Friends', 'C++ Friends')).toEqual([1, 1]);
     // Only in a query: elsewhere a plus is a plus.
     expect(found('/Lindy+Friends')).toEqual([0, 0]);
     expect(
@@ -217,6 +230,9 @@ describe('privacy patterns', () => {
     ])
       expect(lines(`<a ${attribute}>x</a>`), attribute).toEqual([2]);
     expect(lines('<img src="/Can\nción.jpg">')).toEqual([2]);
+    expect(lines('<body background="/Can\nción.jpg">')).toEqual([2]);
+    expect(lines('<img srcset="/a.jpg 1x, /Can\nción.jpg 2x">')).toEqual([2]);
+    expect(lines('<meta http-equiv="refresh" content="0;url=/Can\nción">')).toEqual([2]);
     expect(lines('<a href="/Can\tción">x</a>')).toEqual([1]);
     expect(lines('<a href="/Can&#10;ción">x</a>')).toEqual([1]);
     expect(lines('<a href="/Can&NewLine;ci&Tab;ón">x</a>')).toEqual([1]);

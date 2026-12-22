@@ -259,12 +259,12 @@ Tests use synthetic data (`tests/fixtures/`, `src/server/adapters/fakes/world.ts
 names, emails) and against a private list of your own terms kept outside the repository
 (`.git/info/privacy-denylist`, rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI runs the
 generic patterns on the whole tree. Every line is read as written and with its addresses decoded, as a browser reads
-them (`%C3%B3` is ó, a `+` after a `?` is a space), so an address pasted from the browser hides nothing.
+them (`%C3%B3` is ó, a `+` after a `?` is a space), so a name in an address pasted from the browser is found too.
 
 **Private Claude pages** (artifacts) are another copy outside the Mac: the guide `docs/working-with-claude.md`, and
 the spec gate's mockups (`docs/mockups.md`). They follow the same rules. Before a page is created or updated, its
 rendered HTML passes `npm run check:privacy -- --file <page.html>` (`--guide` for the guide,
-below), which reads it as written and as the browser shows it (tags removed, `&amp;`, `%20` and a query's `+` decoded, a term or an address wrapped over two lines found); `scripts/mockup.ts` runs that check itself
+below), which reads it as written and as the browser shows it (tags removed, `&amp;`, `%20` and a query's `+` decoded, a term wrapped over two lines found, also in the address of a link, an image or a form); `scripts/mockup.ts` runs that check itself
 and leaves no file when it fails. A mockup shows sample data only, also when the idea came from an issue. Pages stay
 private to you (Claude can't share them; you can, from claude.ai). Their addresses aren't committed: they are kept in
 `.git/info/artifact-pages.json`, the guide's with the hash of what it was made from, so `/dl-deploy` can tell when

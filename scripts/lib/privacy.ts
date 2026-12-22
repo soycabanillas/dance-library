@@ -114,15 +114,18 @@ const percentDecoded = (text: string) =>
     new TextDecoder().decode(Buffer.from(bytes.replaceAll('%', ''), 'hex')),
   );
 
-/** A text with each `+` in an address's query (after its `?`) as the space it stands for. */
+/**
+ * A text with each `+` in an address's query as the space it stands for: every one after the first `?`, because where
+ * a query ends can't be told once a `%20` in it is a space.
+ */
 const spacedQueries = (text: string) =>
-  text.replace(/\?\S+/g, (query) => query.replaceAll('+', ' '));
+  text.replace(/\?[^]*/, (query) => query.replaceAll('+', ' '));
 
 /**
  * A text, and the other ways to read the addresses in it: its `%XX` decoded as a browser does, and again while there
- * are more, for an address inside another one (`%25C3`); then the same with the `+` of a query as a space. That is read
- * before each decoding (which can put a space in the query, its end here) and after it (the `+` of an address inside
- * another one is written `%2B`), so a real plus in a query is also read as a space: one finding too many, not one less.
+ * are more, for an address inside another one (`%25C3`); then the same with the `+` of a query as a space. After
+ * each decoding it is read with its pluses (`%2B` is a real one) and without (it can be the `+` of an address inside
+ * another one).
  */
 function addressReadings(text: string): string[] {
   const found = new Set([text]);
@@ -131,17 +134,24 @@ function addressReadings(text: string): string[] {
     let last: string;
     do {
       last = now;
-      found.add(read(now));
+      found.add(now).add(read(now));
       now = percentDecoded(read(now));
     } while (now !== last);
   }
   return [...found];
 }
 
-/** A match masked as it reads decoded, so it has one mask in every reading of its line. */
-const hintOf = (match: string) => mask(addressReadings(match).at(-1)!);
+/** A match with all its `%XX` decoded: the same in every reading of its line. */
+function decodedMatch(match: string): string {
+  let now = match;
+  for (let last = ''; now !== last; now = percentDecoded(now)) last = now;
+  return now;
+}
 
-/** Scans lines of one file. `lines` pairs each line's text with its number in the file. */
+/**
+ * Scans lines of one file. `lines` pairs each line's text with its number in the file; a line can come in several
+ * readings, and what more than one of them shows is reported once.
+ */
 export function scanLines(
   file: string,
   lines: Iterable<{ n: number; text: string }>,
@@ -149,6 +159,12 @@ export function scanLines(
 ): Finding[] {
   if (SELF_FILES.includes(file)) return [];
   const findings: Finding[] = [];
+  const seen = new Set<string>();
+  const add = (line: number, rule: string, match: string, hint: string) => {
+    const key = `${line}\0${rule}\0${match}`;
+    if (!seen.has(key)) findings.push({ file, line, rule, hint });
+    seen.add(key);
+  };
   const terms = denylist.map(comparable);
   for (const { n, text: written } of lines) {
     const text = plain(written);
@@ -156,29 +172,16 @@ export function scanLines(
       rule.re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = rule.re.exec(text)) !== null) {
-        if (!rule.allow?.(m)) findings.push({ file, line: n, rule: rule.name, hint: hintOf(m[0]) });
+        const match = decodedMatch(m[0]);
+        if (!rule.allow?.(m)) add(n, rule.name, match, mask(match));
         if (m[0].length === 0) rule.re.lastIndex++;
       }
     }
     const lower = comparable(text);
     for (let i = 0; i < terms.length; i++)
-      if (lower.includes(terms[i]!))
-        findings.push({ file, line: n, rule: 'private denylist', hint: `term #${i + 1}` });
+      if (lower.includes(terms[i]!)) add(n, 'private denylist', `${i}`, `term #${i + 1}`);
   }
   return findings;
-}
-
-/** The findings in lines given in several readings: what more than one of them shows on a line is reported once. */
-function scanReadings(
-  file: string,
-  lines: Iterable<{ n: number; text: string }>,
-  denylist: readonly string[],
-): Finding[] {
-  const seen = new Set<string>();
-  return scanLines(file, lines, denylist).filter((f) => {
-    const key = JSON.stringify([f.line, f.rule, f.hint]);
-    return !seen.has(key) && seen.add(key);
-  });
 }
 
 /** A line of a file, a diff or a commit message, as written and with its addresses decoded. */
@@ -187,7 +190,7 @@ const lineReadings = (n: number, line: string) =>
 
 /** Scans a whole file's text. */
 export function scanText(file: string, text: string, denylist: readonly string[] = []): Finding[] {
-  return scanReadings(
+  return scanLines(
     file,
     text.split('\n').flatMap((t, i) => lineReadings(i + 1, t)),
     denylist,
@@ -323,11 +326,11 @@ const readings = (html: string) => {
 };
 
 /**
- * The start of an attribute that holds an address, with its value. The value is only looked at, not taken, so an
+ * The start of an attribute that can hold an address (`content`: a page that sends to another), with its value. The value is only looked at, not taken, so an
  * unclosed quote before a link doesn't hide it; it may lack its end, as in a page read up to a line.
  */
 const ADDRESS =
-  /\b(?:href|src|action|formaction|poster|cite|data)\s*=\s*(?=(?:"([^"]*)|'([^']*)|([^\s"'>]+)))/gi;
+  /\b(?:href|src|action|formaction|poster|cite|data|background|content|srcset|ping)\s*=\s*(?=(?:"([^"]*)|'([^']*)|([^\s"'>]+)))/gi;
 
 /** A page's addresses as a browser reads them: it drops the line breaks and tabs in them. */
 const addresses = (html: string) =>
@@ -351,7 +354,7 @@ const onOneLine = (html: string) =>
 export function scanPage(file: string, html: string, denylist: readonly string[] = []): Finding[] {
   const lines = html.split('\n');
   const same = (a: Finding) => (b: Finding) => a.rule === b.rule && a.hint === b.hint;
-  const found = scanReadings(
+  const found = scanLines(
     file,
     lines.flatMap((t, i) => readings(t).map((text) => ({ n: i + 1, text }))),
     denylist,
@@ -378,7 +381,7 @@ export function scanDiff(diff: string, denylist: readonly string[] = [], label =
   const flush = () => {
     if (file && batch.length)
       findings.push(
-        ...scanReadings(file, batch, denylist).map((f) => ({ ...f, file: label + f.file })),
+        ...scanLines(file, batch, denylist).map((f) => ({ ...f, file: label + f.file })),
       );
     batch = [];
   };
