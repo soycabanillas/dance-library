@@ -35,7 +35,18 @@
   WebKit, `npx playwright install webkit`) run every suite; `iphone` (4796, WebKit with iPhone 15 emulation) and
   `pixel` (4795, Chrome with Pixel 7 emulation) run the phone specs (`phones-*.spec.ts`, `offline.spec.ts`).
   `instagram-sync.spec.ts` is Chrome-only (it uses the DevTools protocol, like Claude in Chrome), and
-  `phones-touch.spec.ts` runs only on the phone projects. `npx playwright test --project webkit` runs one project.
+  `phones-touch.spec.ts` runs only on the phone projects. `npm run test:e2e -- --project webkit` runs one project.
+- **Browser test runs take turns:** the ports are fixed, so `npm run test:e2e` (`scripts/e2e.ts`, also inside `verify`)
+  first takes a lock shared by every worktree: `browser-tests.lock` in the main repository's git folder
+  (`scripts/lib/browser-lock.ts`). A run that finds it taken waits, however long it takes, and prints which session
+  holds it (branch, folder, process, since when), again every minute; `Ctrl+C` stops waiting.
+  - The lock covers the build and the browser tests, not the rest of `verify`, which can run side by side.
+  - It is SQLite's exclusive lock on an empty file, held by the process that runs Playwright, so the system drops it
+    when that process ends, even with `kill -9`. Never delete the file to "free" it. `browser-tests.json` beside it
+    only says who holds it.
+  - A killed run can't stop its servers, so `tests/e2e/server.ts` stops by itself when the process that started it is
+    gone (`tests/integration/e2e-server.test.ts`).
+  - `npx playwright test` takes no lock: use `npm run test:e2e -- <playwright options>`.
 - **Service worker in E2E:** the built app registers `/sw.js` (OFF-1). Requests a service worker handles can't be
   intercepted with `page.route`, so `serviceWorkers: 'block'` is the default; `offline.spec.ts` sets `'allow'` and
   goes offline with `context.setOffline(true)` (the page and the worker both lose the network).

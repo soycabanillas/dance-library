@@ -95,7 +95,10 @@ await app.listen({ host: '127.0.0.1', port: Number(values.port) });
 writeFileSync(join(base, 'ready'), libraryRoot);
 console.log(`e2e server ready on ${values.port}, library ${libraryRoot}`);
 
+let stopping = false;
 const stop = () => {
+  if (stopping) return;
+  stopping = true;
   void app
     .close()
     .then(() => ctx.close())
@@ -106,3 +109,9 @@ const stop = () => {
 };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
+// A killed run (`kill -9`, a crash) can't stop its servers: this one stops when the process that started it is gone,
+// so it doesn't keep the port from the next session's run.
+const startedBy = process.ppid;
+setInterval(() => {
+  if (process.ppid !== startedBy) stop();
+}, 500).unref();

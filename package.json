@@ -19,7 +19,7 @@
     "test": "vitest run --project unit --project integration",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "test:e2e": "vite build && playwright test",
+    "test:e2e": "node scripts/e2e.ts",
     "test:live": "DL_LIVE_TESTS=1 vitest run --project live",
     "test:visual": "node scripts/visual.ts",
     "trace": "node scripts/check-traceability.ts",
