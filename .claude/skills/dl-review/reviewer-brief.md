@@ -96,9 +96,15 @@ from the repository or the PR into the comment. Then answer with the same text.
   A refusal of an ordinary command, or an opening an honest slip could hit, is a finding.
 - Private Claude pages (`docs/process.md` § 10, ADR 0014) are made from the repository's Markdown
   (`scripts/render-guide.ts`), pass `npm run check:privacy -- --file <page>` before every publish, and their ids stay
-  in `.git/info/artifact-pages.json`: never in the repository, a PR or an issue. `docs/working-with-claude.md` names
-  every `dl-` skill and stays the README's first link (`tests/unit/runbook-skills.test.ts`). The converter refuses an
-  HTML comment outside fenced code, rather than hiding it (`scripts/lib/markdown.ts`).
+  in `.git/info/artifact-pages.json`: never in the repository, a PR or an issue. The spec gate's mockups
+  (`docs/mockups.md`, ADR 0015) are such pages: a feature or requirement change that shows on a screen has one, made
+  by `scripts/mockup.ts` from a drawing that isn't committed. The criteria are what was agreed: a look the
+  description says the mockup settled, with no criterion for it, is a finding. When the app's menu or the classes of
+  the collection page change, `tests/fixtures/mockup/screens.html` (the drawing to copy) follows
+  (`tests/unit/mockup.test.ts`); a drawing's own styles set none of the app's variables, and a colour the app
+  doesn't have yet is a new variable there, named at the gate. `docs/working-with-claude.md` names every `dl-` skill
+  and stays the README's first link (`tests/unit/runbook-skills.test.ts`). The converter refuses an HTML comment
+  outside fenced code, rather than hiding it (`scripts/lib/markdown.ts`).
 - Imports in `src/` follow the layer table (`docs/architecture.md` › Layer rules), checked by `npm run lint`
   (`dl/layers`, `scripts/lib/boundaries.ts`): every import form (a computed `import()` path is refused), files named
   with their extension, `main.ts` alone importing the real adapters and `app.ts`, nothing importing `main.ts`, and

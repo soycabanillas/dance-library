@@ -3,7 +3,8 @@
 //   npm run check:privacy -- --staged     only the lines being committed (the pre-commit hook)
 //   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
 //   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
-//                                         also as a browser shows them (tags removed, `&amp;` decoded);
+//                                         also as a browser shows them (tags removed, `&amp;` decoded, a line
+//                                         break read as a space);
 //                                         `--file=<f>` works too. Another option, two modes, or a file name
 //                                         without --file stops it (exit 2).
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.

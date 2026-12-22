@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  decodeEntities,
   DENYLIST_BEGIN,
   DENYLIST_END,
   denylistTerms,
@@ -83,10 +84,44 @@ describe('privacy patterns', () => {
     expect(scanPage('page.html', '<p>mail me&#64gmail.com</p>').map((f) => f.rule)).toEqual([
       'email address',
     ]);
-    // Cells and paragraphs stay apart, so neighbours don't make a false match.
+    // A term wrapped over two lines, in the text or in an attribute, at the line it ends on.
+    const wrapped = '<h1\n  >Lindy &amp;\n  Friends</h1\n>\n<p title="Ana\'s\n  Studio">x</p>';
+    expect(scanPage('page.html', wrapped, terms)).toEqual([
+      { file: 'page.html', line: 3, rule: 'private denylist', hint: 'term #1' },
+      { file: 'page.html', line: 6, rule: 'private denylist', hint: 'term #2' },
+    ]);
+    // In a tag's attributes, and with accented letters written by name.
+    const found = (html: string, term: string) => scanPage('page.html', html, [term]).length;
+    expect(found('<img alt="Lindy &amp; Friends">', 'lindy & friends')).toBe(1);
+    expect(found('<p title="Ana&#39;s\n  Studio">x</p>', "ana's studio")).toBe(1);
+    expect(found('<p>Jos&eacute; Mu&ntilde;oz &Aring;s</p>', 'josé muñoz ås')).toBe(1);
+    // Whatever is invisible or only looks different, typed or by number.
+    for (const text of ['Lin&shy;dy', 'Lin&#173;dy', 'Lin\u00addy', 'Lin&#x200B;dy', 'Lin\u200bdy'])
+      expect(found(`<p>${text} Club</p>`, 'lindy club'), text).toBe(1);
+    expect(found('<p>Jose\u0301 Swing</p>', 'josé swing')).toBe(1);
+    expect(found('<p>José Swing</p>', 'jose\u0301 swing')).toBe(1);
+    expect(found('<p>Ana’s\u00a0Lindy&hyphen;Club</p>', "ana's lindy-club")).toBe(1);
+    expect(
+      found('<p>Ana&#146;s Lin\u200edy&#8206; &ndash; Club ❤</p>', "ana's lindy - club ❤\ufe0f"),
+    ).toBe(1);
+    expect(found('<p>&ldquo;Lindy&rdquo; Club</p>', '"lindy"\t club')).toBe(1);
+    expect(scanText('a.md', 'Lin\u00addy Club', ['lindy club'])).toHaveLength(1);
+    expect(scanText('a.md', 'Lindy  Club', ['lindy club'])).toHaveLength(1);
+    // A `>` in quotes doesn't end a tag; a name every object has isn't a character's.
+    expect(found('<p>Lin<b title="c > d">dy</b> Club</p>', 'lindy club')).toBe(1);
+    expect(found('<td>Lindy</td><td title="a > b">Club</td>', 'lindy club')).toBe(0);
+    expect(decodeEntities('&constructor; &xconstructor; &#146;')).toBe(
+      '&constructor; &xconstructor; ’',
+    );
+    expect(found('<p>Lindy <button>Club</button></p>', 'lindy club')).toBe(1);
+    // Cells and paragraphs stay apart, so neighbours don't make a false match, on one line or several.
     expect(scanPage('page.html', '<tr><td>tail</td><td>abcdef1</td></tr>')).toEqual([]);
+    expect(found('<td>Lindy &amp;</td><td>Friends</td>', 'lindy & friends')).toBe(0);
+    expect(found('<p>Lindy &amp;</p>\n<p>Friends</p>', 'lindy & friends')).toBe(0);
+    expect(found('<p>Lindy &amp;<br>\nFriends</p>', 'lindy & friends')).toBe(1);
   });
 
+  // Nine runs of the script, slow on a busy Mac: time to spare.
   it('--file checks files outside the repository, and fails on a finding', () => {
     const d = mkdtempSync(join(tmpdir(), 'dl-privacy-'));
     try {
@@ -120,7 +155,7 @@ describe('privacy patterns', () => {
     } finally {
       rmSync(d, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it('never prints a match in full', () => {
     const [f] = scanText('a', 'mail someone.real@gmail.com');

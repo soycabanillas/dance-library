@@ -210,7 +210,7 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | COL-1.5   | By hand: `DL_LIVE_ACCOUNTS=1 npm run test:live` reads your real Chrome sign-in (other tests never read a browser)                                               |
 | COL-1.6   | By hand: the same live test shows the macOS prompt (tests never open the Keychain)                                                                              |
 | COL-1.8   | By hand: after that live test, no `dl-cookiedb-…` folder is left in `$TMPDIR`                                                                                   |
-| COL-1.9   | Later: #53: the "Forget sign-in now" button in Settings (forgetting is tested)                                                                                  |
+| COL-1.9   | Bug #55: the cookies stay in memory after the 60 minutes, though unused; Later: #53: the "Forget sign-in now" button (forgetting is tested)                     |
 | COL-1.15  | Later: #53: the four statuses in words on the Collections page (the API is tested)                                                                              |
 | COL-1.18  | Later: #53: the message shown on the collection's page (its text is tested)                                                                                     |
 | COL-1.19  | Bug #52: only a refresh shows this message, not Find my playlists or a link; By hand: the 2-minute wait, in COL-1.5's live test (leave the prompt open)         |

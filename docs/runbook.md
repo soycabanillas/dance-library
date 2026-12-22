@@ -13,8 +13,9 @@ in `docs/process.md`.
    - `/dl-new-feature show the song on the card`, or `/dl-new-feature 12` to start from issue #12;
    - `/dl-fix-bug the upload stalls on the iPhone`, or `/dl-fix-bug 15`;
    - `/dl-small-change …`, `/dl-change-requirement …`.
-3. **Spec gate** (features and requirement changes): Claude shows the requirement and its acceptance criteria. Answer
-   "OK", or say what to change.
+3. **Spec gate** (features and requirement changes): Claude shows the requirement and its acceptance criteria and,
+   when the change shows on a screen, the link to a mockup you can click through (`docs/mockups.md`). Answer "OK", or
+   say what to change.
 4. **Merge gate:** Claude sends the pull request (PR) link and a summary, including what the independent reviewers
    found and what was done about each finding. Read it on GitHub (the phone app works too). Say **"merge"** in the
    chat when you're happy.
@@ -52,7 +53,8 @@ Skill: `/dl-new-feature`. A new requirement: two stops for you.
 
 1. Claude writes the requirement (next free ID in its area, for example `MAC-4`) and its acceptance criteria, and
    **stops for your OK** (each criterion gets its number, such as `ORG-4.1`). Check that it says what you want, in
-   words you'd use.
+   words you'd use. When the feature shows on a screen, it comes with a mockup: a private page with the new screens in
+   a phone frame and a Mac frame.
 2. Claude writes failing tests titled with the criteria, then the code, updates the docs, bumps the minor version
    and writes the changelog line. `npm run verify` must be green.
 3. Claude opens the PR, waits for CI and **stops for your "merge"**. Check the summary, what was tested where, and
@@ -82,7 +84,7 @@ Skill: `/dl-small-change`. Wording, layout, a refactor, a test, docs or tooling:
 Skill: `/dl-change-requirement`. An existing behaviour should work differently, or go away.
 
 1. Claude edits the requirement where it is (marked "changed in X.Y.0") and its acceptance criteria, shows you the
-   old and the new side by side, and **stops for your OK**.
+   old and the new side by side, with a mockup when a screen changes, and **stops for your OK**.
 2. Tests first, then the code; a test removed with its requirement is named in the PR. A changed criterion keeps
    its number; a new one takes the next, and a removed one's number is never reused. Minor version.
 3. PR, then **your "merge"**, then the deploy.
@@ -105,11 +107,11 @@ it on any PR (`/dl-review 12`).
 
 ## 2. Ship
 
-| Procedure                         | Skill          |
-| --------------------------------- | -------------- |
-| Deploy (after your "merge")       | `/dl-deploy`   |
-| Roll back to the previous version | `/dl-rollback` |
-| Clean up old worktrees, branches  | `/dl-cleanup`  |
+| Procedure                                         | Skill          |
+| ------------------------------------------------- | -------------- |
+| Deploy (after your "merge")                       | `/dl-deploy`   |
+| Roll back to the previous version                 | `/dl-rollback` |
+| Clean up old worktrees, branches and mockup pages | `/dl-cleanup`  |
 
 ### Deploy
 
@@ -156,9 +158,10 @@ Skill: `/dl-rollback`. The new version misbehaves and you want the previous one 
 
 Skill: `/dl-cleanup`. Finished worktrees and branches pile up in `.claude/worktrees/`.
 
-1. Claude lists the worktrees and branches whose PRs were merged and that have no unsaved work.
-2. You choose what goes; Claude removes only that. The build-phase worktrees (phases 2 and 3, the first Instagram
-   sync) stay until you say otherwise.
+1. Claude lists the worktrees and branches whose PRs were merged and that have no unsaved work, and the mockup pages
+   that are done with (the PR was merged or closed after the page's last update, or the idea was dropped).
+2. You choose what goes; Claude removes only that. A deleted mockup page can't be brought back. The build-phase
+   worktrees (phases 2 and 3, the first Instagram sync) stay until you say otherwise.
 
 ## 3. Maintain
 
