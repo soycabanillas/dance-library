@@ -51,8 +51,8 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
   The same model for every round of a PR when it can be.
 - Prompt: the text of `.claude/skills/dl-review/reviewer-brief.md` with its `{{…}}` placeholders filled in:
   `{{PR}}`, `{{HEAD}}` (full sha), `{{BASE}}`, `{{WORKTREE}}` (the reviewers' checkout above), `{{IDS}}` (the
-  requirement IDs from the PR title, or "none"), `{{KIND}}` (docs-only or code), `{{MODEL}}` (Fable, Opus or Sonnet). Drop
-  the file's first comment. Add nothing else.
+  requirement IDs from the PR title, or "none"), `{{KIND}}` (docs-only or code), `{{MODEL}}` (Fable, Opus or
+  Sonnet). Drop the file's first comment. Add nothing else.
 - It reads the repository at `{{WORKTREE}}` without changing it and posts its raw findings on the PR as a comment
   whose first line is `<!-- dl-review:rules:<H> -->` and whose second line starts with `**Rules review**`. The merge
   check counts a marker only there. Its final message repeats them.

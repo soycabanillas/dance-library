@@ -47,4 +47,4 @@ Reviewers: rules (<model>, fresh subagent); bugs (`/code-review <level>`, fresh 
 - [ ] Docs updated: README, architecture/ADR, runbook and matching `dl-` skill if a procedure changed
 - [ ] App changed: version bumped in `package.json`, `CHANGELOG.md` entry written
 - [ ] Nothing personal in the diff, this description or the commit messages
-- [ ] Independent review of the last commit (`/dl-review`): every serious finding the PR caused is fixed, the rest is answered above or in an issue; `npm run check:pr` passes
+- [ ] Independent review of the last commit (`/dl-review`): serious findings fixed, the rest in an issue; `npm run check:pr` passes

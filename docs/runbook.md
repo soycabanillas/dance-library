@@ -96,8 +96,9 @@ your "merge"; you can also ask for
 it on any PR (`/dl-review 12`).
 
 1. Fresh reviewers that didn't write the change look at the PR: a rules reviewer on a model other than the
-   session's (Fable; Opus when the session runs on Fable; Sonnet if neither can be) on every PR, and the built-in `/code-review` when the PR
-   has code (`high` when the app changes). PRs that change only docs get the rules reviewer alone.
+   session's (Fable; Opus when the session runs on Fable; Sonnet if neither can be) on every PR, and the built-in
+   `/code-review` when the PR has code (`high` when the app changes). PRs that change only docs get the rules
+   reviewer alone.
 2. Each posts its findings, as written, as a comment on the PR, so you can read them yourself. Each finding says how
    bad it is (serious or small) and whether `main` already had it (older).
 3. Claude fixes every serious finding the PR caused, with a test that failed first, and has the fix reviewed (only
