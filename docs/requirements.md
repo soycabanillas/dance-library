@@ -124,9 +124,9 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **BAK-1** You pick an external drive once. **Backups start by themselves when it's plugged in**, and there's also a "Back up now" button.
 - **BAK-2** Only new or changed videos are copied.
 - **BAK-3** The backup can be read **without the app**: each video sits next to a readable `.json` file holding its title, categories, tags, notes, song, markers, loops, practice position and source. There's also a copy of the app's database.
-- **BAK-4** **Restore** rebuilds the whole library from a backup, for example on a new Mac.
+- **BAK-4** _(changed in 1.3.0)_ **Restore** rebuilds the whole library from a backup, for example on a new Mac. When the library is empty and the chosen drive already has a backup, the app offers to restore it, and backups go on there afterwards.
 - **BAK-5** Shows when the last backup ran, and warns if there's been none for 7 days.
-- **BAK-6** A deleted video is removed from the backup only after it leaves the app's trash (30 days).
+- **BAK-6** _(changed in 1.3.0)_ A deleted video is removed from the backup only after it leaves the app's trash (30 days). **Only the library that made a backup changes it:** an empty library, or a different one, never deletes or overwrites a backup that's already on the drive.
 
 ### 3.10 Language
 
@@ -280,6 +280,9 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **BAK-4, BAK-6** _(1.3.0)_: a backup now checks whose backup is on the drive before it touches anything. Until then,
+  an empty library (a new Mac) or another library that used the same drive removed the videos of the backup that was
+  there. Now it leaves that backup alone and says why; an empty library is offered the restore instead.
 - **MAC-1** _(1.2.0)_: the login item's own output files (`service.out.log`, `service.err.log`) move from the
   library's `logs` folder to `~/Library/Logs/Dance Library`. After the Mac restarted, macOS no longer let the login
   item reopen the files it had created in `~/Movies`, so the app didn't start. The app's own log (`app.log`) stays in
