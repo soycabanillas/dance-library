@@ -120,18 +120,56 @@ describe('shell parsing', () => {
   });
 
   it('sees a merge after a ; or | inside $(…), backticks or process substitution', () => {
+    // No PR number: a `)` left on the last word must not be read as the merge's argument.
     for (const command of [
       'x=$(git fetch; gh pr merge)',
-      'x=$(git fetch | gh pr merge 3)',
-      'x=$(true && gh pr merge 3) && echo done',
-      'echo $(echo $(date); gh pr merge 3)',
-      'x=$(echo ")"; gh pr merge 3)',
-      'x=`true; gh pr merge 3`',
-      'cat <(true; gh pr merge 3)',
+      'x=$(true;gh pr merge)',
+      'x=$(true\ngh pr merge)',
+      'x=$(git fetch | gh pr merge)',
+      'x=$(true && gh pr merge) && echo done',
+      'echo $(echo $(date); gh pr merge)',
+      'echo ${x:-$(true; gh pr merge)}',
+      'x=$(echo ")"; gh pr merge)',
+      'x=`true; gh pr merge`',
+      'cat <(true; gh pr merge)',
+      'x=$(true; git push origin main)',
+      'x=$(true; git commit --no-verify)',
     ])
       expect(decision(command), command).toBe('deny');
     expect(decision('x=$(git fetch; git log --oneline | head -1)')).toBe('allow');
     expect(decision(`echo '$(true; gh pr merge)'`)).toBe('allow');
+  });
+
+  it('checks a $(…) in the folder cd moved to', () => {
+    const c = ctx({ branchAt: (dir) => (dir === '/elsewhere' ? 'main' : 'feat/1-thing') });
+    expect(decision('cd /elsewhere; x=$(git commit -m y | cat)', c)).toBe('deny');
+    expect(decision('x=$(git commit -m y | cat)', c)).toBe('allow');
+  });
+
+  it('asks GitHub about a merge inside $(…) once', () => {
+    let calls = 0;
+    const c = ctx({
+      prReady: () => {
+        calls++;
+        return { ready: true, problems: [], number: 3, head: HEAD };
+      },
+    });
+    const merge = `sh scripts/gh.sh pr merge 3 --squash --match-head-commit ${HEAD}`;
+    expect(decision(`echo $(echo $(${merge} ) )`, c)).toBe('ask');
+    expect(calls).toBe(1);
+  });
+
+  it('reads the command before the ) that closes a ( … ) group', () => {
+    for (const command of [
+      '(gh pr merge)',
+      '(cd sub && gh pr merge)',
+      '( (true; gh pr merge) )',
+      'x=$(true; (gh pr merge))',
+      '(git push origin main)',
+    ])
+      expect(decision(command), command).toBe('deny');
+    expect(decision('x=$(which bash)')).toBe('allow');
+    expect(decision('(cd sub && npm test)')).toBe('allow');
   });
 
   it('splits command lines outside quotes and keeps redirections', () => {

@@ -998,6 +998,28 @@ function resolveDir(cwd: string, home: string, to: string): string {
   return posix.resolve(cwd, to);
 }
 
+/** `part` without the `)` at its end that don't close a `$(…)`, `<(…)` or `>(…)` opened in it. */
+function withoutGroupEnd(part: string): string {
+  const open: boolean[] = []; // whether each open parenthesis is a substitution's
+  const groupEnds = new Set<number>();
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < part.length; i++) {
+    const c = part[i]!;
+    if (c === '\\' && quote !== "'") i++;
+    else if (quote) {
+      if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") quote = c;
+    else if ((c === '$' || c === '<' || c === '>') && part[i + 1] === '(') {
+      open.push(true);
+      i++;
+    } else if (c === '(') open.push(false);
+    else if (c === ')' && !open.pop()) groupEnds.add(i);
+  }
+  let out = part;
+  while (groupEnds.has(out.trimEnd().length - 1)) out = out.trimEnd().slice(0, -1);
+  return out;
+}
+
 /** The folder `cd` or `pushd` with these arguments goes to. */
 function cdTarget(cwd: string, home: string, args: string[]): string {
   const to = args.find((a) => !a.startsWith('-'));
@@ -1017,21 +1039,34 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }
-  // The split below also cuts at a `;` or `|` inside `$(…)`, where no substitution can be read whole. So they are
+  // A substitution both splits below read whole is checked once per folder: GitHub and git have a time budget.
+  const checked = new Map<string, Verdict>();
+  const checkSub = (sub: string, dir: string): Verdict => {
+    const key = `${dir}\0${sub}`;
+    let v = checked.get(key);
+    if (!v) checked.set(key, (v = checkBash(sub, { ...ctx, cwd: dir, outerExpands: outer })));
+    return v;
+  };
+  // The second split also cuts at a `;` or `|` inside `$(…)`, where no substitution can be read whole. So they are
   // read first from a split that keeps them, following `cd`.
   let subCwd = ctx.cwd;
   for (const part of splitCommands(docs.text, true)) {
     for (const sub of substitutions(part)) {
-      const v = checkBash(sub, { ...ctx, cwd: subCwd, outerExpands: outer });
+      const v = checkSub(sub, subCwd);
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }
     const p = program(words(part));
     if (p?.name === 'cd' || p?.name === 'pushd') subCwd = cdTarget(subCwd, ctx.home, p.args);
   }
-  for (const part of splitCommands(docs.text)) {
+  // A part that ends a `( … )` group is read as written and without the `)`: `(gh pr merge)` merges.
+  const parts = splitCommands(docs.text).flatMap((part) => {
+    const inGroup = withoutGroupEnd(part);
+    return inGroup === part ? [part] : [part, inGroup];
+  });
+  for (const part of parts) {
     for (const sub of substitutions(part)) {
-      const v = checkBash(sub, { ...ctx, cwd, outerExpands: outer });
+      const v = checkSub(sub, cwd);
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }
