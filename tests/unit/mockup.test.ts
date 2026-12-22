@@ -1,0 +1,246 @@
+// The spec gate's mockup (scripts/mockup.ts, docs/mockups.md). Tooling, so the tests carry no requirement ID.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  framePage,
+  mockupPage,
+  readScreens,
+  requirementMarkdown,
+  specSection,
+  stylesFor,
+} from '../../scripts/lib/mockup.ts';
+import { readPages, recordPage } from '../../scripts/lib/pages.ts';
+import { en } from '../../src/shared/i18n/en.ts';
+
+const EXAMPLE = 'tests/fixtures/mockup/screens.html';
+const example = readFileSync(EXAMPLE, 'utf8');
+const styles = readFileSync('src/client/styles.css', 'utf8');
+const screen = (inside = '', id = 'a') =>
+  `<section data-screen="${id}" data-title="Screen ${id}">${inside}</section>`;
+
+const temps: string[] = [];
+const temp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'mockup-'));
+  temps.push(d);
+  return d;
+};
+afterEach(() => {
+  for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+describe('reading a drawing', () => {
+  it('finds the screens, in order, with their titles', () => {
+    expect(readScreens(example)).toEqual({
+      screens: [
+        { id: 'list', title: 'The collection' },
+        { id: 'preview', title: 'The preview' },
+        { id: 'queued', title: 'After Download' },
+      ],
+      problems: [],
+    });
+  });
+
+  it.each([
+    ['no screens', '<p>hello</p>', /no screens/],
+    ['two screens with one name', screen() + screen(), /two screens are called "a"/],
+    ['a screen without a title', '<div data-screen="a"></div>', /"a" has no data-title/],
+    ['a name with a space', '<div data-screen="a b" data-title="A"></div>', /small letters/],
+    [
+      'a button to nowhere',
+      screen('<button data-go="b">x</button>'),
+      /data-go="b" names no screen/,
+    ],
+    ['a script', screen('<script>x()</script>'), /<script> can't be in a drawing/],
+    ['a frame', screen('<iframe srcdoc="x"></iframe>'), /<iframe> can't be in a drawing/],
+    ['an event attribute', screen('<button onclick="x()">x</button>'), /onclick/],
+    ['a remote picture', screen('<img src="https://e.test/a.png">'), /won't load on the page/],
+    [
+      'a remote background',
+      `<style>.x{background:url(https://e.test/a.png)}</style>${screen()}`,
+      /blocks/,
+    ],
+    ['a colour off the guide', `<style>.x{color:#123456}</style>${screen()}`, /<style>: .*#123456/],
+    [
+      'a spacing off the scale',
+      screen('<p style="margin: 13px">x</p>'),
+      /style="margin: 13px": .*13/,
+    ],
+  ])('refuses %s', (_what, html, problem) => {
+    expect(readScreens(html).problems.join('\n')).toMatch(problem);
+  });
+
+  it('accepts a data: picture, inline SVG and styles that follow docs/design.md', () => {
+    const html = `<style>.x{color:var(--accent);padding:8px}</style>${screen(
+      '<img src="data:image/gif;base64,R0lGOD"><svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>',
+    )}`;
+    expect(readScreens(html).problems).toEqual([]);
+  });
+});
+
+describe('the example drawing', () => {
+  it("uses the app's own classes and menu, so a copy of it starts right", () => {
+    const classes = new Set(
+      [...example.matchAll(/\sclass="([^"]+)"/g)].flatMap((m) => m[1]!.split(/\s+/)),
+    );
+    // Hooks the app's markup has too, without a style of their own.
+    const unstyled = [...classes].filter((c) => !new RegExp(`\\.${c}(?![\\w-])`).test(styles));
+    const app = ['CollectionPage', 'CollectionsPage']
+      .map((p) => readFileSync(`src/client/pages/${p}.tsx`, 'utf8'))
+      .join('\n');
+    expect(unstyled.filter((c) => !app.includes(c))).toEqual([]);
+
+    const keys = [
+      ...readFileSync('src/client/App.tsx', 'utf8').matchAll(/path: '[^']+', key: '(nav\.[^']+)'/g),
+    ].map((m) => en[m[1] as keyof typeof en]);
+    const nav = /<nav[\s\S]*?<\/nav>/.exec(example)![0];
+    const shown = [...nav.matchAll(/<a[^>]*>([^<]+)<\/a/g)].map((m) => m[1]!.replace('&amp;', '&'));
+    expect(keys.length).toBeGreaterThan(5);
+    expect(shown.map((s) => s.trim())).toEqual(keys);
+  });
+});
+
+describe("the frames' stylesheet", () => {
+  it('turns the touch rules on in the phone and off on the Mac, and changes nothing else', () => {
+    const css =
+      '@media (pointer: coarse) and (min-width: 9px) {a{b:c}} @media (pointer:fine){d{e:f}}';
+    expect(stylesFor(css, 'phone')).toBe(
+      '@media (min-width: 0) and (min-width: 9px) {a{b:c}} @media (max-width: 0){d{e:f}}',
+    );
+    expect(stylesFor(css, 'mac')).toBe(
+      '@media (max-width: 0) and (min-width: 9px) {a{b:c}} @media (min-width: 0){d{e:f}}',
+    );
+    expect(styles).toContain('(pointer: coarse)');
+    for (const frame of ['phone', 'mac'] as const) {
+      const out = stylesFor(styles, frame);
+      expect(out).not.toMatch(/pointer\s*:\s*coarse/);
+      expect(out.split('\n').length).toBe(styles.split('\n').length);
+    }
+  });
+});
+
+describe('the spec on the page', () => {
+  const requirements = [
+    '## 3. Things',
+    '',
+    '- **ABC-1** One line.',
+    '- **ABC-21** Another, before the shorter ID it starts with.',
+    '- **ABC-2** _(added in 9.0.0)_ Two lines,',
+    '  this is the second:',
+    '  - with a sub-bullet.',
+    '- **ABC-4** The next one.',
+  ].join('\n');
+  const spec = [
+    '# Spec',
+    '',
+    '### ABC-21 — Other',
+    '',
+    '- `ABC-21.1` No.',
+    '',
+    '### ABC-2 — The title',
+    '',
+    '- `ABC-2.1` First <b>.',
+    '',
+    '### ABC-4 — Last',
+    '',
+    '- `ABC-4.1` End.',
+  ].join('\n');
+
+  it('takes the requirement with its sub-bullets, and nothing of the next one', () => {
+    expect(requirementMarkdown(requirements, 'ABC-2')).toBe(
+      '- **ABC-2** _(added in 9.0.0)_ Two lines,\n  this is the second:\n  - with a sub-bullet.',
+    );
+    expect(requirementMarkdown(requirements, 'ABC-1')).toBe('- **ABC-1** One line.');
+    expect(requirementMarkdown(requirements, 'ABC-3')).toBeNull();
+  });
+
+  it("takes the requirement's own criteria, also the last section of a file", () => {
+    expect(specSection(spec, 'ABC-2')).toEqual({
+      title: 'ABC-2 — The title',
+      body: '- `ABC-2.1` First <b>.',
+    });
+    expect(specSection(spec, 'ABC-4')?.body).toBe('- `ABC-4.1` End.');
+    expect(specSection(spec, 'ABC-3')).toBeNull();
+  });
+
+  it('shows them escaped, with a button per screen, and loads the frames from files', () => {
+    const page = mockupPage(
+      [
+        {
+          title: 'ABC-2 — A & B',
+          requirement: '- **ABC-2** x',
+          criteria: '- `ABC-2.1` First <b>.',
+        },
+      ],
+      [{ id: 'a', title: 'One <i>' }],
+    );
+    expect(page).toContain('<title>Mockup: ABC-2 — A &amp; B</title>');
+    expect(page).toContain('First &lt;b&gt;.');
+    expect(page).toContain('<button type="button" data-show="a">One &lt;i&gt;</button>');
+    expect(page).toContain('src="phone.html"');
+    expect(page).toContain('src="mac.html"');
+    // The page's host can't review a page whose frames are written inside it.
+    expect(page).not.toContain('srcdoc');
+    expect(framePage(screen(), 'phone', 'x')).toContain('<link rel="stylesheet" href="phone.css">');
+  });
+});
+
+describe('scripts/mockup.ts', () => {
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ['scripts/mockup.ts', ...args], { encoding: 'utf8' });
+
+  it('writes the five files of a page and names them for sending', () => {
+    const out = join(temp(), 'page');
+    const r = run('--ids', 'COL-5', '--screens', EXAMPLE, '--out', out);
+    expect(r.stderr).toBe('');
+    const names = ['index.html', 'mac.css', 'mac.html', 'phone.css', 'phone.html'];
+    expect(readdirSync(out).sort()).toEqual(names);
+    const printed = JSON.parse(r.stdout) as { files: { as: string; path: string }[] };
+    expect(printed.files.map((f) => f.as).sort()).toEqual(names);
+    expect(printed.files.every((f) => existsSync(f.path))).toBe(true);
+    expect(readFileSync(join(out, 'index.html'), 'utf8')).toContain('COL-5.1');
+  });
+
+  it('leaves no file when the drawing holds personal data', () => {
+    const dir = temp();
+    const drawing = join(dir, 'screens.html');
+    writeFileSync(drawing, screen(`<p>${['someone', 'gmail.com'].join('@')}</p>`));
+    const out = join(dir, 'page');
+    const r = run('--ids', 'COL-5', '--screens', drawing, '--out', out);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/Personal data check: [\s\S]*files were removed/);
+    expect(readdirSync(out)).toEqual([]);
+  });
+
+  it('refuses a drawing with a problem, an ID without a spec, and options it does not know', () => {
+    const dir = temp();
+    const drawing = join(dir, 'screens.html');
+    writeFileSync(drawing, screen('<button data-go="b">x</button>'));
+    const out = join(dir, 'page');
+    expect(run('--ids', 'COL-5', '--screens', drawing, '--out', out).stderr).toMatch(
+      /names no screen/,
+    );
+    expect(run('--ids', 'COL-999', '--screens', EXAMPLE, '--out', out).stderr).toMatch(
+      /COL-999 isn't in docs\/requirements\.md yet/,
+    );
+    expect(run('--ids', 'COL-5', '--screen', EXAMPLE, '--out', out).status).toBe(2);
+    expect(run('--ids', 'nope', '--screens', EXAMPLE, '--out', out).status).toBe(2);
+    expect(existsSync(out)).toBe(false);
+  });
+});
+
+describe("the pages' records", () => {
+  it('records and forgets one page and keeps the others', () => {
+    const file = join(temp(), 'artifact-pages.json');
+    expect(readPages(file)).toEqual({});
+    const guide = { slug: 'g', sourceHash: 'h', publishedAt: '2026-01-01T00:00:00.000Z' };
+    const mockup = { slug: 'm', branch: 'feat/x', publishedAt: '2026-01-02T00:00:00.000Z' };
+    recordPage(file, 'guide', guide);
+    recordPage(file, 'mockup:COL-5', mockup);
+    expect(readPages(file)).toEqual({ guide, 'mockup:COL-5': mockup });
+    recordPage(file, 'mockup:COL-5', null);
+    expect(readPages(file)).toEqual({ guide });
+  });
+});

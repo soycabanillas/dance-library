@@ -46,7 +46,7 @@ asks one question if it needs to and starts the right skill.
 | sync your Instagram saved collections                     | `/dl-sync-instagram-collections`         | stops at any Instagram check      |
 | update npm packages and Playwright                        | `/dl-update-dependencies`                | merge gate                        |
 | a health check now (it also runs on the 1st of the month) | `/dl-maintenance`                        | reports only                      |
-| tidy old worktrees and branches                           | `/dl-cleanup`                            | asks which to remove              |
+| tidy old worktrees, branches and mockup pages             | `/dl-cleanup`                            | asks which to remove              |
 | not sure                                                  | `/dl-help`                               | —                                 |
 
 `/dl-review` runs by itself before every merge gate; you can also type `/dl-review 12` for any PR.
@@ -122,7 +122,16 @@ Claude stops and shows the requirement and its acceptance criteria. Check:
   which the tests name);
 - nothing you need is missing, and nothing you don't want is in it.
 
-Answer **OK** to build it, or say what to change.
+When the change shows on a screen, Claude also sends a **mockup**: a private page with the new screens in a phone frame
+and a Mac frame, in the app's own colours and sizes. Click through it, on the phone too, and check:
+
+- what you need is on the screen, where you'd look for it, with words you understand;
+- it's comfortable on the phone: the buttons you'd use while practising are easy to reach.
+
+It's a drawing with sample data, so nothing you press is saved. Claude builds what the criteria say: if something you
+like in the picture isn't in them, ask for it to be written down.
+
+Answer **OK** to build it, or say what to change; Claude updates the same page.
 
 ### Merge gate (every change)
 
@@ -216,4 +225,5 @@ Keep `max` effort for something a `high` attempt couldn't solve.
 - `docs/requirements.md` and `docs/specs/`: what the app does, and how each piece is checked.
 - `docs/architecture.md`: how the code is built, the layer rules lint checks, and recipes for the usual changes.
 - `docs/design.md`: how the app looks: colours, spacing, type and touch sizes.
+- `docs/mockups.md`: how Claude makes the spec gate's mockup.
 - `CHANGELOG.md`: what changed in each version.

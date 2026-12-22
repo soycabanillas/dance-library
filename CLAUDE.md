@@ -11,10 +11,10 @@ login. The real library is `~/Movies/Dance Library`.
 
 ## How work happens (summary of docs/process.md)
 
-- **Two gates.** Features and requirement changes: write the requirement and acceptance criteria, then **stop for
-  the user's OK**. Every change: build on a branch, open a PR, then **stop until the user says "merge"** in the chat.
-  Only then merge (`sh scripts/gh.sh pr merge <N> --squash --match-head-commit <head>`), deploy (`/dl-deploy`), tag
-  and check health.
+- **Two gates.** Features and requirement changes: write the requirement and acceptance criteria, with a mockup when a
+  screen changes (`docs/mockups.md`), then **stop for the user's OK**. Every change: build on a branch, open a PR,
+  then **stop until the user says "merge"** in the chat. Only then merge
+  (`sh scripts/gh.sh pr merge <N> --squash --match-head-commit <head>`), deploy (`/dl-deploy`), tag and check health.
 - **Independent review before every merge gate** (`/dl-review`): fresh reviewers (a rules reviewer on Fable, plus
   `/code-review` when the PR has code) post their findings on the PR; fix each or say why not in the description.
   The guard refuses `gh pr merge` until `npm run check:pr` passes for the PR's head.
@@ -117,6 +117,7 @@ login. The real library is `~/Movies/Dance Library`.
 - `docs/requirements.md`: what the app does (source of truth); `docs/specs/*.md`: acceptance criteria per ID
 - `docs/plan.md`: task checklist mapped to IDs, plus deferred items
 - `docs/design.md`: how the app looks (colours, spacing, type, touch sizes); `npm run check:design` checks part of it
+- `docs/mockups.md`: the spec gate's mockup, a private page made by `scripts/mockup.ts`
 - `docs/architecture.md` (layers, their rules and the recipes), `docs/testing.md` (what CI runs, what only the Mac
   runs), `docs/decisions/`
 - `CHANGELOG.md`: one section per release; tags `vX.Y.Z`

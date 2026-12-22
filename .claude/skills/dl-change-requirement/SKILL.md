@@ -14,8 +14,10 @@ Runbook: docs/runbook.md › Changing a requirement. Rules: `docs/process.md` §
    § 12's change list saying what changed and why. Removing it: strike it through and mark `_(removed in X.Y.0)_`.
 3. Update its acceptance criteria in `docs/specs/<area>.md` (§ 5 › Numbered criteria): an edited criterion keeps its
    number, a new one takes the next free number, and a removed one's number is never used again.
-4. **Spec gate:** show the user the old and the new wording and criteria side by side, and **stop until they say
-   OK**.
+4. **Mockup**, when the change shows on a screen: follow `docs/mockups.md`, with the screen as it is now next to the
+   new one. Write down as a criterion anything the drawing settles.
+5. **Spec gate:** show the user the old and the new wording and criteria side by side and the mockup's link (or "no
+   mockup" and why), and **stop until they say OK**.
 
 ## 2. Build
 

@@ -5,10 +5,10 @@
 //                                                     published page is stale (its sources changed since)
 //   node scripts/render-guide.ts --record <slug>      records the slug and the current hash after publishing
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { escapeHtml, markdownToHtml } from './lib/markdown.ts';
+import { pagesFile, readPages, recordPage } from './lib/pages.ts';
 
 const root = join(import.meta.dirname, '..');
 const SOURCE = 'docs/working-with-claude.md';
@@ -22,15 +22,7 @@ const sourceHash = createHash('sha256')
   )
   .digest('hex');
 
-const commonDir = resolve(
-  root,
-  execFileSync('git', ['-C', root, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim(),
-);
-const recordFile = join(commonDir, 'info', 'artifact-pages.json');
-type Records = Record<string, { slug: string; sourceHash: string; publishedAt: string }>;
-const records: Records = existsSync(recordFile)
-  ? (JSON.parse(readFileSync(recordFile, 'utf8')) as Records)
-  : {};
+const recordFile = pagesFile(root);
 
 const args = process.argv.slice(2);
 const value = (flag: string) => {
@@ -40,8 +32,11 @@ const value = (flag: string) => {
 
 const recordSlug = value('--record');
 if (recordSlug) {
-  records.guide = { slug: recordSlug, sourceHash, publishedAt: new Date().toISOString() };
-  writeFileSync(recordFile, `${JSON.stringify(records, null, 2)}\n`);
+  recordPage(recordFile, 'guide', {
+    slug: recordSlug,
+    sourceHash,
+    publishedAt: new Date().toISOString(),
+  });
   console.log(`Recorded the guide page ${recordSlug} at ${sourceHash.slice(0, 12)}.`);
   process.exit(0);
 }
@@ -140,7 +135,7 @@ ${html}
 `;
 
 writeFileSync(out, page);
-const published = records.guide;
+const published = readPages(recordFile).guide;
 console.log(
   JSON.stringify({
     out,

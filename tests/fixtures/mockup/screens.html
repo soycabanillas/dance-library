@@ -1,0 +1,170 @@
+<!-- An example drawing for the spec gate's mockup (docs/mockups.md): the preview of a YouTube item, COL-5. Copy it to
+     your scratchpad and change it. What's outside a data-screen (the top bar here) shows on every screen. The markup
+     and the classes are the app's own: take them from the page's .tsx. Sample data only. -->
+<header class="app-header">
+  <a class="brand" href="#">Dance Library</a>
+  <nav class="app-nav" aria-label="Menu">
+    <a href="#">Library</a><a href="#">New</a><a href="#">Practice</a><a href="#">Add</a
+    ><a href="#">Upload</a><a href="#">Offline</a><a href="#" class="current">Collections</a
+    ><a href="#">Queue</a><a href="#">Inbox</a><a href="#">Trash</a
+    ><a href="#">Categories &amp; tags</a><a href="#">Settings</a><a href="#">Diagnostics</a>
+  </nav>
+  <div class="lang-switch row" role="group" aria-label="Language">
+    <button type="button" aria-pressed="true">EN</button
+    ><button type="button" aria-pressed="false">ES</button>
+  </div>
+</header>
+<main>
+  <section data-screen="list" data-title="The collection">
+    <div class="collection-page">
+      <h1>Lindy basics</h1>
+      <div class="grid collection-grid">
+        <div class="card coll-item">
+          <button
+            type="button"
+            class="thumb"
+            data-go="preview"
+            aria-label="Preview: Swingout variations"
+          >
+            <div class="placeholder">Preview</div>
+            <div class="badges">
+              <span class="badge status-not-in-library">Not in library</span>
+            </div>
+            <span class="duration">3:24</span>
+          </button>
+          <div class="meta"><span class="title">Swingout variations</span></div>
+          <div class="muted item-author">Example Dance Channel</div>
+          <div class="item-actions">
+            <button type="button" data-go="queued">Download</button
+            ><button type="button">Add as link</button>
+          </div>
+        </div>
+        <div class="card coll-item">
+          <button type="button" class="thumb" aria-label="Preview: Charleston basics">
+            <div class="placeholder">Preview</div>
+            <div class="badges"><span class="badge status-downloaded">Downloaded</span></div>
+            <span class="duration">2:10</span>
+          </button>
+          <div class="meta"><span class="title">Charleston basics</span></div>
+          <div class="muted item-author">Example Dance Channel</div>
+          <div class="item-actions"><a href="#">Library →</a></div>
+        </div>
+        <div class="card coll-item">
+          <button type="button" class="thumb" aria-label="Preview: Balboa pull back">
+            <div class="placeholder">Preview</div>
+            <div class="badges"><span class="badge status-linked">Linked</span></div>
+            <span class="duration">4:05</span>
+          </button>
+          <div class="meta"><span class="title">Balboa pull back</span></div>
+          <div class="muted item-author">Example Dance Channel</div>
+          <div class="item-actions">
+            <button type="button">Download</button><a href="#">Library →</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section data-screen="preview" data-title="The preview">
+    <div class="collection-page">
+      <h1>Lindy basics</h1>
+      <div class="grid collection-grid">
+        <div class="card coll-item">
+          <button
+            type="button"
+            class="thumb"
+            data-go="preview"
+            aria-label="Preview: Swingout variations"
+          >
+            <div class="placeholder">Preview</div>
+            <div class="badges">
+              <span class="badge status-not-in-library">Not in library</span>
+            </div>
+            <span class="duration">3:24</span>
+          </button>
+          <div class="meta"><span class="title">Swingout variations</span></div>
+          <div class="muted item-author">Example Dance Channel</div>
+          <div class="item-actions">
+            <button type="button" data-go="queued">Download</button
+            ><button type="button">Add as link</button>
+          </div>
+        </div>
+        <div class="card coll-item">
+          <button type="button" class="thumb" aria-label="Preview: Charleston basics">
+            <div class="placeholder">Preview</div>
+            <div class="badges"><span class="badge status-downloaded">Downloaded</span></div>
+            <span class="duration">2:10</span>
+          </button>
+          <div class="meta"><span class="title">Charleston basics</span></div>
+          <div class="muted item-author">Example Dance Channel</div>
+          <div class="item-actions"><a href="#">Library →</a></div>
+        </div>
+        <div class="card coll-item">
+          <button type="button" class="thumb" aria-label="Preview: Balboa pull back">
+            <div class="placeholder">Preview</div>
+            <div class="badges"><span class="badge status-linked">Linked</span></div>
+            <span class="duration">4:05</span>
+          </button>
+          <div class="meta"><span class="title">Balboa pull back</span></div>
+          <div class="muted item-author">Example Dance Channel</div>
+          <div class="item-actions">
+            <button type="button">Download</button><a href="#">Library →</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="overlay" role="dialog" aria-modal="true" aria-label="Swingout variations">
+      <div class="overlay-box">
+        <div class="row">
+          <strong class="grow">Swingout variations</strong
+          ><button type="button" data-go="list">Close</button>
+        </div>
+        <div class="embed">
+          <p class="muted" style="margin: 0; padding: 16px">The YouTube player</p>
+        </div>
+        <div class="row">
+          <button type="button" class="primary" data-go="queued">Download</button
+          ><button type="button">Add as link</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section data-screen="queued" data-title="After Download">
+    <div class="collection-page">
+      <h1>Lindy basics</h1>
+      <div class="grid collection-grid">
+        <div class="card coll-item">
+          <button type="button" class="thumb" aria-label="Preview: Swingout variations">
+            <div class="placeholder">Preview</div>
+            <div class="badges"><span class="badge status-queued">In queue</span></div>
+            <span class="duration">3:24</span>
+          </button>
+          <div class="meta"><span class="title">Swingout variations</span></div>
+          <div class="muted item-author">Example Dance Channel</div>
+          <div class="item-actions"></div>
+        </div>
+        <div class="card coll-item">
+          <button type="button" class="thumb" aria-label="Preview: Charleston basics">
+            <div class="placeholder">Preview</div>
+            <div class="badges"><span class="badge status-downloaded">Downloaded</span></div>
+            <span class="duration">2:10</span>
+          </button>
+          <div class="meta"><span class="title">Charleston basics</span></div>
+          <div class="muted item-author">Example Dance Channel</div>
+          <div class="item-actions"><a href="#">Library →</a></div>
+        </div>
+        <div class="card coll-item">
+          <button type="button" class="thumb" aria-label="Preview: Balboa pull back">
+            <div class="placeholder">Preview</div>
+            <div class="badges"><span class="badge status-linked">Linked</span></div>
+            <span class="duration">4:05</span>
+          </button>
+          <div class="meta"><span class="title">Balboa pull back</span></div>
+          <div class="muted item-author">Example Dance Channel</div>
+          <div class="item-actions">
+            <button type="button">Download</button><a href="#">Library →</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>

@@ -24,8 +24,11 @@ Runbook: docs/runbook.md › A new feature. Rules: `docs/process.md` (§ numbers
    § 5 › Numbered criteria) and checkable by a test. A new area's file starts with the `<!-- criteria -->` line.
 4. Add `| <ID> | In progress (<branch>) |` to the Deferred table in `docs/plan.md`, so `npm run trace` passes.
 5. Commit the spec (`Spec: <ID> …`).
-6. **Spec gate:** show the user the requirement and the criteria in plain words, plus any choice you made, and
-   **stop until they answer**. "OK" means build it; anything else: change the spec and show it again.
+6. **Mockup**, when the feature shows on a screen: follow `docs/mockups.md` (draw the screens in the scratchpad, make
+   the page with `node scripts/mockup.ts`, look at it). Write down as a criterion anything the drawing settles.
+7. **Spec gate:** show the user the requirement and the criteria in plain words, the mockup's link (or "no mockup" and
+   why), plus any choice you made, and **stop until they answer**. "OK" means build it; anything else: change the
+   spec, and the same mockup page, and show them again.
 
 ## 2. Build
 
