@@ -19,6 +19,7 @@ import { en } from '../../src/shared/i18n/en.ts';
 const EXAMPLE = 'tests/fixtures/mockup/screens.html';
 const example = readFileSync(EXAMPLE, 'utf8');
 const styles = readFileSync('src/client/styles.css', 'utf8');
+const read = (html: string) => readScreens(html, styles);
 const screen = (inside = '', id = 'a') =>
   `<section data-screen="${id}" data-title="Screen ${id}">${inside}</section>`;
 
@@ -34,7 +35,7 @@ afterEach(() => {
 
 describe('reading a drawing', () => {
   it('finds the screens, in order, with their titles', () => {
-    expect(readScreens(example)).toEqual({
+    expect(read(example)).toEqual({
       screens: [
         { id: 'list', title: 'The collection' },
         { id: 'preview', title: 'The preview' },
@@ -61,6 +62,20 @@ describe('reading a drawing', () => {
     ['one without quotes', screen('<img src=https://e.test/a.png>'), /won't load on the page/],
     ['a remote SVG picture', screen('<svg><image href="//e.test/a.png"/></svg>'), /won't load/],
     ['a remote inline style', screen('<p style="background:url(//e.test/a)">x</p>'), /blocks/],
+    [
+      'a picture set',
+      screen('<img srcset="data:image/gif;base64,R0 1x, //e.test/a 2x">'),
+      /srcset/,
+    ],
+    [
+      'a picture set in a style',
+      `<style>.x{background:image-set("//e.test/a.png" 1x)}</style>${screen()}`,
+      /blocks/,
+    ],
+    ['an old background attribute', screen('<table background="//e.test/a.png">'), /won't load/],
+    ['a name the privacy check cannot read', screen('<p>5 &euro;</p>'), /&euro;: write the char/],
+    ['a name without its ;', screen('<p title="Tom &amp Friends">x</p>'), /&amp: write the char/],
+    ['a colour outside a variable', `<style>.x{--mine:#abcdef}</style>${screen()}`, /#abcdef/],
     ['a stylesheet it imports', `<style>@import "a.css";</style>${screen()}`, /blocks/],
     ['an event without quotes', screen('<button onclick=x()>x</button>'), /onclick/],
     ['a button to nowhere, unquoted', screen('<button data-go=b>x</button>'), /names no screen/],
@@ -77,25 +92,25 @@ describe('reading a drawing', () => {
       /style="margin: 13px": .*13/,
     ],
   ])('refuses %s', (_what, html, problem) => {
-    expect(readScreens(html).problems.join('\n')).toMatch(problem);
+    expect(read(html).problems.join('\n')).toMatch(problem);
   });
 
   it('accepts data: pictures, inline SVG, links and styles that follow docs/design.md', () => {
-    const html = `<style>.x{color:var(--accent);padding:8px;background:url( "data:image/gif;base64,R0")}
+    const html = `<style>:root{--badge-new:#abcdef}.x{color:var(--badge-new);padding:8px;background:url( "data:image/gif;base64,R0")}
       .y{fill:url(#shade)}</style>${screen(
-        `<img src="data:image/gif;base64,R0lGOD"><a href="/library" style="background:url('data:image/gif;base64,R0')">x</a>
+        `<img src="data:image/gif;base64,R0lGOD"><a href="/library" style="background:url('data:image/gif;base64,R0')">Caf&eacute; &rarr; A&amp;B</a>
         <svg xmlns="http://www.w3.org/2000/svg"><use href="#shape"/><path d="M0 0"/></svg>`,
       )}`;
-    expect(readScreens(html).problems).toEqual([]);
+    expect(read(html).problems).toEqual([]);
   });
 
   it('reads a title as the browser does', () => {
-    const { screens, problems } = readScreens(
-      `<div data-screen=cut data-title="Cut &amp; trim"></div><div data-screen="b" data-title=B></div>`,
+    const { screens, problems } = read(
+      `<div data-screen=cut data-title="Cut &amp; trim &rarr; &Oslash;"></div><div data-screen="b" data-title=B></div>`,
     );
     expect(problems).toEqual([]);
-    expect(screens.map((s) => s.title)).toEqual(['Cut & trim', 'B']);
-    expect(mockupPage([], screens)).toContain('>Cut &amp; trim</button>');
+    expect(screens.map((s) => s.title)).toEqual(['Cut & trim → Ø', 'B']);
+    expect(mockupPage([], screens)).toContain('>Cut &amp; trim → Ø</button>');
   });
 });
 
@@ -137,6 +152,17 @@ describe("the frames' stylesheet", () => {
       expect(out).not.toMatch(/pointer\s*:\s*coarse/);
       expect(out.split('\n').length).toBe(styles.split('\n').length);
     }
+  });
+});
+
+describe("a drawing's own styles", () => {
+  it('get their touch rules set per frame too, and its text stays as written', () => {
+    const rule = '@media (pointer: coarse){.x{min-height:44px}}';
+    const drawing = `<style>${rule}</style>${screen(`<p>${rule}</p>`)}`;
+    const phone = framePage(drawing, 'phone', 'x');
+    expect(phone).toContain('<style>@media (min-width: 0){.x{min-height:44px}}</style>');
+    expect(phone).toContain(`<p>${rule}</p>`);
+    expect(framePage(drawing, 'mac', 'x')).toContain('<style>@media (max-width: 0){');
   });
 });
 
@@ -236,6 +262,25 @@ describe('scripts/mockup.ts', () => {
     expect(printed.files.map((f) => f.as).sort()).toEqual(names);
     expect(printed.files.every((f) => existsSync(f.path))).toBe(true);
     expect(readFileSync(join(out, 'index.html'), 'utf8')).toContain('COL-5.1');
+  });
+
+  it('finds the page a branch recorded, whatever the IDs, until it is forgotten', () => {
+    const dir = temp();
+    const pages = ['--pages', join(dir, 'pages.json')];
+    const slug = (branch: string, ids: string) => {
+      const made = ['--ids', ids, '--screens', EXAMPLE, '--out', join(dir, 'page')];
+      const r = run(...made, '--branch', branch, ...pages);
+      return (JSON.parse(r.stdout) as { slug: string | null }).slug;
+    };
+    expect(run('--list', ...pages).stdout).toBe('No mockup pages are recorded.\n');
+    expect(slug('feat/x', 'COL-5')).toBeNull();
+    expect(run('--ids', 'COL-5', '--record', 's1', '--branch', 'feat/x', ...pages).status).toBe(0);
+    expect(slug('feat/x', 'COL-6,COL-5')).toBe('s1');
+    expect(slug('feat/y', 'COL-5')).toBeNull();
+    expect(run('--list', ...pages).stdout).toMatch(/^feat\/x {2}COL-5 {2}s1 {2}\d{4}-\d\d-\d\d\n$/);
+    expect(run('--forget', 'feat/y', ...pages).status).toBe(1);
+    expect(run('--forget', 'feat/x', ...pages).status).toBe(0);
+    expect(slug('feat/x', 'COL-5')).toBeNull();
   });
 
   it('leaves no file when the drawing holds personal data', () => {

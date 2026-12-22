@@ -89,8 +89,17 @@ describe('privacy patterns', () => {
       { file: 'page.html', line: 3, rule: 'private denylist', hint: 'term #1' },
       { file: 'page.html', line: 6, rule: 'private denylist', hint: 'term #2' },
     ]);
-    // Cells and paragraphs stay apart, so neighbours don't make a false match.
+    // In a tag's attributes, and with accented letters written by name.
+    const found = (html: string, term: string) => scanPage('page.html', html, [term]).length;
+    expect(found('<img alt="Lindy &amp; Friends">', 'lindy & friends')).toBe(1);
+    expect(found('<p title="Ana&#39;s\n  Studio">x</p>', "ana's studio")).toBe(1);
+    expect(found('<p>Jos&eacute; Mu&ntilde;oz &Aring;s</p>', 'josé muñoz ås')).toBe(1);
+    expect(found('<p>Lin&shy;dy Club</p>', 'lindy club')).toBe(1);
+    // Cells and paragraphs stay apart, so neighbours don't make a false match, on one line or several.
     expect(scanPage('page.html', '<tr><td>tail</td><td>abcdef1</td></tr>')).toEqual([]);
+    expect(found('<td>Lindy &amp;</td><td>Friends</td>', 'lindy & friends')).toBe(0);
+    expect(found('<p>Lindy &amp;</p>\n<p>Friends</p>', 'lindy & friends')).toBe(0);
+    expect(found('<p>Lindy &amp;<br>\nFriends</p>', 'lindy & friends')).toBe(1);
   });
 
   it('--file checks files outside the repository, and fails on a finding', () => {

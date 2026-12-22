@@ -5,6 +5,7 @@
 //   node scripts/mockup.ts --ids COL-5 --record <slug>   records this branch's page once it's created or updated
 //   node scripts/mockup.ts --list                        the recorded mockup pages: branch, IDs, page, date
 //   node scripts/mockup.ts --forget <branch>             drops the record of a page that was deleted
+// `--branch <name>` and `--pages <file>` stand in for the current branch and the records' file (the tests use them).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -19,7 +20,7 @@ function stop(why: string, code = 1): never {
   process.exit(code);
 }
 
-const NAMES = ['--ids', '--screens', '--out', '--record', '--forget'];
+const NAMES = ['--ids', '--screens', '--out', '--record', '--forget', '--branch', '--pages'];
 const args = readArgs(process.argv.slice(2), valueOptions(...NAMES));
 const value = (name: string) => args.options.find((o) => o.name === name)?.value ?? undefined;
 const unknown = [
@@ -30,7 +31,7 @@ const USAGE =
   'Usage: node scripts/mockup.ts --ids <ID,…> (--screens <file.html> --out <folder> | --record <slug>) | --list | --forget <branch>';
 if (unknown.length) stop(`Don't know ${unknown.join(' ')}. ${USAGE}`, 2);
 
-const pages = pagesFile(root);
+const pages = value('--pages') ?? pagesFile(root);
 
 if (args.options.some((o) => o.name === '--list')) {
   const mockups = Object.entries(readPages(pages)).filter(([key]) => key.startsWith('mockup:'));
@@ -53,9 +54,9 @@ if (forget) {
 const ids = (value('--ids') ?? '').split(',').filter(Boolean);
 if (!ids.length || ids.some((id) => !/^[A-Z]{3}-\d+$/.test(id))) stop(USAGE, 2);
 
-const branch = execFileSync('git', ['-C', root, 'branch', '--show-current'], {
-  encoding: 'utf8',
-}).trim();
+const branch =
+  value('--branch') ??
+  execFileSync('git', ['-C', root, 'branch', '--show-current'], { encoding: 'utf8' }).trim();
 
 const slug = value('--record');
 if (slug) {
@@ -71,7 +72,8 @@ if (!drawingFile || !outDir) stop(USAGE, 2);
 const out = resolve(outDir);
 
 const drawing = readFileSync(drawingFile, 'utf8');
-const { screens, problems } = readScreens(drawing);
+const css = read('src/client/styles.css');
+const { screens, problems } = readScreens(drawing, css);
 if (problems.length) stop(`${drawingFile}:\n${problems.map((p) => `  ${p}`).join('\n')}`);
 
 const requirements = read('docs/requirements.md');
@@ -84,7 +86,6 @@ const parts = ids.map(
     stop(`${id} isn't in docs/requirements.md and docs/specs yet: write the spec first.`),
 );
 
-const css = read('src/client/styles.css');
 const title = parts.map((p) => p.title).join(', ');
 const files: Record<string, string> = {
   'index.html': mockupPage(parts, screens),

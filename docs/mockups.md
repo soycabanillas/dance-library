@@ -29,11 +29,13 @@ Claude makes one (`/dl-new-feature` and `/dl-change-requirement` point here). Wh
      page, once;
    - `data-go="<id>"` on a button or a link goes to that screen; everything else does nothing when clicked;
    - use the app's own markup and classes: read the page's `.tsx` in `src/client` and copy them. New styles go in a
-     `<style>` and follow `docs/design.md`, with the app's variables as they are (the script checks);
+     `<style>` and follow `docs/design.md`, with the app's variables as they are (the script checks). A
+     colour the app doesn't have yet is a new variable in the drawing's `:root`: name it at the gate;
    - for a change to a screen that exists, draw it as it is now too (`data-title="Now"`), next to the new one;
    - sample data only, in English (`docs/process.md` § 10): no real collections, accounts, videos or links, also when
      the idea came from an issue;
-   - no scripts, frames or remote pictures (the script refuses them): inline SVG or a `data:` address.
+   - no scripts, frames or remote pictures (the script refuses them): inline SVG or a `data:` address. Write characters
+     as they are (`é`, `→`), with only `&amp;`, `&lt;` and `&gt;` by name.
 3. **Make the page:**
    `node scripts/mockup.ts --ids <ID>[,<ID>] --screens <file.html> --out <scratchpad>/mockup-<ID>`. It stops at
    anything wrong in the drawing, runs the privacy check on every file (and removes them if it finds something), and

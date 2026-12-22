@@ -132,25 +132,73 @@ const ENTITIES: Record<string, string> = {
   gt: '>',
   quot: '"',
   apos: "'",
-  nbsp: ' ',
   commat: '@',
   period: '.',
   lowbar: '_',
   hyphen: '-',
   colon: ':',
   sol: '/',
+  nbsp: ' ',
+  ensp: ' ',
+  emsp: ' ',
+  thinsp: ' ',
+  shy: '', // not drawn unless the word breaks there
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  ndash: '–',
+  mdash: '—',
+  hellip: '…',
+  middot: '·',
+  bull: '•',
+  times: '×',
+  larr: '←',
+  rarr: '→',
+  szlig: 'ß',
+  aelig: 'æ',
+  oelig: 'œ',
+  oslash: 'ø',
+  lstrok: 'ł',
 };
+/** `eacute`, `Ntilde`: a letter and its accent, as a combining character. */
+const ACCENTS: Record<string, string> = {
+  grave: '\u0300',
+  acute: '\u0301',
+  circ: '\u0302',
+  tilde: '\u0303',
+  macr: '\u0304',
+  breve: '\u0306',
+  dot: '\u0307',
+  uml: '\u0308',
+  ring: '\u030a',
+  dblac: '\u030b',
+  caron: '\u030c',
+  cedil: '\u0327',
+  ogon: '\u0328',
+};
+
+/** The character a reference names, or undefined for a name it doesn't know. */
+function namedCharacter(name: string): string | undefined {
+  const accent = ACCENTS[name.slice(1)];
+  if (accent) return (name[0]! + accent).normalize('NFC');
+  const c = ENTITIES[name] ?? ENTITIES[name.toLowerCase()];
+  return c !== undefined && /^[A-Z]/.test(name) ? c.toUpperCase() : c;
+}
 
 /** Tags that separate what they hold from its neighbours (cells, paragraphs, items), so they become a space. */
 const BLOCK_TAG =
   /<\/?(?:p|div|li|ul|ol|tr|td|th|table|thead|tbody|h[1-6]|br|pre|blockquote|nav|header|main|button)\b[^>]*>/gi;
 
-/** HTML's character references as text: numeric ones with or without their `;`, and the common named ones. */
+/**
+ * HTML's character references as text: numeric ones with or without their `;`, accented letters and the common named
+ * ones. A name it doesn't know stays as written.
+ */
 export function decodeEntities(html: string): string {
   return html.replace(
     /&(?:#x([0-9a-f]+);?|#(\d+);?|([a-z]+);)/gi,
     (m, hex?: string, dec?: string, name?: string) => {
-      if (name !== undefined) return ENTITIES[name.toLowerCase()] ?? m;
+      if (name !== undefined) return namedCharacter(name) ?? m;
       const code = hex !== undefined ? Number.parseInt(hex, 16) : Number(dec);
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
     },
@@ -161,14 +209,22 @@ export function decodeEntities(html: string): string {
 const shownText = (html: string) =>
   decodeEntities(html.replace(BLOCK_TAG, ' ').replace(/<[^>]*>/g, ''));
 
-/** A whole page on one line, as written and as shown: a browser reads a line break as a space. */
-const onOneLine = (html: string) =>
-  [html, shownText(html)].map((text) => ({ n: 1, text: text.replace(/\s+/g, ' ') }));
+/** A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown. */
+const readings = (html: string) => [html, decodeEntities(html), shownText(html)];
 
 /**
- * Scans a rendered HTML page (`check:privacy --file`) as written, and as the browser shows it, so a term split by
- * escaping (`&amp;`, `&#39;`) or inline markup (`<strong>`) is still found; then the whole page on one line, for a
- * term wrapped over two. Those are reported at the line they end on.
+ * The same readings of a whole page on one line: a browser reads a line break as a space. A mark keeps blocks (cells,
+ * paragraphs) apart, so the end of one and the start of the next don't make a term.
+ */
+const onOneLine = (html: string) =>
+  readings(html.replace(/<br\b[^>]*>/gi, ' ').replace(BLOCK_TAG, (tag) => ` \0 ${tag}`)).map(
+    (text) => ({ n: 1, text: text.replace(/\s+/g, ' ') }),
+  );
+
+/**
+ * Scans a rendered HTML page (`check:privacy --file`) as written, decoded, and as the browser shows it, so a term
+ * split by escaping (`&amp;`, `&#39;`), also in an attribute, or by inline markup (`<strong>`) is still found; then
+ * the whole page on one line, for a term wrapped over two. Those are reported at the line they end on.
  */
 export function scanPage(file: string, html: string, denylist: readonly string[] = []): Finding[] {
   const lines = html.split('\n');
@@ -176,10 +232,7 @@ export function scanPage(file: string, html: string, denylist: readonly string[]
   const found: Finding[] = [];
   for (const f of scanLines(
     file,
-    lines.flatMap((t, i) => [
-      { n: i + 1, text: t },
-      { n: i + 1, text: shownText(t) },
-    ]),
+    lines.flatMap((t, i) => readings(t).map((text) => ({ n: i + 1, text }))),
     denylist,
   ))
     if (!found.some((g) => g.line === f.line && same(f)(g))) found.push(f);

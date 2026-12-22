@@ -1,7 +1,7 @@
 // The spec gate's mockup (docs/mockups.md): a private page that shows the screens a change adds or alters, clickable,
 // in a phone frame and a Mac frame that use the app's real stylesheet, above the requirement and its criteria.
 // Pure; scripts/mockup.ts reads and writes the files. Tests in tests/unit/mockup.test.ts.
-import { checkCss, cssDeclarations } from './design.ts';
+import { checkCss, cssDeclarations, rootVariables } from './design.ts';
 import { escapeHtml, markdownToHtml } from './markdown.ts';
 import { decodeEntities } from './privacy.ts';
 import { removedIds } from './traceability.ts';
@@ -29,22 +29,30 @@ function attributes(tag: string): Map<string, string> {
   return out;
 }
 
+/** A drawing's `<style>` elements, with what they hold. */
+const STYLE = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+
 /** What's wrong with a drawing's own styles: files the page's host blocks, and a look off docs/design.md. */
-function styleProblems(css: string, where: string): string[] {
+function styleProblems(css: string, where: string, appVariables: ReadonlyMap<string, string>) {
   const problems = checkCss('drawing', css).problems.map((p) => p.message);
-  if (/@import|url\((?!\s*['"]?\s*(?:data:|#))/i.test(css))
+  if (/@import|image-set\(|url\((?!\s*['"]?\s*(?:data:|#))/i.test(css))
     problems.push('it loads another file, which the page blocks: use a data: address');
   for (const d of cssDeclarations(css))
-    if (d.property.startsWith('--'))
-      problems.push(`it sets ${d.property}: use the app's variables as they are (docs/design.md)`);
+    if (appVariables.has(d.property))
+      problems.push(`it changes ${d.property}: use the app's variables as they are`);
   return problems.map((p) => `${where}: ${p}`);
 }
 
 /**
  * The screens a drawing holds (elements with `data-screen` and `data-title`) and what's wrong with it. Anything the
- * page's host would block without an error is refused here, and so is a look that breaks docs/design.md.
+ * page's host would block without an error is refused here, and so is a look that breaks docs/design.md. `appCss` is
+ * the app's stylesheet: a drawing may add a variable (a colour the app doesn't have yet), not change one of the app's.
  */
-export function readScreens(html: string): { screens: Screen[]; problems: string[] } {
+export function readScreens(
+  html: string,
+  appCss: string,
+): { screens: Screen[]; problems: string[] } {
+  const appVariables = rootVariables(appCss);
   const screens: Screen[] = [];
   const problems: string[] = [];
   const goes = new Set<string>();
@@ -71,17 +79,23 @@ export function readScreens(html: string): { screens: Screen[]; problems: string
         problems.push(`${name}="…": use data-go="<screen>" to make something clickable`);
       // An SVG picture's address is its href; a link's (`<a href>`) is never followed.
       const loads =
-        /^(src|srcset|poster)$/.test(name) ||
+        /^(src|poster|background)$/.test(name) ||
         (/^(xlink:)?href$/.test(name) && /^<(image|use|feimage)\b/i.test(tag) && value[0] !== '#');
       if (loads && !value.startsWith('data:'))
         problems.push(
           `${name}="${value}" won't load on the page: use a data: address or inline SVG`,
         );
-      if (name === 'style') problems.push(...styleProblems(`x{${value}}`, `style="${value}"`));
+      if (name === 'srcset') problems.push('srcset="…": give one picture, in src');
+      if (name === 'style')
+        problems.push(...styleProblems(`x{${value}}`, `style="${value}"`, appVariables));
     }
   }
-  for (const [, css = ''] of source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi))
-    problems.push(...styleProblems(css, '<style>'));
+  for (const [, css = ''] of source.matchAll(STYLE))
+    problems.push(...styleProblems(css, '<style>', appVariables));
+  // A reference the privacy check can't read, or one a browser reads without its `;`, could hide a name from it.
+  for (const [name] of source.replace(STYLE, '').matchAll(/&[a-z][a-z0-9]*;?/gi))
+    if (decodeEntities(name) === name)
+      problems.push(`${name}: write the character itself (and & as &amp;)`);
   if (!screens.length)
     problems.push(
       'no screens: give each one an element with data-screen="<id>" data-title="<name>"',
@@ -101,7 +115,10 @@ export function stylesFor(css: string, frame: Frame): string {
   );
 }
 
-/** One frame's document: the drawing with the app's styles and the script that switches its screens. */
+/**
+ * One frame's document: the drawing with the app's styles and the script that switches its screens. The drawing's own
+ * styles get their touch rules set like the app's.
+ */
 export function framePage(drawing: string, frame: Frame, title: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -113,7 +130,7 @@ export function framePage(drawing: string, frame: Frame, title: string): string 
 <style>[data-screen][hidden]{display:none!important}[data-go]{cursor:pointer}</style>
 </head>
 <body>
-${drawing.trim()}
+${drawing.trim().replace(STYLE, (css) => stylesFor(css, frame))}
 <script>
 {
   const screens = [...document.querySelectorAll('[data-screen]')];
