@@ -9,7 +9,7 @@
   itself.
 - `BAK-1.3` While it stays plugged in, a new backup starts when the last one is older than 24 hours.
 - `BAK-1.4` "Back up now" starts a backup right away (refused if the drive is missing or a backup is running).
-- Note: when the drive already holds a backup, BAK-6.4 to BAK-6.10 decide first whether any backup may start.
+- Note: when the drive already holds a backup, BAK-6.6 to BAK-6.10 decide first whether any backup may start.
 
 ### BAK-2 — Incremental
 
@@ -27,7 +27,7 @@
 ### BAK-4 — Restore
 
 - `BAK-4.1` **Given** an empty library and a backup, **when** I restore, **then** videos, categories, tags, markers,
-  loops, practice list, trash and settings come back and files are copied.
+  loops, practice list, trash and settings (except the backup drive, BAK-4.8) come back and files are copied.
 - `BAK-4.2` If the backup's database is missing or unreadable, the library is rebuilt from the `video.json` files.
 - `BAK-4.3` Restore is refused if the library already has videos.
 - `BAK-4.4` Also available as `node scripts/restore.ts`.
@@ -36,9 +36,11 @@
   "Restore this backup" button that restores it without typing the folder.
 - `BAK-4.6` If that backup can't be restored (its `backup-manifest.json` is missing, damaged or of a newer format),
   the message says so and asks for another drive or folder, without the button.
-- `BAK-4.7` After a restore, the library counts as the one that made that backup: the next backup to it runs
-  normally, also when the library was rebuilt from the `video.json` files.
-- `BAK-4.8` A drive chosen before restoring stays the chosen one, whatever drive the restored settings name.
+- `BAK-4.7` A restored library gets a new ID of its own and remembers the ID of the backup it came from, so the next
+  backup there runs normally and writes the new ID. The library that made that backup (the old Mac) is then refused
+  there (BAK-6.7), also when the restore used the `video.json` files.
+- `BAK-4.8` A restore doesn't bring back the backup drive: the one chosen in this library before restoring stays
+  chosen; if there was none, none is, and no backup starts until I choose one.
 - `BAK-4.9` Backups made by earlier versions, without a library ID, still restore; and a backup with one keeps
   `formatVersion` 1, so the previous release can restore it.
 
@@ -52,17 +54,20 @@
 - `BAK-6.1` A video in the app trash stays in the backup.
 - `BAK-6.2` Only when it is purged from the trash does the next backup remove its folder.
 - `BAK-6.3` A file moved to the trash by "keep as link only" stays in the backup until purged.
-- `BAK-6.4` **Given** an empty library (no videos, not even in the trash) and a drive whose backup has videos, **then**
-  no backup runs, neither by itself nor with "Back up now", and nothing in that backup changes, also when this
-  library made it.
-- `BAK-6.5` **Given** a library with videos and a drive with another library's backup, **then** no backup runs, neither
-  by itself nor with "Back up now", and nothing in that backup changes.
-- `BAK-6.6` In that case Settings › Backup says that the backup there is another library's, with its number of videos
-  and its date (when known), and asks for another drive or folder.
-- `BAK-6.7` A backup is this library's when both have the same library ID: made at the library's first backup, kept in
-  its database and written in `backup-manifest.json` (`libraryId`).
-- `BAK-6.8` When the backup or the library has no ID yet (made before 1.3.0, or after going back to an older release),
-  the backup is this library's if they share at least one video; the next backup then writes the ID.
-- `BAK-6.9` A folder without a backup, or whose backup has no videos, is free: any library can back up there.
-- `BAK-6.10` While BAK-6.4 or BAK-6.5 holds, "Back up now" is disabled, and the stopped backup doesn't count as a
-  failed run or as the last backup (BAK-5).
+- `BAK-6.4` When a video is purged, the library keeps its ID for good, and each drive's next backup removes the folders
+  of those IDs. A video folder the library doesn't know and didn't purge stays in the backup.
+- `BAK-6.5` **Given** a library whose videos were all purged, **when** its own backup runs, **then** their folders leave
+  the backup, like any other deletion.
+- `BAK-6.6` Every library has an ID from the start: made with the library, or at the first start of 1.3.0. Each backup
+  writes it in `backup-manifest.json` (`libraryId`).
+- `BAK-6.7` **Given** a drive whose backup has another library's ID (not this one's, nor one it was restored from,
+  BAK-4.7; BAK-6.8 has the one exception), **then** no backup runs, neither by itself nor with "Back up now", and
+  nothing in that backup changes, however many videos either of them has.
+- `BAK-6.8` When the backup has no ID (made before 1.3.0, or a first backup cut short), or this library never wrote its
+  ID in a backup (just updated, or its database went back to an older copy), the backup is this library's only if they
+  share at least one video; that backup then writes the ID.
+- `BAK-6.9` When a library with videos is refused, Settings › Backup says that the backup there is another library's,
+  with its number of videos and its date (when known), that a library restored on another Mac may have taken it over,
+  and asks for another drive or folder. An empty library gets BAK-4.5 or BAK-4.6 instead.
+- `BAK-6.10` While a drive is refused, "Back up now" is disabled, and the stopped backup doesn't count as a failed run or
+  as the last backup (BAK-5).
