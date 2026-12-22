@@ -1,13 +1,16 @@
 // Renders docs/working-with-claude.md as one standalone HTML page, for the private Claude page the user bookmarks
-// (docs/process.md § 10). The page's slug and the hash of what it was made from (the guide, this script and the
-// converter) are kept outside the repository, in <git common dir>/info/artifact-pages.json, shared by every worktree.
+// (docs/process.md § 10). Its relative links open the documents on GitHub: their address comes from `origin`, never from
+// the repository's files. The page's slug and the hash of what it was made from (the guide, this script and the
+// ones it uses) are kept outside the repository, in <git common dir>/info/artifact-pages.json, shared by every worktree.
 //   node scripts/render-guide.ts --out <file.html>   writes the page; prints the source hash and whether the
 //                                                     published page is stale (its sources changed since)
 //   node scripts/render-guide.ts --record <slug>      records the slug and the current hash after publishing
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { escapeHtml, markdownToHtml } from './lib/markdown.ts';
 import { GUIDE, guideHash, pagesFile, readPages, recordPage } from './lib/pages.ts';
+import { repositoryLink, repositoryUrl } from './lib/repo-links.ts';
 
 const root = join(import.meta.dirname, '..');
 const md = readFileSync(join(root, GUIDE), 'utf8');
@@ -38,10 +41,19 @@ if (!out) {
   process.exit(2);
 }
 
+const git = (...args: string[]) =>
+  execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
+
 let converted: ReturnType<typeof markdownToHtml>;
 try {
+  const repository = repositoryUrl(git('remote', 'get-url', 'origin'));
+  if (!repository)
+    throw new Error("origin isn't a GitHub repository, so its links have no address.");
+  const tracked = git('ls-files', '-z').split('\0').filter(Boolean);
   // The title becomes the page's header; a blank line in its place keeps the guide's line numbers in errors.
-  converted = markdownToHtml(md.replace(/^# .*\n/, '\n'));
+  converted = markdownToHtml(md.replace(/^# .*\n/, '\n'), (href) =>
+    repositoryLink(repository, GUIDE, href, tracked),
+  );
 } catch (e) {
   console.error(`The guide can't be made into a page: ${(e as Error).message}`);
   process.exit(1);
@@ -59,7 +71,7 @@ const page = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<meta name="claude:search" content="A one-page guide to asking Claude for changes to a personal swing dance video app: which project skill to start for each situation, copy-paste request templates, what to check at the spec and merge gates, reviewing a pull request from a phone, and what never to do. Dark pages with amber accents, a row of section links and copy buttons on every template.">
+<meta name="claude:search" content="A one-page guide to asking Claude for changes to a personal swing dance video app: which project skill to start for each situation, copy-paste request templates, what to check at the spec and merge gates, reviewing a pull request from a phone, and what never to do. Dark pages with amber accents, a row of section links, copy buttons on every template and links to the project's documents.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#faf8ff,#15121f);--panel:light-dark(#efeaf8,#1f1b2e);--line:light-dark(#d9d0ea,#3a3355);--ink:light-dark(#1b1630,#f1edf9);--muted:light-dark(#5b5275,#a89fc2);--accent:light-dark(#8a5a00,#f5b942);--link:light-dark(#1f5fa8,#7cc4ff)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}

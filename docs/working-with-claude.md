@@ -1,7 +1,7 @@
 # Working with Claude on Dance Library
 
 How to ask Claude for a change and what to check at each stop. Open it before you start a session. The rules behind
-it are in `docs/process.md`; the step-by-step procedures in `docs/runbook.md`.
+it are in [docs/process.md](process.md); the step-by-step procedures in [docs/runbook.md](runbook.md).
 
 ## 1. Start a session
 
@@ -23,7 +23,8 @@ environment does that for you, so a new session is one click.
   session in the sidebar: a rewind or `/clear` keeps them all, whatever branch or pull request the session is on
   (in a terminal, they belong to the folder). In the Code tab, after a rewind or `/clear` the button is gone until your next message;
   type `/notes` to bring it back without Claude answering. It is a
-  plug-in in `.claude/skills/session-notes/` (its README has the limits).
+  plug-in in [.claude/skills/session-notes/](../.claude/skills/session-notes/) (its
+  [README](../.claude/skills/session-notes/README.md) has the limits).
 
 The labels can move between app versions; the steps stay the same.
 
@@ -221,14 +222,15 @@ Keep `max` effort for something a `high` attempt couldn't solve.
 
 ## 8. Where things are
 
-Read them in the project folder on the Mac, `~/Developer/DanceVideos`, or in the GitHub app on the phone: repository
-`dance-library` › **Code** › `docs`.
+On this guide's private page, the links open the documents on GitHub (signed in to your account: the repository is
+private). You can also read them in the project folder on the Mac, `~/Developer/DanceVideos`, or in the GitHub app on
+the phone: repository `dance-library` › **Code** › `docs`.
 
-- `docs/runbook.md`: every procedure, step by step.
-- `docs/process.md`: the rules (gates, versions, deploy, compatibility, privacy).
-- `docs/requirements.md` and `docs/specs/`: what the app does, and how each piece is checked.
-- `docs/architecture.md`: how the code is built, the layer rules lint checks, and recipes for the usual changes.
-- `docs/design.md`: how the app looks: colours, spacing, type and touch sizes.
-- `docs/testing.md`: how the app is tested: unit, integration, E2E and screenshot tests.
-- `docs/mockups.md`: how Claude makes the spec gate's mockup.
-- `CHANGELOG.md`: what changed in each version.
+- [docs/runbook.md](runbook.md): every procedure, step by step.
+- [docs/process.md](process.md): the rules (gates, versions, deploy, compatibility, privacy).
+- [docs/requirements.md](requirements.md) and [docs/specs/](specs/): what the app does, and how each piece is checked.
+- [docs/architecture.md](architecture.md): how the code is built, the layer rules lint checks, and recipes for the usual changes.
+- [docs/design.md](design.md): how the app looks: colours, spacing, type and touch sizes.
+- [docs/testing.md](testing.md): how the app is tested: unit, integration, E2E and screenshot tests.
+- [docs/mockups.md](mockups.md): how Claude makes the spec gate's mockup.
+- [CHANGELOG.md](../CHANGELOG.md): what changed in each version.

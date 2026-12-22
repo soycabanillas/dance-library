@@ -28,18 +28,21 @@ export function slugify(text: string): string {
 
 const UNESCAPE: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
 
+const unescapeHtml = (s: string) =>
+  s.replace(/&(amp|lt|gt|quot|#39);/g, (_m, e: string) => UNESCAPE[e]!);
+
 /** HTML made by `inline` → the text it shows: tags removed, escapes undone. */
-function plainText(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, '')
-    .replace(/&(amp|lt|gt|quot|#39);/g, (_m, e: string) => UNESCAPE[e]!);
-}
+const plainText = (html: string) => unescapeHtml(html.replace(/<[^>]+>/g, ''));
+
+/** A relative link's address → its whole address, or null when it has none. */
+export type LinkTo = (href: string) => string | null;
 
 /**
- * Inline Markdown of one already-joined paragraph. Links to `#anchors` and `https://` stay links; any other address
- * (a repository file: the page lives outside the repository) is named as code after the link's text.
+ * Inline Markdown of one already-joined paragraph. Links to `#anchors` and `https://` stay links, and so does one
+ * `linkTo` gives a whole address for (a repository file: the page lives outside the repository); any other address is
+ * named as code after the link's text.
  */
-export function inline(src: string): string {
+export function inline(src: string, linkTo: LinkTo = () => null): string {
   const codes: string[] = [];
   let s = src.replace(/`([^`]+)`/g, (_m, c: string) => {
     codes.push(`<code>${escapeHtml(c)}</code>`);
@@ -53,6 +56,8 @@ export function inline(src: string): string {
       if (href.includes('\uE000')) return text; // code in an address: not a link this page can follow
       if (href.startsWith('#')) return `<a href="#${slugify(href.slice(1))}">${text}</a>`;
       if (/^https:\/\//.test(href)) return `<a href="${href}" rel="noreferrer">${text}</a>`;
+      const whole = linkTo(unescapeHtml(href));
+      if (whole) return `<a href="${escapeHtml(whole)}" rel="noreferrer">${text}</a>`;
       return text === href ? `<code>${href}</code>` : `${text} (<code>${href}</code>)`;
     },
   );
@@ -69,7 +74,12 @@ interface Item {
   text: string[];
 }
 
-function renderList(items: Item[], start: number, indent: number): [string, number] {
+function renderList(
+  items: Item[],
+  start: number,
+  indent: number,
+  linkTo?: LinkTo,
+): [string, number] {
   const first = items[start]!.number;
   const ordered = first !== undefined;
   let html = !ordered ? '<ul>' : first === 1 ? '<ol>' : `<ol start="${first}">`;
@@ -79,18 +89,18 @@ function renderList(items: Item[], start: number, indent: number): [string, numb
     // `-` followed by `1.` at the same depth starts another list, of the other kind.
     if (it.indent === indent && (it.number !== undefined) !== ordered) break;
     if (it.indent > indent) {
-      const [sub, next] = renderList(items, i, it.indent);
+      const [sub, next] = renderList(items, i, it.indent, linkTo);
       html = html.replace(/<\/li>$/, `${sub}</li>`);
       i = next;
       continue;
     }
-    html += `<li>${inline(it.text.join(' '))}</li>`;
+    html += `<li>${inline(it.text.join(' '), linkTo)}</li>`;
     i++;
   }
   return [html + (ordered ? '</ol>' : '</ul>'), i];
 }
 
-function renderTable(rows: string[]): string {
+function renderTable(rows: string[], linkTo?: LinkTo): string {
   const cells = (r: string) =>
     r
       .trim()
@@ -99,13 +109,13 @@ function renderTable(rows: string[]): string {
       .map((c) => c.trim().replace(/\\\|/g, '|'));
   const [head, , ...body] = rows;
   const th = cells(head!)
-    .map((c) => `<th>${inline(c)}</th>`)
+    .map((c) => `<th>${inline(c, linkTo)}</th>`)
     .join('');
   const trs = body
     .map(
       (r) =>
         `<tr>${cells(r)
-          .map((c) => `<td>${inline(c)}</td>`)
+          .map((c) => `<td>${inline(c, linkTo)}</td>`)
           .join('')}</tr>`,
     )
     .join('');
@@ -122,7 +132,7 @@ export interface Heading {
 }
 
 /** Converts a Markdown document. Returns the HTML and its headings (for a table of contents). */
-export function markdownToHtml(md: string): { html: string; headings: Heading[] } {
+export function markdownToHtml(md: string, linkTo?: LinkTo): { html: string; headings: Heading[] } {
   // Every kind of line end becomes `\n`, so no line holds a break the patterns below can't see.
   const lines = md.replace(/\r\n?|[\u2028\u2029]/g, '\n').split('\n');
   // A fence line opens or closes code everywhere below (the parser treats every such line as one), so this sees
@@ -163,7 +173,7 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     if (h) {
       const level = h[1]!.length;
-      const text = inline(h[2]!);
+      const text = inline(h[2]!, linkTo);
       const base = slugify(plainText(text).trim());
       let id = base;
       for (let n = 1; used.has(id); n++) id = `${base}-${n}`;
@@ -176,14 +186,14 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
     if (/^\|/.test(line) && i + 1 < lines.length && /^\|\s*:?-/.test(lines[i + 1]!)) {
       const rows: string[] = [];
       while (i < lines.length && /^\|/.test(lines[i]!)) rows.push(lines[i++]!);
-      out.push(renderTable(rows));
+      out.push(renderTable(rows, linkTo));
       continue;
     }
     if (/^>\s?/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^>\s?/.test(lines[i]!))
         body.push(lines[i++]!.replace(/^>\s?/, ''));
-      out.push(`<blockquote>${markdownToHtml(body.join('\n')).html}</blockquote>`);
+      out.push(`<blockquote>${markdownToHtml(body.join('\n'), linkTo).html}</blockquote>`);
       continue;
     }
     if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
@@ -202,7 +212,7 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
       }
       // A later item less indented than the first starts another list, so nothing is dropped.
       for (let k = 0; k < items.length;) {
-        const [html, next] = renderList(items, k, items[k]!.indent);
+        const [html, next] = renderList(items, k, items[k]!.indent, linkTo);
         out.push(html);
         k = next;
       }
@@ -216,7 +226,7 @@ export function markdownToHtml(md: string): { html: string; headings: Heading[] 
       !/^(#{1,4}\s|\s*```|\||>|\s*([-*]|\d+\.)\s)/.test(lines[i]!)
     )
       para.push(lines[i++]!.trim());
-    out.push(`<p>${inline(para.join(' '))}</p>`);
+    out.push(`<p>${inline(para.join(' '), linkTo)}</p>`);
   }
   return { html: out.join('\n'), headings };
 }

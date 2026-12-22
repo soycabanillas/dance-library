@@ -33,9 +33,9 @@ to and starts the right skill with your words.
   the spec and merge gates, reviewing a PR from the phone, models and parallel sessions (their browser tests take
   turns: fixed ports), and what never to do.
 - The same guide is a **private page** in Claude that you can bookmark on the phone. After every merge, Claude
-  updates it when it's out of date (`/dl-deploy`): the guide, the script that makes the page or its Markdown
-  converter changed since the page was made, or an earlier update failed. The page's address is kept on this Mac
-  only, outside the repository (`.git/info/artifact-pages.json`).
+  updates it when it's out of date (`/dl-deploy`): the guide or the scripts that make the page changed since
+  it was made, or an earlier update failed. Its links open the documents on GitHub, signed in to your account.
+  The page's address is kept on this Mac only, outside the repository (`.git/info/artifact-pages.json`).
 
 ## 1. Build
 
@@ -128,9 +128,10 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
    - **health checks:** the app answers, shows the new version and commit, the phone files load, no errors in the
      log;
    - the version is **tagged** (`v1.2.0`) and the issue closed.
-3. **The guide's private page:** if it's out of date (the guide, the script that makes the page or its converter
+3. **The guide's private page:** if it's out of date (the guide or the scripts that make the page
    changed, or an earlier update failed), Claude checks the page for personal data and updates it. A problem there,
-   such as an HTML comment in the guide, which the page refuses, is reported and never undoes the deploy.
+   such as an HTML comment in the guide or a link to a document that isn't there, which the page refuses, is
+   reported and never undoes the deploy.
 4. What you see: Claude reports the version now running, and the guide page's link when it was updated. On the
    phones, the new version arrives the next time you open the app; Diagnostics (in the menu) shows the version on each
    device.
