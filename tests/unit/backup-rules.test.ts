@@ -43,6 +43,34 @@ describe('backup rules', () => {
     expect(isBackedUpFile('.DS_Store')).toBe(false);
   });
 
+  it('BAK-2.4: a copy on FAT32, which keeps times in steps of 2 seconds, is not copied again', () => {
+    const at = (mtimeMs: number) => ({ size: 10, mtimeMs });
+    expect(needsCopy(at(1_750_000_001_995), at(1_750_000_000_000))).toBe(false); // rounded down
+    expect(needsCopy(at(1_750_000_000_005), at(1_750_000_002_000))).toBe(false); // or up
+    expect(needsCopy(at(1_750_000_002_100), at(1_750_000_000_000))).toBe(true);
+    expect(needsCopy({ size: 11, mtimeMs: 1_750_000_001_995 }, at(1_750_000_000_000))).toBe(true);
+  });
+
+  it('BAK-2.4: a clock change, which moves the times on a FAT32 drive by an hour, copies nothing', () => {
+    const at = (mtimeMs: number) => ({ size: 10, mtimeMs });
+    const hour = 3_600_000;
+    expect(needsCopy(at(1_750_000_001_995), at(1_750_000_000_000 - hour))).toBe(false);
+    expect(needsCopy(at(1_750_000_001_995), at(1_750_000_000_000 + hour))).toBe(false);
+    expect(needsCopy(at(1_750_000_000_000), at(1_750_000_000_000 + hour / 2))).toBe(true);
+    expect(needsCopy(at(1_750_000_000_000), at(1_750_000_000_000 + 2 * hour))).toBe(true);
+    expect(needsCopy({ size: 11, mtimeMs: 0 }, at(hour))).toBe(true);
+  });
+
+  it('BAK-2.1, BAK-2.4: on a drive that keeps exact times, a file changed 2 seconds or an hour later is copied', () => {
+    const at = (mtimeMs: number) => ({ size: 10, mtimeMs });
+    const copied = 1_750_000_000_123; // not on a step of 2 seconds, so not FAT32
+    expect(needsCopy(at(copied + 900), at(copied))).toBe(false);
+    expect(needsCopy(at(copied + 1500), at(copied))).toBe(true);
+    expect(needsCopy(at(copied + 3_600_000), at(copied))).toBe(true);
+    expect(needsCopy(at(copied + 3_601_000), at(copied))).toBe(true);
+    expect(needsCopy(at(1_750_000_002_500), at(1_750_000_001_000))).toBe(true); // an odd second
+  });
+
   it('BAK-5.2: warning after 7 days without a backup, or never backed up with videos', () => {
     expect(backupWarning(null, 0, now)).toBe(false);
     expect(backupWarning(null, 3, now)).toBe(true);
