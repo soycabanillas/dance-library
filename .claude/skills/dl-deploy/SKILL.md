@@ -14,7 +14,8 @@ library (`~/Movies/Dance Library`), and only through the scripts below.
 ## 1. Merge
 
 1. `npm run check:pr -- <N>`: open, not a draft, CI green for the PR's last commit, the independent review
-   (`/dl-review`) covers that commit, and "Left for later" says "Nothing" or names its issues. If not, tell the user what's missing and stop (or finish the review first).
+   (`/dl-review`) covers that commit, and "Left for later" says "Nothing" or lists its issues. If not, tell the
+   user what's missing and stop (or finish the review first).
    Also `sh scripts/gh.sh pr view <N> --json mergeable,headRefOid`: mergeable; note the head `H`.
 2. `sh scripts/gh.sh pr merge <N> --squash --match-head-commit <H>` (the guard runs the same readiness check, then
    Claude Code asks the user to allow it; GitHub refuses if the head moved). The squash commit's message is the PR's

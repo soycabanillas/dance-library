@@ -193,7 +193,7 @@ Then go back to Claude and say **merge**. Merging from the GitHub app skips the 
 | A quick lookup ("which version runs on the Mac?")       | Haiku  | low                                                 |
 
 `/dl-review` picks its own reviewers: the rules reviewer runs on a model other than the session's (Fable; Opus when
-the session itself runs on Fable).
+the session itself runs on Fable; Sonnet if neither can be).
 Keep `max` effort for something a `high` attempt couldn't solve.
 
 - **Parallel sessions:** one session per change, each in its own worktree (the environment does that). Two sessions

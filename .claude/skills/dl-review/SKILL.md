@@ -1,6 +1,6 @@
 ---
 name: dl-review
-description: Independent review of a Dance Library pull request before the merge gate, following docs/process.md § 6 (item 11 and "What happens to the findings"). Starts fresh reviewers that did not write the code - a rules reviewer on a model other than the session's (Fable, or Opus when the session runs on Fable) for every PR and, when the PR has code, the built-in /code-review in its own subagent - which post their raw findings on the PR. The building session then fixes every serious finding the PR caused and has the fix reviewed, puts what is left in a GitHub issue, and lists each finding in the PR description with the reviewed commit. Use from every build skill once npm run verify passed and every commit is pushed, before asking for "merge", or on /dl-review <PR number>.
+description: Independent review of a Dance Library pull request before the merge gate, following docs/process.md § 6 (item 11 and "What happens to the findings"). Starts fresh reviewers that did not write the code - a rules reviewer on a model other than the session's (the first of Fable, Opus and Sonnet that isn't the session's own) for every PR and, when the PR has code, the built-in /code-review in its own subagent - which post their raw findings on the PR. The building session then fixes every serious finding the PR caused and has the fix reviewed, puts what is left in a GitHub issue, and lists each finding in the PR description with the reviewed commit. Use from every build skill once npm run verify passed and every commit is pushed, before asking for "merge", or on /dl-review <PR number>.
 ---
 
 # Independent review
@@ -45,12 +45,13 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
 ## 1. Rules reviewer (every PR)
 
 - Agent tool: `subagent_type: "general-purpose"`, description `Rules review PR <N>`, and a **model other than this
-  session's** (the user's choice): **`model: "fable"`**; **`model: "opus"`** when this session itself runs on Fable,
-  or when Fable can't be used (its limit is used up: tell the user, who may prefer to wait). The same model for
-  every round of a PR when it can be.
+  session's** (the user's choice): the first of **`"fable"`, `"opus"` and `"sonnet"`** that isn't this session's own
+  model and can be used. So `"fable"` normally; `"opus"` when this session runs on Fable; and when Fable's limit is
+  used up, `"opus"`, or `"sonnet"` if this session runs on Opus (tell the user, who may prefer to wait for Fable).
+  The same model for every round of a PR when it can be.
 - Prompt: the text of `.claude/skills/dl-review/reviewer-brief.md` with its `{{…}}` placeholders filled in:
   `{{PR}}`, `{{HEAD}}` (full sha), `{{BASE}}`, `{{WORKTREE}}` (the reviewers' checkout above), `{{IDS}}` (the
-  requirement IDs from the PR title, or "none"), `{{KIND}}` (docs-only or code), `{{MODEL}}` (Fable or Opus). Drop
+  requirement IDs from the PR title, or "none"), `{{KIND}}` (docs-only or code), `{{MODEL}}` (Fable, Opus or Sonnet). Drop
   the file's first comment. Add nothing else.
 - It reads the repository at `{{WORKTREE}}` without changing it and posts its raw findings on the PR as a comment
   whose first line is `<!-- dl-review:rules:<H> -->` and whose second line starts with `**Rules review**`. The merge
@@ -101,7 +102,8 @@ answer.
 - How bad: `serious` (rules reviewer) and `important` (`/code-review`) are **serious**; `nit` is **small**. In a PR
   whose earlier rounds were under the old words, `blocking` and `should` are serious. Don't dig out the nits
   `/code-review` leaves out of its result.
-- Whose: `older` (rules reviewer) and `pre_existing` (`/code-review`) are **older**; everything else is **this PR's**.
+- Whose: `older` (rules reviewer) and `pre_existing` (`/code-review`) are **older**; everything else is **this
+  PR's**, also when you think `main` had it. A `pre_existing` finding is serious and older.
 
 **Each finding:**
 
@@ -114,16 +116,21 @@ answer.
      app), push, wait for CI. In #4 to #70, about 7 in 10 serious findings after the first round came from fix
      commits, many pushed minutes after the review.
 - **Small, this PR's:** fix it in the same commit as the serious ones. In a round with nothing serious, either fix
-  that round's small findings in **one** last commit (it gets its delta review, and small findings of that review
-  aren't fixed), or leave them. One you leave is dropped with a reason (nothing needs changing) or goes to the issue.
+  that round's small findings in **one** last commit, or leave them. That commit gets its delta review: small
+  findings of that review aren't fixed, and a serious one is fixed like any other (the rounds go on, and that
+  review counts as one). A small finding you leave goes to the issue.
 - **Older:** no fix here. It goes to an issue.
 - **The user's to decide:** a fix that needs a new or changed acceptance criterion, a choice between behaviours they
   would notice, or the kind of change (fix or requirement change). Ask at once, in one message for the whole round,
   with the criterion's words as you'd write them, and go on with the fixes that don't depend on the answer. The
   criterion goes into the spec after their OK.
-- **False alarm** (the finding is wrong, or older though the reviewer didn't say so): write why in the description,
-  with the test or the lines that show it. The merge-gate message names each serious finding you answered this way.
+- **False alarm** (the finding is wrong: nothing needs changing): write why in the description, with the test or
+  the lines that show it. A serious finding answered this way needs the rules reviewer's check of your reason, and
+  the merge-gate message names it. If the reviewer reports the finding again, it stands: fix it.
 - **About the description only:** edit the description. No commit, no round.
+
+**Before each further round, write this round's answers into the description's review section** (step 5), so the
+rules reviewer can check each "Not fixed" reason against the code.
 
 **Rounds:**
 
@@ -135,8 +142,11 @@ answer.
 - **The review ends** with the first round that finds nothing serious of this PR's.
 - **The fourth round still finds one:** stop before fixing it and ask the user how to go on. Say what each round
   found (counts), what keeps coming and why, the three ways on (keep fixing, take the unstable part out of the PR,
-  build it another way) and which you recommend. Then do what they say.
+  build it another way) and which you recommend. Then do what they say; after "keep fixing", ask again after each
+  later round that still finds one.
 - A clean merge of `main`, or of the PR this one is stacked on, gets the rules reviewer alone and isn't a round.
+- **A serious finding answered as a false alarm, with no round to follow:** run the rules reviewer once more at the
+  same head, with `{{BASE}}` = `{{HEAD}}`. It has no new commits to read, only your answers. This isn't a round.
 
 **What's left goes into an issue, before the merge gate:**
 
@@ -145,20 +155,22 @@ answer.
   where, in your words, and which round found it. Nothing personal in it (§ 10).
 - An older serious bug gets its own issue (`--label bug`), so `/dl-fix-bug <number>` can start from it. If it needs
   a criterion, say so in it: it will be a `/dl-change-requirement`.
-- Nothing left: no issue.
+- Nothing left: no issue. So each finding ends in one of three ways: fixed, answered as a false alarm, or in an
+  issue.
 
 ## 5. Record it in the PR
 
 - Fill in the description's `## Independent review` section (`.github/pull_request_template.md`), then
   `sh scripts/gh.sh pr edit <N> --body-file <file>`:
   - `Reviewed commit: <H>`: the head the last review covered; it must be the PR's head.
-  - `Reviewers:` rules (Fable or Opus, fresh subagent); bugs (`/code-review <level>`, fresh subagent) or "not run
+  - `Reviewers:` rules (the model, fresh subagent); bugs (`/code-review <level>`, fresh subagent) or "not run
     (docs only)".
   - One line per finding, by round: what it said (short), `serious` or `small`, `older` if so, then one of
-    **Fixed in `<sha>`**, **Later: #<issue>**, **Not fixed: <why nothing needs changing, or why it's a false
-    alarm>**, **Asked: <the user's answer>**. "No findings" when there were none.
-- Fill in `## Left for later`: "Nothing.", or one line per issue (`- #12: what it holds`). The merge check refuses
-  an item that names no issue.
+    **Fixed in `<sha>`**, **Later: #<issue>**, **Not fixed: <why it's a false alarm>**, **Asked: <the user's
+    answer>**. "No findings" when there were none.
+- Fill in `## Left for later`: "Nothing.", or a list with one entry per issue (`- #12: what it holds`). The merge
+  check refuses an entry that names no issue, a line that isn't a list entry, and a line that starts with `Issue:`
+  (the deploy closes the issues named that way).
 - `npm run check:pr -- <N>` must pass; it prints the head it checked. The merge names that head
   (`--match-head-commit <H>`, `/dl-deploy`), so nothing pushed later can slip in. Then go back to the build skill's
   merge gate, and tell the user the counts: found, fixed, left (with the issue numbers), and each serious finding

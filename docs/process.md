@@ -167,8 +167,8 @@ A change is done, and its PR can ask for "merge", when all of these hold. The PR
 The session that wrote a change doesn't judge it alone. Before every merge gate, `/dl-review` starts reviewers
 that get only the PR, the repository and the rules, never the building conversation:
 
-- a **rules reviewer** on every PR, on a model other than the session's (Fable; Opus when the session itself runs
-  on Fable, or when Fable can't be used), following
+- a **rules reviewer** on every PR, on a model other than the session's (the first of Fable, Opus and Sonnet that
+  isn't the session's own and can be used), following
   `.claude/skills/dl-review/reviewer-brief.md`: correctness, spec ↔ tests ↔ code, the architecture rules, the look
   and the text, compatibility (§ 9), privacy (§ 10), versions (§ 7), docs and skills up to date, and the
   description against the diff;
@@ -183,12 +183,14 @@ only the rules reviewer and isn't a round.
 
 The reviewer gives each finding two labels. The session that built the change never lowers them.
 
-- **How bad:** _serious_ (the app or a tool would do something wrong, lose or show wrong data, break a rule of this
-  document, or a test checks nothing) or _small_ (wording, comments, tidiness). The rules reviewer writes `serious`
-  or `nit`; `/code-review` writes `important` or `nit`.
+- **How bad:** _serious_ (the app or a tool would do something wrong, lose or show wrong data; a rule of this
+  document or of `CLAUDE.md` is broken, which includes a doc or skill that now says something untrue; a test was
+  weakened or checks nothing; personal data) or _small_ (wording, comments, tidiness: nothing goes wrong if it
+  stays). The rules reviewer writes `serious` or `nit`; `/code-review` writes `important` or `nit`.
 - **Whose:** _this PR's_ (in what it adds or changes, or something that worked on `main` and no longer does) or
-  _older_ (`main` has the same problem without this PR; the rules reviewer writes `older`, `/code-review`
-  `pre_existing`). When unsure, it is this PR's.
+  _older_ (`main` has the same problem without this PR; the rules reviewer writes `older`, and `/code-review`
+  writes `pre_existing`, which counts as serious and older). A finding the reviewer didn't mark as older is this
+  PR's.
 
 Then:
 
@@ -196,20 +198,22 @@ Then:
    doesn't ask you whether to fix it.
 2. **Small and this PR's:** fixed along with the serious ones. After a round with nothing serious, Claude may fix
    that round's small findings in one last commit, which gets its review. Small findings of that last review aren't
-   fixed.
+   fixed; a serious one is fixed like any other, and the rounds go on. A small finding that isn't fixed goes to an
+   issue.
 3. **Older:** not fixed in this PR. It goes to an issue.
 4. **Yours to decide:** when a fix needs a new or changed acceptance criterion, or a choice between behaviours you
    would notice, Claude asks you at once, in one message, and goes on with the other fixes meanwhile.
-5. **False alarm:** when Claude thinks a finding is wrong, or older though the reviewer didn't say so, it writes
-   why in the description, with the test or the lines that show it. The merge-gate message names each serious
-   finding answered this way.
+5. **False alarm:** when a finding is wrong (nothing needs changing), Claude writes why in the description, with
+   the test or the lines that show it. For a serious finding, the rules reviewer checks that reason, in the next
+   round or in a pass of its own; if it reports the finding again, the finding stands. The merge-gate message names
+   each serious finding answered this way.
 6. **Rounds:** the first reviews the whole PR, and each later one only the commits since. The review ends with the
    first round that finds nothing serious of this PR's. If the fourth round still finds one, Claude stops and asks
    you how to go on: keep fixing, take the unstable part out of the PR, or build it another way. It says which it
-   recommends.
-7. **Nothing is lost:** before the merge gate, everything not fixed is in a GitHub issue (§ 4), and the
-   description's "Left for later" names the issues or says "Nothing". `npm run check:pr` refuses anything else
-   (§ 11, note 5).
+   recommends. If you say "keep fixing", it asks again after each later round that still finds one.
+7. **Nothing is lost:** a finding ends in one of three ways: fixed, answered as a false alarm (5), or in a GitHub
+   issue (§ 4). Before the merge gate, the description's "Left for later" lists the issues or says "Nothing";
+   `npm run check:pr` refuses anything else (§ 11, note 5).
 
 At the merge gate you get the counts (found, fixed, left in which issue) and no question about whether to fix
 something.
@@ -365,8 +369,11 @@ asks you to allow the merge.
   - a clean merge of commits already on `main` or the PR's base counts as nothing; a merge's own edits (conflict
     fixes) and a merge of any other branch count.
 - **Docs-only** (the rules review alone) needs GitHub's file list and git to agree that only Markdown changed.
-- **"Left for later"** in the description says "Nothing", or each of its items names an issue (`#12`): § 6 ›
-  What happens to the findings. Without that section, or with an item that names none, the merge is refused.
+- **"Left for later"** in the description says "Nothing", or is a list whose every entry names an issue
+  (`- #12: what it holds`): § 6 › What happens to the findings. Without that section, with an entry that names
+  none, or with a line that isn't a list entry, the merge is refused; so is a line there that starts with `Issue:`,
+  which the deploy would take for an issue to close. The check reads the words: it can't tell whether a number is
+  an issue or an open one, nor read a sub-entry apart from the entry above it.
 - **The merge names the checked head** (`--match-head-commit <sha>`), so a commit pushed while you approve can't be
   merged. It goes through `scripts/gh.sh` of the folder the command runs in, the folder whose PR the check reads;
   the script ignores `GH_REPO`.

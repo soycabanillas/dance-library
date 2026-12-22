@@ -27,15 +27,14 @@ Issue: #<!-- number, or "none" -->
      findings are the PR's comments. -->
 
 Reviewed commit: <sha>
-Reviewers: rules (Fable or Opus, fresh subagent); bugs (`/code-review <level>`, fresh subagent) or "not run (docs only)"
+Reviewers: rules (<model>, fresh subagent); bugs (`/code-review <level>`, fresh subagent) or "not run (docs only)"
 
 <!-- One line per finding, by round: what it said, serious or small, older if so, then "Fixed in <sha>",
-     "Later: #<issue>", "Not fixed: <why nothing needs changing, or why it's a false alarm>" or
-     "Asked: <your answer>". Or "No findings." -->
+     "Later: #<issue>", "Not fixed: <why it's a false alarm>" or "Asked: <your answer>". Or "No findings." -->
 
 ## Left for later
 
-<!-- "Nothing." or one line per issue: "- #12: what it holds". The merge check refuses an item without an issue. -->
+<!-- "Nothing." or a list with one entry per issue: "- #12: what it holds". The merge check refuses anything else. -->
 
 ## Definition of done (docs/process.md § 6)
 

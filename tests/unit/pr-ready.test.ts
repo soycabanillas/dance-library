@@ -19,6 +19,7 @@ import {
   type GhRunner,
   type PrFacts,
 } from '../../scripts/lib/pr-ready.ts';
+import { releasedIssues } from '../../scripts/lib/release.ts';
 
 const HEAD = 'abcdef1234567890abcdef1234567890abcdef12';
 const BASE = { name: 'main', oid: '9999999999999999999999999999999999999999' };
@@ -206,26 +207,62 @@ describe('PR readiness: what is left for later is in an issue', () => {
       expect(later(text)).toBeNull();
   });
 
-  it('accepts items that each name an issue, also wrapped over lines and with sub-items', () => {
+  it('accepts a list whose entries each name an issue, also wrapped and with sub-entries', () => {
     expect(
       later('- #12: small points of the last round\n- #15: an older bug in the player'),
     ).toBeNull();
     expect(later('- Small points of the last round, which nobody\n  needs today: #12')).toBeNull();
     expect(later('- #12: the last round\n  - a line wrapped badly\n  - a comment')).toBeNull();
-    expect(later('The last round left small points: #12.\n\nAn older bug is #15.')).toBeNull();
+    expect(later('- #12: one\n\n- #15: two')).toBeNull();
     expect(later('1. #12: one\n2. #15: two')).toBeNull();
+    expect(later('* #12: one\n+ Issue #15 holds two')).toBeNull();
   });
 
-  it('refuses an item that names no issue, and says which', () => {
+  it('refuses an entry that names no issue, and says which', () => {
     expect(later('- #12: the last round\n- The rest goes to a follow-up PR')).toContain(
-      '"The rest goes to a follow-up PR"',
+      '"The rest goes to a follow-up PR" in the description\'s "## Left for later" section names no issue',
     );
-    expect(later('The points marked "for the follow-up" above.')).toContain('names no issue');
-    expect(later('Nothing important, only nits')).toContain('names no issue');
-    expect(later('An older bug is #15.\n\nThe nits wait for the next PR.')).toContain(
-      '"The nits wait for the next PR."',
+    expect(later('- the nits wait for the next PR\n- #12: something else')).toContain(
+      '"the nits wait for the next PR"',
     );
     expect(later(`- ${'word '.repeat(40)}`)).toContain('…');
+  });
+
+  it('refuses a line that is not a list entry, so a leftover cannot sit in a sentence beside one', () => {
+    expect(later('- #12: nits\nAlso the drive bug, for a follow-up.')).toContain(
+      '"Also the drive bug, for a follow-up." in the description\'s "## Left for later" section isn\'t a list entry',
+    );
+    expect(later('The nits are in #12.\nThe drive bug goes to a follow-up.')).toContain(
+      "isn't a list entry",
+    );
+    expect(later('The points marked "for the follow-up" above.')).toContain("isn't a list entry");
+    expect(later('Nothing important, only nits')).toContain("isn't a list entry");
+    expect(later('Nothing.\n\nExcept the drive bug.')).toContain('"Nothing."');
+    expect(later('| Issue | What |\n| --- | --- |\n| #12 | nits |')).toContain(
+      "isn't a list entry",
+    );
+    // The first problem in the order written.
+    expect(later('- the nits wait\n#12 is something else')).toContain('"the nits wait"');
+  });
+
+  it('reads a list that is indented as a whole like GitHub does: each entry is an item', () => {
+    expect(later('  - #12: the last round\n  - no issue here')).toContain('"no issue here"');
+    expect(
+      later('  - #12: the last round\n    - a detail of it\n  - #15: an older bug'),
+    ).toBeNull();
+    expect(later('   1. #12: one\n   2. two')).toContain('"two"');
+  });
+
+  it('refuses a line that starts with "Issue:", which the deploy would close as released', () => {
+    for (const text of ['Issue: #12', 'Issues: #12, #15', '- #9: nits\n\n  issue: #12'])
+      expect(later(text)).toContain('the deploy would close');
+    // What the deploy reads that way is exactly what is refused.
+    for (const text of ['Issue: #12', '- #9: nits\n\n  issue: #12'])
+      expect(releasedIssues(`## Left for later\n\n${text}`)).toEqual([12]);
+    expect(
+      releasedIssues('## Left for later\n\n- Issue #12 holds the nits\n- #15: Issue: none'),
+    ).toEqual([]);
+    expect(later('- Issue #12 holds the nits')).toBeNull();
   });
 
   it('refuses a section that is missing, empty or only a comment', () => {

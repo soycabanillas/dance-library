@@ -1,8 +1,8 @@
 // Whether a pull request may be merged (docs/process.md § 6 item 11, § 11): open, not a draft, CI green on its head,
 // an independent review (/dl-review) recorded for exactly that head, and what the review left named by its issues.
-// Pure rules plus a lookup that takes the
-// GitHub call and the git history as parameters, so the guard in scripts/lib/guards.ts and scripts/check-pr-ready.ts
-// share them and tests/unit/pr-ready.test.ts covers success, failure and timeout without the network.
+// Pure rules plus a lookup that takes the GitHub call and the git history as parameters, so the guard in
+// scripts/lib/guards.ts and scripts/check-pr-ready.ts share them and tests/unit/pr-ready.test.ts covers success,
+// failure and timeout without the network.
 import { readArgs, valueOptions } from './cli-args.ts';
 
 export interface PrCheck {
@@ -103,8 +103,8 @@ function stripComments(line: string, open: boolean): { text: string; open: boole
 }
 
 /**
- * The text of the description's section under `heading` (a line that is exactly the heading), up to the next
- * `## ` heading outside a code block, without HTML comments; null when missing.
+ * The lines of the description's section under `heading` (a line that is exactly the heading), up to the next
+ * `## ` heading outside a code block, without HTML comments and as they are indented; null when missing.
  */
 function descriptionSection(body: string, heading: string): string | null {
   // Code fences as CommonMark reads them: up to 3 spaces of indent; a backtick fence's info string has no
@@ -136,12 +136,12 @@ function descriptionSection(body: string, heading: string): string | null {
     }
     section?.push(line);
   }
-  return section === null ? null : section.join('\n').trim();
+  return section === null ? null : section.join('\n');
 }
 
 /** The text of the description's "Independent review" section; null when missing. */
 export function reviewSection(body: string): string | null {
-  return descriptionSection(body, REVIEW_HEADING);
+  return descriptionSection(body, REVIEW_HEADING)?.trim() ?? null;
 }
 
 /** An issue's number as GitHub links it: `#12`, not the end of an address or the start of a colour. */
@@ -149,33 +149,36 @@ const ISSUE = /(?<![\w#/.-])#\d+(?!\w)/;
 
 /**
  * What a review leaves is in an issue (docs/process.md § 6 › What happens to the findings): the description's "Left
- * for later" section says "Nothing", or each of its items names one. An item is a list entry that starts a line
- * (indented lines belong to the entry above) or a paragraph. Null when it does, else the problem. It reads the
- * text only: it can't tell whether the number is an issue, or an open one.
+ * for later" section says "Nothing", or is a list whose every entry names one. An entry starts with a list marker at
+ * the section's own indent (GitHub shows a list indented as a whole as a normal one); lines indented further,
+ * sub-entries included, belong to the entry above. Any other line is refused, so a leftover can't sit in a sentence
+ * beside an entry. So is a line that starts with `Issue:`: the deploy closes the issues named that way
+ * (`releasedIssues` in scripts/lib/release.ts), and these are still open. Null when all is well, else the first
+ * problem. It reads the text only: it can't tell whether the number is an issue, or an open one.
  */
 export function leftForLaterProblem(body: string): string | null {
-  const how = 'write "Nothing." or one line per issue, such as "- #12: what it holds"';
+  const how = 'write "Nothing." or one list entry per issue, such as "- #12: what it holds"';
+  const where = `the description's "${LATER_HEADING}" section`;
   const section = descriptionSection(body, LATER_HEADING);
   if (section === null) return `The description has no "${LATER_HEADING}" section: ${how}.`;
-  if (section === '') return `The description's "${LATER_HEADING}" section is empty: ${how}.`;
-  if (/^nothing\.?$/i.test(section)) return null;
-  const items: string[] = [];
-  let afterBlank = true;
-  for (const line of section.split('\n')) {
-    if (line.trim() === '') {
-      afterBlank = true;
-      continue;
-    }
+  if (section.trim() === '') return `${where[0]!.toUpperCase()}${where.slice(1)} is empty: ${how}.`;
+  if (/^nothing\.?$/i.test(section.trim())) return null;
+  if (/^\s*Issues?:/im.test(section))
+    return `A line of ${where} starts with "Issue:", and the deploy would close that issue as released: ${how}.`;
+  const written = section.split('\n').filter((l) => l.trim() !== '');
+  const indent = Math.min(...written.map((l) => /^[ \t]*/.exec(l)![0].length));
+  const items: { text: string; entry: boolean }[] = [];
+  for (const line of written.map((l) => l.slice(indent))) {
     const entry = /^ ?(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line)?.[1];
-    if (entry !== undefined) items.push(entry.trim());
-    else if (items.length === 0 || (afterBlank && !/^\s/.test(line))) items.push(line.trim());
-    else items[items.length - 1] += ` ${line.trim()}`;
-    afterBlank = false;
+    const last = items[items.length - 1];
+    if (entry !== undefined) items.push({ text: entry.trim(), entry: true });
+    else if (last?.entry && /^\s/.test(line)) last.text += ` ${line.trim()}`;
+    else items.push({ text: line.trim(), entry: false });
   }
-  const bad = items.find((item) => !ISSUE.test(item));
+  const bad = items.find((item) => !item.entry || !ISSUE.test(item.text));
   if (bad === undefined) return null;
-  const shown = bad.length > 60 ? `${bad.slice(0, 60)}…` : bad;
-  return `"${shown}" in the description's "${LATER_HEADING}" section names no issue: ${how}.`;
+  const shown = bad.text.length > 60 ? `${bad.text.slice(0, 60)}…` : bad.text;
+  return `"${shown}" in ${where} ${bad.entry ? 'names no issue' : "isn't a list entry"}: ${how}.`;
 }
 
 /** `Reviewed commit: <sha>` in the review section. */
