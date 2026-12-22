@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type {
+  BackupRefusal,
   CollectionSettings,
   LanguageSetting,
   Quality,
@@ -23,6 +24,8 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
   const [custom, setCustom] = useState('');
   const [restoreFrom, setRestoreFrom] = useState('');
   const [busy, setBusy] = useState(false);
+  /** Counts the restores: the page is drawn anew after one, so every field shows its restored value. */
+  const [restores, setRestores] = useState(0);
   useInterval(() => void backup.reload(), 2000, backup.data?.running ?? false);
 
   if (!settings.data || !backup.data) return <p className="muted">{t('common.loading')}</p>;
@@ -61,11 +64,18 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
       setBusy(false);
     }
   };
-  const restore = async () => {
+  const restore = async (from: string) => {
     setBusy(true);
     try {
-      const r = await api.restoreBackup(restoreFrom.trim());
+      const r = await api.restoreBackup(from);
       showToast(t('settings.restoreDone', { count: r.count }));
+      // The restored library brings its own settings (BAK-4.1) and may back up to the chosen drive now (BAK-4.7).
+      const next = await api.settings();
+      settings.setData(next);
+      onSettings(next);
+      setInbox(null);
+      setRestores((n) => n + 1);
+      await backup.reload();
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e));
     } finally {
@@ -74,7 +84,7 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
   };
 
   return (
-    <div data-testid="settings-page" style={{ maxWidth: 760 }}>
+    <div key={restores} data-testid="settings-page" style={{ maxWidth: 760 }}>
       <h1>{t('settings.title')}</h1>
       <div className="panel">
         <label className="field">
@@ -204,6 +214,14 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
             <p className="muted">{t('common.none')}</p>
           )}
         </div>
+        {b.refused && (
+          <BackupRefused
+            refused={b.refused}
+            busy={busy}
+            when={b.refused.createdAt ? fmt(b.refused.createdAt) : null}
+            onRestore={() => void restore(b.backupPath!)}
+          />
+        )}
         {volumes.data && volumes.data.length === 0 && (
           <p className="muted">{t('settings.noDrives')}</p>
         )}
@@ -242,7 +260,7 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
           <button
             type="button"
             className="primary"
-            disabled={!b.backupPath || !b.driveConnected || b.running || busy}
+            disabled={!b.backupPath || !b.driveConnected || !!b.refused || b.running || busy}
             onClick={() => void runBackup()}
             data-testid="backup-now"
           >
@@ -265,7 +283,7 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
           <button
             type="button"
             disabled={!restoreFrom.trim() || busy}
-            onClick={() => void restore()}
+            onClick={() => void restore(restoreFrom.trim())}
             data-testid="restore-run"
           >
             {t('settings.restore')}
@@ -276,6 +294,63 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
         <div className="toast" data-testid="toast">
           {toast}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Why nothing is backed up to the chosen drive, and what to do about it (BAK-4.5, BAK-4.6, BAK-6.9). */
+function BackupRefused({
+  refused,
+  when,
+  busy,
+  onRestore,
+}: {
+  refused: BackupRefusal;
+  when: string | null;
+  busy: boolean;
+  onRestore: () => void;
+}) {
+  const { t } = useI18n();
+  const count = refused.videoCount;
+  const what = when
+    ? t('settings.backupWhat', { count, when })
+    : t('settings.backupWhatUndated', { count });
+  return (
+    <div className="warning backup-refused" data-testid="backup-refused">
+      {refused.reason === 'restore-first' && (
+        <>
+          <strong>{t('settings.existingBackup', { what })}</strong>
+          <p>
+            {t('settings.emptyKept')} {t('settings.emptyRestore')}
+          </p>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={onRestore}
+            data-testid="restore-this"
+          >
+            {t('settings.restoreThis')}
+          </button>
+        </>
+      )}
+      {refused.reason === 'cannot-restore' && (
+        <>
+          <strong>{t('settings.brokenBackup', { count })}</strong>
+          <p>
+            {t('settings.emptyKept')} {t('settings.chooseOther')}
+          </p>
+        </>
+      )}
+      {refused.reason === 'other-library' && (
+        <>
+          <strong>{t('settings.otherBackup', { what })}</strong>
+          <p>
+            {t('settings.otherKept')} {t('settings.chooseOther')}
+          </p>
+          <p>{t('settings.takenOver')}</p>
+        </>
       )}
     </div>
   );

@@ -13,16 +13,23 @@ answer in this chat; make a copy of what you replace first.
 - The user picks an external drive once (Settings › Backup); backups start when it's plugged in, and "Back up now"
   runs one. Only new or changed videos are copied; each video has a readable `.json` next to it and the database is
   copied too (BAK-1…BAK-6). The app warns after 7 days without a backup; `npm run health` reports the age.
+- A backup belongs to the library that made it (ADR 0016). An empty library, or another one, never changes it: Settings ›
+  Backup says why nothing was backed up, and offers an empty library the restore. Only videos deleted for good in its own
+  library leave a backup.
 - Deploys also copy the database to `<library>/.deploy-backups/` (last 5), for rollbacks only.
 
 ## Restore the whole library (BAK-4)
 
 1. Ask which backup (the drive's `Dance Library Backup` folder) and where the library should be.
-2. In the app: Settings › Restore. Or, with the app stopped
+2. In the app: choose the drive in Settings › Backup and press "Restore this backup", or type the folder in Settings ›
+   Restore. Or, with the app stopped
    (`sh scripts/launchd/uninstall-login-item.sh`), from the main checkout:
    `node scripts/restore.ts --from "<backup folder>" --to "<library folder>"`, preferably into an empty folder; then
    `sh scripts/launchd/install-login-item.sh`.
 3. Check: the video count in Diagnostics, a few videos play, categories and markers are there.
+4. Choose the backup drive in Settings › Backup, unless it was chosen before restoring: a restore doesn't bring it back.
+   With the next backup there, the restored library takes that backup over and **the library it came from can't back up
+   there any more**. For a trial restore, don't choose the drive that holds the real backup.
 
 ## Go back to a pre-deploy database copy
 
@@ -38,7 +45,9 @@ copy the chosen `.deploy-backups/<file>` over it, delete `library.sqlite-wal` an
    `gh repo clone <account>/dance-library ~/Developer/DanceVideos`.
 3. In that folder: `sh scripts/setup-clone.sh` (hooks, no-reply email, credentials through gh), `npm ci`,
    `npx playwright install webkit`, `npm run verify`.
-4. Restore the library from the backup drive (above), then `sh scripts/launchd/install-login-item.sh`.
+4. Restore the library from the backup drive **first** (above, with `scripts/restore.ts`), then
+   `sh scripts/launchd/install-login-item.sh`, and only then choose the drive in Settings › Backup. With an
+   app older than 1.3.0, choosing the drive while the library is empty would empty the backup.
 5. Tailscale: install, sign in, `tailscale serve --bg 4747` (the user runs it), then Settings › Phones › Find my
    Tailscale address › Turn on. The address follows the Mac's name, so the phones open the new address and add it
    to the home screen again.
