@@ -456,6 +456,7 @@ export function createBackupService(ctx: AppContext) {
     );
     if (!inDatabase && ids.length === 0)
       throw badRequest('None of the videos in this backup can be read');
+    const leftOut = inDatabase ? [] : folders.filter((id) => !ids.includes(id));
 
     /** What the restore adds to the library's folder. What was there before isn't the restore's to remove. */
     const added: string[] = [];
@@ -530,6 +531,8 @@ export function createBackupService(ctx: AppContext) {
         ctx.db.tx(() => {
           becomeNewLibrary();
           rebuildFromSidecars(ids);
+          // This database may be the one that deleted them for good, before the restore. Now they stay in the backup.
+          for (const id of leftOut) ctx.db.run('DELETE FROM purged_videos WHERE video_id = ?', id);
           writeSidecars();
         });
       }
@@ -537,7 +540,6 @@ export function createBackupService(ctx: AppContext) {
       for (const path of added) rmSync(path, { recursive: true, force: true });
       throw e;
     }
-    const leftOut = inDatabase ? [] : folders.filter((id) => !ids.includes(id));
     return {
       count: videoIds().size,
       method: inDatabase ? 'database' : 'sidecars',

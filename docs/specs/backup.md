@@ -53,8 +53,8 @@
 - `BAK-4.9` Backups made by earlier versions, without a library ID, still restore; and a backup with one keeps
   `formatVersion` 1, so the previous release can restore it.
 - `BAK-4.10` A video folder that the backup's database doesn't know (BAK-6.4) isn't restored, and stays in the backup.
-  A library rebuilt from the `video.json` files (BAK-4.2) gets every folder whose
-  `video.json` is usable (BAK-4.12), also those.
+  A library rebuilt from the `video.json` files (BAK-4.2) gets every folder whose `video.json` is usable (BAK-4.12),
+  also those.
 - `BAK-4.11` A restore that fails leaves the library empty, without the files it had copied, and the backup as it was,
   so it's still refused (BAK-4.5) and the restore can be tried again. A rebuild from the `video.json` files that finds
   no video it can read counts as failed.
@@ -62,8 +62,9 @@
   another format, **then** the other videos are restored, also the clips cut from a video that was left out. Settings ›
   Backup says, where the offer to restore was, how many were left out and in which folders of the backup they are, and
   that putting their `video.mp4` in the Inbox adds them again without their details. The message stays until I leave
-  the page. Those folders stay in the backup (BAK-6.4), and the app's log names them too. A file that the drive fails
-  to read isn't a damaged one: the restore fails (BAK-4.11).
+  the page. Those folders stay in the backup (BAK-6.4), also when this library had deleted those videos for good before
+  the restore, and the app's log names them too. A file that the drive fails to read isn't a damaged one: the restore
+  fails (BAK-4.11).
 
 ### BAK-5 — Last backup and warning
 
@@ -75,8 +76,9 @@
 - `BAK-6.1` A video in the app trash stays in the backup.
 - `BAK-6.2` Only when it is purged from the trash does the next backup remove its folder.
 - `BAK-6.3` A file moved to the trash by "keep as link only" stays in the backup until purged.
-- `BAK-6.4` When a video is purged, the library keeps its ID for good, and each drive's next backup removes the folders
-  of those IDs. A video folder the library doesn't know and didn't purge stays in the backup.
+- `BAK-6.4` When a video is purged, the library keeps its ID for good (unless a restore leaves that video out,
+  BAK-4.12), and each drive's next backup removes the folders of those IDs. A video folder the library doesn't know and
+  didn't purge stays in the backup.
 - Note: the IDs are kept from 1.3.0 on. A video purged before that, whose folder was still on a drive, may stay
   there: only some of those IDs are still known.
 - `BAK-6.5` **Given** a library whose videos were all purged, **when** its own backup runs, **then** their folders leave
@@ -101,9 +103,10 @@
 - `BAK-6.11` A connected drive that can't be read isn't refused, because it isn't known whose backup it has: Settings
   still opens, and a backup there changes nothing and counts as a failed run.
 - `BAK-6.12` **Given** a restored library and a drive with a backup that it could go on with (BAK-4.7, BAK-6.8), but
-  which is newer than the last backup of that library this one was restored from, or has no date, **then** no backup
-  runs there, neither by itself nor with "Back up now", and nothing in that backup changes. This also holds when that
-  drive was already the chosen one (BAK-4.8).
+  which is newer than the last backup of that library this one was restored from (for the IDs it had before the
+  restore: newer than the backup restored), or has no date, **then** no backup runs there, neither by itself nor with
+  "Back up now", and nothing in that backup changes. This also holds when that drive was already the chosen one
+  (BAK-4.8).
 - `BAK-6.13` Settings › Backup then says that the drive has a newer backup of this library, with its number of videos
   and its date (when known), and the date of the one this library was restored from; that nothing was backed up, so it
   stays as it is; and that I can choose another drive or folder, or restore the newer one into an empty library.

@@ -15,6 +15,8 @@ A backup made the drive look like the library: it removed every video folder the
 - **A deletion is recorded, not guessed:** a trigger puts the ID of every video deleted from the database in
   `purged_videos`, for good, and a backup removes only those folders. A library that never had a video can't remove it,
   even if the check above were wrong. As a trigger it also records what an older release deletes after a rollback.
+  A rebuild from the `video.json` files takes the videos it leaves out off that list (1.4.0): the backup may have the
+  only copy.
 - **A restored library is a new one:** it gets a new ID and remembers the ones it comes from (`library.formerIds`), so it
   takes the backup over with its next run, and the old Mac is refused from then on. A restore doesn't bring the backup
   drive back: a trial restore would otherwise take the real backup over by itself.

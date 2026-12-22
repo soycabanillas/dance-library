@@ -29,8 +29,8 @@ answer in this chat; make a copy of what you replace first.
    `sh scripts/launchd/install-login-item.sh`.
 3. Check: the video count in Diagnostics, a few videos play, categories and markers are there.
    Without a usable `library.sqlite`, the library is rebuilt from the `video.json` files, and videos whose file is
-   missing or damaged are left out: Settings and the script list their folders. If the drive fails to read a file, the
-   restore fails and leaves the library empty: try again. Offer to put their `video.mp4` in the Inbox.
+   missing or damaged are left out: Settings and the script list their folders. Offer to put their `video.mp4` in the
+   Inbox. If the drive fails to read a file, the restore fails and leaves the library empty: try again.
 4. Choose the backup drive in Settings › Backup, unless it was chosen before restoring: a restore doesn't bring it back.
    With the next backup there, the restored library takes that backup over and **the library it came from can't back up
    there any more**. For a trial restore, don't choose the drive that holds the real backup.

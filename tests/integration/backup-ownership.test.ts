@@ -585,6 +585,38 @@ describe('after a restore', () => {
       expect(readFileSync(join(root(path), 'videos', id, 'video.mp4'), 'utf8')).toBe('video');
   });
 
+  it('BAK-4.12, BAK-6.4: the videos a rebuild leaves out stay in the backups, also when this library had deleted them for good', async () => {
+    const { h, path, ids } = await backedUp(['A', 'B', 'C']);
+    const [a, b, c] = ids as [string, string, string];
+    const deleteForGood = (...gone: string[]) => {
+      for (const id of gone) h.ctx.services.trash.trashVideo(id, 'deleted');
+      h.ctx.services.trash.emptyNow();
+    };
+    const second = drive(h, 'Second');
+    cpSync(root(path), root(second), { recursive: true });
+    deleteForGood(c);
+    await backup(h);
+    for (const p of [path, second])
+      writeFileSync(join(root(p), 'videos', a, 'video.mp4'), 'the only copy');
+    rmSync(join(root(path), 'library.sqlite'));
+    writeFileSync(join(root(path), 'videos', a, 'video.json'), '{');
+
+    deleteForGood(a, b);
+    expect((await restore(h, path)).leftOut).toEqual([a]);
+    expect((await backup(h)).removed).toBe(0);
+    expect(folders(path)).toEqual([a, b].sort());
+    // On another drive too, which still loses the one deleted for good before.
+    await choose(h, second);
+    expect((await backup(h)).removed).toBe(1);
+    expect(folders(second)).toEqual([a, b].sort());
+    for (const p of [path, second])
+      expect(readFileSync(join(root(p), 'videos', a, 'video.mp4'), 'utf8')).toBe('the only copy');
+    // What it deletes from now on leaves the backup as always.
+    deleteForGood(b);
+    expect((await backup(h)).removed).toBe(1);
+    expect(folders(second)).toEqual([a]);
+  });
+
   it('BAK-4.11, BAK-4.12: a video.json that the drive fails to read is not taken for a damaged one: the restore fails and can be tried again', async () => {
     const { path, ids } = await backedUp();
     rmSync(join(root(path), 'library.sqlite'));
@@ -793,7 +825,7 @@ describe('after a restore', () => {
     }
   });
 
-  it('BAK-6.12: an old database without an ID next to a newer manifest does not change the date of other backups', async () => {
+  it('BAK-6.12: an old database without an ID next to a newer manifest sets no date for the backups without an ID', async () => {
     const { h, path } = await backedUp();
     const second = drive(h, 'Second');
     cpSync(root(path), root(second), { recursive: true });
