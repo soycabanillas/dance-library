@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { markdownToHtml } from '../../scripts/lib/markdown.ts';
 import { GUIDE } from '../../scripts/lib/pages.ts';
@@ -346,8 +346,14 @@ describe("the privacy check of the guide's page", () => {
       const git = (...args: string[]) => execFileSync('git', ['-C', d, ...args]);
       git('init', '-q');
       git('remote', 'add', 'origin', `${REPO}.git`);
-      for (const f of ['scripts', 'docs', 'CHANGELOG.md'])
-        cpSync(f, join(d, f), { recursive: true });
+      for (const f of ['scripts', 'docs']) cpSync(f, join(d, f), { recursive: true });
+      // The guide may link to any file of the repository; what is in them doesn't matter here.
+      for (const f of execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0'))
+        if (f && !existsSync(join(d, f))) {
+          mkdirSync(dirname(join(d, f)), { recursive: true });
+          writeFileSync(join(d, f), '{}'); // valid also where Node reads it (package.json)
+        }
+      mkdirSync(join(d, '.git/info'), { recursive: true });
       writeFileSync(join(d, '.git/info/privacy-denylist'), 'some-owner\n');
       git('add', '.');
       const run = (script: string, ...args: string[]) =>

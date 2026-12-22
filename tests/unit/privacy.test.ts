@@ -173,7 +173,14 @@ describe('privacy patterns', () => {
       for (const href of [`Lindy%2${gap}0Club`, `Lindy%20Cl${gap}ub`]) {
         expect(found(`<a\nhref="https://example.test/${href}">x</a>`, 'lindy club'), href).toBe(1);
         expect(found(`<img src = 'https://example.test/${href}'>`, 'lindy club'), href).toBe(1);
+        expect(found(`<form action="/${href}">`, 'lindy club'), href).toBe(1);
+        expect(found(`<img srcset="/a.png 1x, /${href} 2x">`, 'lindy club'), href).toBe(1);
       }
+    expect(found('<a href=/Lindy%2&#10;0Club>x</a>', 'lindy club')).toBe(1);
+    // A `+` is a space in a search, also by name; a `%2B` beside it is a real one; so is one between two words.
+    expect(found('<a href="/?q=Lindy&plus;Club">x</a>', 'lindy club')).toBe(1);
+    expect(found('<a href="/?q=C%2B%2B+Club">x</a>', 'c++ club')).toBe(1);
+    expect(found('<p>Lindy + Club</p>', 'lindy club')).toBe(0);
     expect(scanPage('p', '<p>x</p>\n<a href="Lindy%20Cl\nub">x</a>\n', ['lindy club'])).toEqual([
       { file: 'p', line: 3, rule: 'private denylist', hint: 'term #1' },
     ]);

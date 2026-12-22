@@ -156,6 +156,7 @@ const ENTITIES = new Map(
     apos: "'",
     commat: '@',
     percnt: '%',
+    plus: '+',
     period: '.',
     lowbar: '_',
     hyphen: '\u2010',
@@ -284,17 +285,21 @@ function percentDecoded(text: string): string[] {
 
 /**
  * A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown; the last two also
- * with their `%XX` decoded (a link's address), and all of those with each `+` as the space it is in a search.
+ * with their `%XX` decoded (a link's address). In a search a `+` between two characters is a space: read before decoding,
+ * so a `%2B` stays a plus, and after it, for an address inside another one.
  */
 const readings = (html: string) => {
-  const read = [decodeEntities(html), shownText(html)].flatMap((t) => [t, ...percentDecoded(t)]);
-  return [html, ...read, ...read.map((t) => t.replace(/\+/g, ' '))];
+  const spaced = (text: string) => text.replace(/(?<=\S)\+(?=\S)/g, ' ');
+  const decoded = (text: string) => [text, ...percentDecoded(text)];
+  const read = [decodeEntities(html), shownText(html)];
+  const addresses = read.flatMap(decoded);
+  return [html, ...addresses, ...read.map(spaced).flatMap(decoded), ...addresses.map(spaced)];
 };
 
-/** A page with its links' addresses as a browser reads them: without line breaks or tabs. */
+/** A page with its attributes as a browser reads those that are addresses: without line breaks or tabs. */
 const joinedAddresses = (html: string) =>
-  html.replace(/\b(?:href|src)\s*=\s*(?:"[^"]*"|'[^']*')/gi, (attribute) =>
-    decodeEntities(attribute).replace(/[\t\r\n]/g, ''),
+  html.replace(/=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)/g, (value) =>
+    decodeEntities(value).replace(/[\t\r\n]/g, ''),
   );
 
 /** The same readings of a whole page on one line: a browser reads a line break as a space, or drops it in an address. */
