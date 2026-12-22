@@ -65,8 +65,11 @@ describe("the guide's links to GitHub", () => {
 
 describe("the privacy check of the guide's page", () => {
   const found = (html: string) =>
-    scanPage('page.html', withoutRepositoryLinks(html, REPO), ['some-owner', 'Lindy Friends'])
-      .length;
+    scanPage('page.html', withoutRepositoryLinks(html, REPO), [
+      'some-owner',
+      'Lindy Friends',
+      'Canción',
+    ]).length;
 
   it("lets through a link to the repository's own files and folders", () => {
     expect(found(`<a href="${REPO}/blob/main/docs/process.md#a" rel="noreferrer">x</a>`)).toBe(0);
@@ -91,6 +94,33 @@ describe("the privacy check of the guide's page", () => {
       expect(found(html), html).toBeGreaterThan(0);
   });
 
+  it('reads the path as a browser does: a private term it encodes is still found', () => {
+    const page = (path: string) =>
+      markdownToHtml(`[x](${path})`, (href) => repositoryLink(REPO, GUIDE, href, [`docs/${path}`]))
+        .html;
+    expect(page('Canción.md')).toContain('Canci%C3%B3n.md');
+    expect(found(page('Canción.md'))).toBeGreaterThan(0);
+    expect(found(page('año.md'))).toBe(0);
+    expect(found(`<a href="${REPO}/blob/main/Lindy%20Friends.md">x</a>`)).toBeGreaterThan(0);
+    expect(found(`<a href="${REPO}/blob/main/a.md#Lindy%20Friends">x</a>`)).toBeGreaterThan(0);
+  });
+
+  it('refuses an address that leaves the files of main, or that it cannot read', () => {
+    for (const path of [
+      '../../settings',
+      'docs/../../../settings',
+      '%2e%2E/%2e./settings',
+      '.&#46;/../settings',
+      '..',
+      './a.md',
+      '..\\..\\settings',
+      '.\t./.\n./settings',
+      'a%zz.md',
+    ])
+      expect(found(`<a href="${REPO}/blob/main/${path}">x</a>`), path).toBeGreaterThan(0);
+    expect(found(`<a href="${REPO}/tree/main/.claude/skills/a..b">x</a>`)).toBe(0);
+  });
+
   it('only --guide makes the exception: --file and the tracked files refuse the same address', () => {
     const d = mkdtempSync(join(tmpdir(), 'dl-guide-privacy-'));
     try {
@@ -113,6 +143,8 @@ describe("the privacy check of the guide's page", () => {
       expect(check('--guide=bad.html')).toBe(1);
       expect(check('--file', 'ok.html')).toBe(1);
       expect(check('--guide')).toBe(2);
+      expect(check('--guide=')).toBe(2);
+      expect(check('--file=')).toBe(2);
       expect(check('--guide', 'ok.html', 'bad.html')).toBe(2);
       expect(check('--guide', 'ok.html', '--file')).toBe(2);
       git('add', 'ok.html');

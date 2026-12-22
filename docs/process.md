@@ -272,9 +272,10 @@ a deploy.
 **One exception, on the guide's page only:** its links open the documents in this repository on GitHub, and that
 address holds the account's name. You asked for them (2026-12-22): the repository is private, and the page is only
 opened from places that already know the account. `npm run check:privacy -- --guide <page.html>` lets through exactly
-this repository's address, as the target of a link to a file or folder of `main`; the name anywhere else on the page
-is still a finding. Mockups, the repository, commits, issues and PRs have no exception: the guide's source keeps
-relative links (`[docs/process.md](process.md)`), and `scripts/render-guide.ts` makes the address from `origin`.
+this repository's address, as the target of a link to a file or folder of `main` (its path is still checked); the name
+anywhere else on the page is still a finding. Mockups, the repository, commits, issues and PRs have no exception: the
+guide's source keeps relative links (`[docs/process.md](process.md)`), and `scripts/render-guide.ts` makes the address
+from `origin`.
 
 **Your GitHub account.** The repository is `dance-library` under your personal GitHub account. `gh` on this Mac may
 have another account active, so:

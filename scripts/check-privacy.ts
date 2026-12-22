@@ -10,6 +10,7 @@
 //   npm run check:privacy -- --guide <f>  the guide's private page: as --file, but a link may point to a file or folder
 //                                         of this repository on GitHub, whose address holds the account's name. Only
 //                                         there: the name anywhere else on the page is still a finding.
+//                                         `--guide=<f>` works too.
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -32,7 +33,8 @@ const git = (args: string[]) =>
   });
 
 const OPTIONS = ['--staged', '--history', '--file', '--guide'];
-// `--file=<f>` is `--file <f>`, and so for `--guide`. An option it doesn't know stops it, rather than checking something else and passing.
+// `--file=<f>` is `--file <f>`, and so for `--guide`.
+// An option it doesn't know stops it, rather than checking something else and passing.
 const args = process.argv.slice(2).flatMap((a) => {
   const [, option, file] = /^(--file|--guide)=(.*)$/s.exec(a) ?? [];
   return option ? [option, file!] : [a];
@@ -58,6 +60,7 @@ const mode =
           ? 'guide'
           : 'tree';
 const refs = args.filter((a) => !a.startsWith('--'));
+if (refs.includes('')) refuse('A file name is empty');
 // A file name without --file would otherwise be ignored while the tracked files pass.
 if (refs.length && (mode === 'tree' || mode === 'staged'))
   refuse(`${refs.join(' ')}: file names go after --file`);
