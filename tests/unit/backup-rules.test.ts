@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  backupRefusal,
   backupWarning,
   isBackedUpFile,
   needsCopy,
+  readManifest,
   shouldAutoBackup,
+  type ExistingBackup,
+  type LibraryIdentity,
 } from '../../src/server/domain/backup.ts';
 
 const now = new Date('2026-02-01T12:00:00.000Z');
@@ -44,5 +48,67 @@ describe('backup rules', () => {
     expect(backupWarning(null, 3, now)).toBe(true);
     expect(backupWarning(hoursAgo(24 * 6), 3, now)).toBe(false);
     expect(backupWarning(hoursAgo(24 * 7 + 1), 3, now)).toBe(true);
+  });
+});
+
+describe('whose backup it is', () => {
+  const lib: LibraryIdentity = { id: 'lib-a', formerIds: [], mayAdopt: false };
+  const known = new Set(['aaaaaaaaaaaa', 'bbbbbbbbbbbb']);
+  const none = new Set<string>();
+  const backup = (b: Partial<ExistingBackup>): ExistingBackup => ({
+    libraryId: null,
+    restorable: true,
+    videoCount: 1,
+    createdAt: null,
+    videoIds: ['aaaaaaaaaaaa'],
+    ...b,
+  });
+  const strangers = { videoIds: ['cccccccccccc'] };
+
+  it('BAK-6.7, BAK-4.7: its own ID, or one it was restored from, goes on; another ID is refused', () => {
+    expect(backupRefusal(null, lib, known)).toBeNull(); // no backup there
+    expect(backupRefusal(backup({ libraryId: 'lib-a', ...strangers }), lib, known)).toBeNull();
+    expect(backupRefusal(backup({ libraryId: 'lib-b' }), lib, known)).toBe('other-library');
+    expect(backupRefusal(backup({ libraryId: 'lib-b', videoIds: [] }), lib, known)).toBe(
+      'other-library',
+    );
+    const restored = { ...lib, formerIds: ['lib-b'] };
+    expect(backupRefusal(backup({ libraryId: 'lib-b' }), restored, known)).toBeNull();
+  });
+
+  it('BAK-6.8: without an ID on one side, one shared video decides', () => {
+    expect(backupRefusal(backup({}), lib, known)).toBeNull();
+    expect(backupRefusal(backup(strangers), lib, known)).toBe('other-library');
+    const updated = { ...lib, mayAdopt: true };
+    expect(backupRefusal(backup({ libraryId: 'lib-b' }), updated, known)).toBeNull();
+    expect(backupRefusal(backup({ libraryId: 'lib-b', ...strangers }), updated, known)).toBe(
+      'other-library',
+    );
+  });
+
+  it('BAK-4.5, BAK-4.6, BAK-6.5: an empty library is offered a restore if there can be one; its own backup goes on', () => {
+    expect(backupRefusal(backup({ libraryId: 'lib-b' }), lib, none)).toBe('restore-first');
+    expect(backupRefusal(backup({}), lib, none)).toBe('restore-first');
+    expect(backupRefusal(backup({ restorable: false }), lib, none)).toBe('cannot-restore');
+    expect(backupRefusal(backup({ libraryId: 'lib-a' }), lib, none)).toBeNull();
+  });
+
+  it('BAK-4.6, BAK-4.9: a damaged manifest or a newer format cannot be restored; one without an ID can', () => {
+    const good = { format: 'dance-library/backup', formatVersion: 1, videoCount: 3 };
+    expect(readManifest(JSON.stringify(good))).toEqual({
+      restorable: true,
+      libraryId: null,
+      videoCount: 3,
+      createdAt: null,
+      formatVersion: 1,
+    });
+    const at = '2026-01-05T09:00:00.000Z';
+    expect(
+      readManifest(JSON.stringify({ ...good, libraryId: 'lib-a', createdAt: at })),
+    ).toMatchObject({ restorable: true, libraryId: 'lib-a', createdAt: at });
+    expect(readManifest(JSON.stringify({ ...good, formatVersion: 2 })).restorable).toBe(false);
+    for (const text of ['', '{"format":', 'null', '[]', '{}', '"x"'])
+      expect(readManifest(text)).toMatchObject({ restorable: false, libraryId: null });
+    expect(readManifest(JSON.stringify({ ...good, createdAt: 'soon' })).createdAt).toBeNull();
   });
 });

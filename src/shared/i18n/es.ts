@@ -286,6 +286,20 @@ export const es: Record<MessageKey, string> = {
   'settings.driveConnected': 'Disco conectado',
   'settings.backupRunning': 'Haciendo copia…',
   'settings.backupResult': 'Copiados {copied}, sin cambios {skipped}, eliminados {removed}',
+  'settings.backupWhat': '{count} vídeos, del {when}',
+  'settings.backupWhatUndated': '{count} vídeos',
+  'settings.existingBackup': 'Este disco ya tiene una copia: {what}.',
+  'settings.brokenBackup':
+    'Este disco ya tiene una copia con {count} vídeos, pero esta app no puede restaurarla: está sin terminar, dañada o hecha con una versión más nueva.',
+  'settings.otherBackup': 'Este disco tiene la copia de otra biblioteca: {what}.',
+  'settings.emptyKept':
+    'Esta biblioteca está vacía, así que no se ha copiado nada y esa copia se queda como está.',
+  'settings.emptyRestore': 'Restáurala, y las copias seguirán a partir de ahí.',
+  'settings.otherKept': 'No se ha copiado nada, así que esa copia se queda como está.',
+  'settings.chooseOther': 'Elige otro disco, u otra carpeta de este.',
+  'settings.takenOver':
+    'Si restauraste esta biblioteca en otro Mac, puede que ese Mac use ahora esta copia.',
+  'settings.restoreThis': 'Restaurar esta copia',
   'settings.restore': 'Restaurar desde una copia',
   'settings.restoreHelp':
     'Reconstruye toda la biblioteca desde una carpeta de copia (por ejemplo, en un Mac nuevo). Solo funciona con la biblioteca vacía.',

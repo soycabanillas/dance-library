@@ -181,5 +181,6 @@ export function createContext(opts: {
   ctx.services.collections.registerJobs();
   ctx.services.queue.setPolicy(ctx.services.instagram.policy());
   ctx.services.signIn.cleanupLeftovers();
+  ctx.services.backup.ensureLibraryId();
   return ctx;
 }

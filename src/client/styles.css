@@ -181,6 +181,9 @@ label {
   border-radius: var(--radius);
   padding: 8px 12px;
 }
+.backup-refused p {
+  margin: 8px 0;
+}
 .toast {
   position: fixed;
   bottom: 16px;

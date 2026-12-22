@@ -29,6 +29,10 @@ export interface StoredSettings {
   'phones.login': string | null;
   /** Phase 3: the first N of the practice list are kept offline (OFF-2); 0 = off. */
   'offline.practiceTopN': number;
+  /** Which library this is, to know its own backups (BAK-6.6 to BAK-6.8); see `LibraryIdentity`. */
+  'library.id': string | null;
+  'library.formerIds': string[];
+  'library.mayAdopt': boolean;
 }
 
 export const SETTING_DEFAULTS: StoredSettings = {
@@ -52,6 +56,9 @@ export const SETTING_DEFAULTS: StoredSettings = {
   'phones.host': null,
   'phones.login': null,
   'offline.practiceTopN': 10,
+  'library.id': null,
+  'library.formerIds': [],
+  'library.mayAdopt': false,
 };
 
 export function createSettingsService(ctx: AppContext) {

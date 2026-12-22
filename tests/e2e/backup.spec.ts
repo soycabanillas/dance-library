@@ -1,21 +1,26 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { Volume } from '../../src/shared/types.ts';
+import type { BackupStatus, Volume } from '../../src/shared/types.ts';
 import { importIntoInbox, unique } from './helpers.ts';
 
-const SECOND_PORT = 4798;
-let second: ChildProcess | null = null;
+// One port per app: a stopped one may keep its port for a while, until the browser lets its connections go.
+let nextPort = 4798;
+const apps: ChildProcess[] = [];
 test.afterAll(() => {
-  second?.kill('SIGTERM');
+  for (const app of apps) app.kill('SIGTERM');
 });
 
 /** A second app on an empty temp library, to restore into ("the new Mac"). */
 async function startEmptyApp(): Promise<string> {
-  second = spawn(process.execPath, ['tests/e2e/server.ts', '--port', String(SECOND_PORT)], {
-    stdio: 'ignore',
-  });
-  const url = `http://127.0.0.1:${SECOND_PORT}`;
+  const port = nextPort;
+  nextPort += 2; // 4799 is the Chrome project's server
+  apps.push(
+    spawn(process.execPath, ['tests/e2e/server.ts', '--port', String(port)], { stdio: 'ignore' }),
+  );
+  const url = `http://127.0.0.1:${port}`;
   await expect
     .poll(
       async () => {
@@ -73,4 +78,70 @@ test('BAK-1.1, BAK-1.4, BAK-4.1, BAK-4.3, BAK-5.1, BAK-5.2: choose a drive, back
   await expect
     .poll(() => page.getByTestId('player-video').evaluate((v: HTMLVideoElement) => v.readyState))
     .toBeGreaterThanOrEqual(2);
+});
+
+test('BAK-4.5, BAK-4.6, BAK-4.7, BAK-6.9, BAK-6.10: a drive with a backup is never overwritten: restore it first, or choose another', async ({
+  page,
+  request,
+}) => {
+  await importIntoInbox(request, unique('own'));
+  // A copy of this library's backup, on a "drive" of its own.
+  const [vol] = (await (await request.get('/api/backup/volumes')).json()) as Volume[];
+  await request.put('/api/backup/target', { data: { path: vol!.path } });
+  expect((await request.post('/api/backup/run')).ok()).toBe(true);
+  const drive = mkdtempSync(join(tmpdir(), 'dl-e2e-drive-'));
+  const folder = join(drive, 'Dance Library Backup');
+  cpSync(join(vol!.path, 'Dance Library Backup'), folder, { recursive: true });
+
+  const other = await startEmptyApp();
+  const refused = page.getByTestId('backup-refused');
+  const chooseFolder = async (path: string) => {
+    await page.getByPlaceholder('Or a folder path').fill(path);
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByTestId('backup-path')).toHaveText(path);
+  };
+  try {
+    // An empty library: no backup, and the offer to restore.
+    await page.goto(`${other}/#/settings`);
+    await chooseFolder(drive);
+    await expect(refused).toContainText(/This drive already has a backup: \d+ videos, from .*\d/);
+    await expect(refused).toContainText('nothing was backed up and that backup stays as it is');
+    await expect(page.getByTestId('backup-now')).toBeDisabled();
+
+    // A backup that can't be restored: no button.
+    const broken = join(drive, 'broken');
+    cpSync(folder, join(broken, 'Dance Library Backup'), { recursive: true });
+    writeFileSync(join(broken, 'Dance Library Backup', 'backup-manifest.json'), '{');
+    await chooseFolder(broken);
+    await expect(refused).toContainText("this app can't restore it");
+    await expect(refused).toContainText('Choose another drive, or another folder on this one.');
+    await expect(refused.getByRole('button')).toHaveCount(0);
+
+    await chooseFolder(drive);
+    await page.getByTestId('restore-this').click();
+    await expect(page.getByTestId('toast')).toContainText(/Library restored: \d+ videos/);
+    await expect(refused).toHaveCount(0);
+    await expect(page.getByTestId('backup-path')).toHaveText(drive);
+    // Back up now, or wait for the one that starts by itself after the restore: the drive is the new library's.
+    await expect
+      .poll(async () => {
+        await request.post(`${other}/api/backup/run`);
+        const s = (await (await request.get(`${other}/api/backup`)).json()) as BackupStatus;
+        return s.lastRun?.status;
+      })
+      .toBe('ok');
+
+    // The library the backup came from is refused there now, and told why.
+    await page.goto('/#/settings');
+    await chooseFolder(drive);
+    await expect(refused).toContainText(
+      /This drive has another library's backup: \d+ videos, from/,
+    );
+    await expect(refused).toContainText('that Mac may be using this backup now');
+    await expect(refused).toContainText('Choose another drive, or another folder on this one.');
+    await expect(page.getByTestId('backup-now')).toBeDisabled();
+  } finally {
+    await request.put('/api/backup/target', { data: { path: vol!.path } });
+    rmSync(drive, { recursive: true, force: true }); // made by this test
+  }
 });
