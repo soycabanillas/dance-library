@@ -52,7 +52,8 @@ export default defineConfig({
     },
   ],
   webServer: Object.values(PORTS).map((port) => ({
-    command: `node tests/e2e/server.ts --port ${port}`,
+    // --run: the server stops by itself when this process is killed.
+    command: `node tests/e2e/server.ts --port ${port} --run ${process.pid}`,
     url: `${url(port)}/api/health`,
     reuseExistingServer: false,
     timeout: 60_000,

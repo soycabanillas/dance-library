@@ -1,7 +1,8 @@
 // Server for Playwright: real app, temp library, fake yt-dlp / Trash / drives, real ffmpeg.
 // Never touches ~/Movies, ~/Downloads, the Mac Trash or real drives.
 // The screenshot tests (playwright.visual.config.ts) pass --base, a fixed folder in the temp dir, so the paths the
-// pages show stay the same, and --clock, a time the server's clock stays at.
+// pages show stay the same, and --clock, a time the server's clock stays at. The browser tests pass --run, the ID of
+// the process that starts the server, which stops when that process is gone.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +22,7 @@ const { values } = parseArgs({
     port: { type: 'string', default: '4799' },
     base: { type: 'string' },
     clock: { type: 'string' },
+    run: { type: 'string' },
   },
 });
 /** Whether a process with this ID is running (EPERM: it is, as another user). */
@@ -109,9 +111,10 @@ const stop = () => {
 };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
-// A killed run (`kill -9`, a crash) can't stop its servers: this one stops when the process that started it is gone,
-// so it doesn't keep the port from the next session's run.
-const startedBy = process.ppid;
-setInterval(() => {
-  if (process.ppid !== startedBy) stop();
-}, 500).unref();
+// A killed run (`kill -9`, a crash) can't stop its servers: this one stops when the run is gone, so it doesn't keep the
+// port from the next session's run. The run gives its own ID: by now, this process's parent may be another one.
+const run = Number(values.run ?? 0);
+if (run > 0)
+  setInterval(() => {
+    if (!running(run)) stop();
+  }, 500).unref();

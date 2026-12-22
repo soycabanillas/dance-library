@@ -44,8 +44,8 @@
   - It is SQLite's exclusive lock on an empty file, held by the process that runs Playwright, so the system drops it
     when that process ends, even with `kill -9`. Never delete the file to "free" it. `browser-tests.json` beside it
     only says who holds it.
-  - A killed run can't stop its servers, so `tests/e2e/server.ts` stops by itself when the process that started it is
-    gone (`tests/integration/e2e-server.test.ts`).
+  - A killed run can't stop its servers, so it gives them its process ID (`tests/e2e/server.ts --run`), and they stop
+    by themselves when that process is gone (`tests/integration/e2e-server.test.ts`).
   - `npx playwright test` takes no lock: use `npm run test:e2e -- <playwright options>`.
 - **Service worker in E2E:** the built app registers `/sw.js` (OFF-1). Requests a service worker handles can't be
   intercepted with `page.route`, so `serviceWorkers: 'block'` is the default; `offline.spec.ts` sets `'allow'` and

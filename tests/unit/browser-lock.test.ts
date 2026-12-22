@@ -1,6 +1,6 @@
 // The lock that makes browser test runs of parallel sessions take turns (scripts/e2e.ts, docs/testing.md › Browser
 // test runs take turns). Tooling, so no requirement ID.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,10 +22,13 @@ const holder = (branch: string): Holder => ({
 });
 
 let dir = '';
+let child: ChildProcess | null = null;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'dl-lock-'));
 });
 afterEach(() => {
+  child?.kill('SIGKILL');
+  child = null;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -71,7 +74,7 @@ describe('browser test lock', () => {
 
   it('is free again after its holder is killed, whatever record it left', async () => {
     const lib = join(import.meta.dirname, '../../scripts/lib/browser-lock.ts');
-    const child = spawn(
+    const run = spawn(
       process.execPath,
       [
         '--input-type=module',
@@ -83,11 +86,12 @@ describe('browser test lock', () => {
       ],
       { stdio: ['ignore', 'pipe', 'inherit'] },
     );
-    const [output] = (await once(child.stdout, 'data')) as [Buffer];
+    child = run;
+    const [output] = (await once(run.stdout, 'data')) as [Buffer];
     expect(output.toString().trim()).toBe('locked');
     expect(tryLock(dir, holder('next'))).toBeNull();
-    child.kill('SIGKILL');
-    await once(child, 'exit');
+    run.kill('SIGKILL');
+    await once(run, 'exit');
     expect(existsSync(join(dir, RECORD_FILE))).toBe(true);
     const release = tryLock(dir, holder('next'));
     expect(release).not.toBeNull();
@@ -98,7 +102,8 @@ describe('browser test lock', () => {
     expect(describeHolder(null)).toMatch(/another session/i);
   });
 
-  it('verify and CI run the browser tests through the lock', () => {
+  // CI runs every check of verify (checks-in-step.test.ts), so this one too.
+  it('verify runs the browser tests through the lock', () => {
     const pkg = JSON.parse(
       readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8'),
     ) as { scripts: Record<string, string> };

@@ -12,9 +12,13 @@ test.afterAll(() => {
 
 /** A second app on an empty temp library, to restore into ("the new Mac"). */
 async function startEmptyApp(): Promise<string> {
-  second = spawn(process.execPath, ['tests/e2e/server.ts', '--port', String(SECOND_PORT)], {
-    stdio: 'ignore',
-  });
+  second = spawn(
+    process.execPath,
+    ['tests/e2e/server.ts', '--port', String(SECOND_PORT), '--run', String(process.pid)],
+    {
+      stdio: 'ignore',
+    },
+  );
   const url = `http://127.0.0.1:${SECOND_PORT}`;
   await expect
     .poll(
