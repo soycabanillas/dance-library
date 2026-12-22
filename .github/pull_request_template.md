@@ -30,7 +30,8 @@ Reviewed commit: <sha>
 Reviewers: rules (<model>, fresh subagent); bugs (`/code-review <level>`, fresh subagent) or "not run (docs only)"
 
 <!-- One line per finding, by round: what it said, serious or small, older if so, then "Fixed in <sha>",
-     "Later: #<issue>", "Not fixed: <why it's a false alarm>" or "Asked: <your answer>". Or "No findings." -->
+     "Later: #<issue>", "Not fixed: <why it's a false alarm>" or "Asked: <your answer>" (you said to leave it).
+     Or "No findings." -->
 
 ## Left for later
 

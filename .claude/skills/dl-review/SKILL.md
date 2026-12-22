@@ -91,6 +91,9 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
   not, undo nothing yourself: tell the user what changed. Then remove the reviewers' checkouts
   (`git worktree remove --force` for the delta bug checkout, whose changes are uncommitted by design).
 - Both comments are on the PR: `sh scripts/gh.sh pr view <N> --json comments`.
+- If the bug review's comment says `/code-review` read something else than it was given: the whole branch at `H`
+  (the findings' lines are `H`'s) covers a delta of it; anything else doesn't, so run it again. Say in the
+  description what it read.
 
 ## 4. Act on the findings
 
@@ -103,7 +106,9 @@ answer.
   whose earlier rounds were under the old words, `blocking` and `should` are serious. Don't dig out the nits
   `/code-review` leaves out of its result.
 - Whose: `older` (rules reviewer) and `pre_existing` (`/code-review`) are **older**; everything else is **this
-  PR's**, also when you think `main` had it. A `pre_existing` finding is serious and older.
+  PR's**, also when you think `main` had it. A `pre_existing` finding is serious. In a delta round `/code-review`
+  reads only the new commits, so it calls the PR's own earlier commits pre-existing too: check each such finding
+  with `git show origin/main:<file>`, and when `main` doesn't have the problem (or you can't tell), it is this PR's.
 
 **Each finding:**
 
@@ -123,7 +128,9 @@ answer.
 - **The user's to decide:** a fix that needs a new or changed acceptance criterion, a choice between behaviours they
   would notice, or the kind of change (fix or requirement change). Ask at once, in one message for the whole round,
   with the criterion's words as you'd write them, and go on with the fixes that don't depend on the answer. The
-  criterion goes into the spec after their OK.
+  criterion goes into the spec after their OK. Their answer says how it is fixed. If they say to leave it as it is,
+  record the answer in the description (**Asked: …**) and do nothing more; if they say "later", it goes to the
+  issue.
 - **False alarm** (the finding is wrong: nothing needs changing): write why in the description, with the test or
   the lines that show it. A serious finding answered this way needs the rules reviewer's check of your reason, and
   the merge-gate message names it. If the reviewer reports the finding again, it stands: fix it.
@@ -155,8 +162,8 @@ rules reviewer can check each "Not fixed" reason against the code.
   where, in your words, and which round found it. Nothing personal in it (§ 10).
 - An older serious bug gets its own issue (`--label bug`), so `/dl-fix-bug <number>` can start from it. If it needs
   a criterion, say so in it: it will be a `/dl-change-requirement`.
-- Nothing left: no issue. So each finding ends in one of three ways: fixed, answered as a false alarm, or in an
-  issue.
+- Nothing left: no issue. So each finding ends in one of four ways: fixed, left as it is on the user's word,
+  answered as a false alarm, or in an issue.
 
 ## 5. Record it in the PR
 
@@ -167,10 +174,11 @@ rules reviewer can check each "Not fixed" reason against the code.
     (docs only)".
   - One line per finding, by round: what it said (short), `serious` or `small`, `older` if so, then one of
     **Fixed in `<sha>`**, **Later: #<issue>**, **Not fixed: <why it's a false alarm>**, **Asked: <the user's
-    answer>**. "No findings" when there were none.
-- Fill in `## Left for later`: "Nothing.", or a list with one entry per issue (`- #12: what it holds`). The merge
-  check refuses an entry that names no issue, a line that isn't a list entry, and a line that starts with `Issue:`
-  (the deploy closes the issues named that way).
+    answer>** (for one they said to leave as it is). "No findings" when there were none.
+- Fill in `## Left for later`: "Nothing.", or a list with one entry per issue (`- #12: what it holds`), naming
+  every issue of a **Later: #…** line above. The merge check refuses an entry that names no issue, a line that isn't
+  a list entry, a missing **Later** issue, and what would close the issue: a line that starts with `Issue:` (the
+  deploy closes those) or a closing word before the number, such as "fixes #12" (GitHub closes those).
 - `npm run check:pr -- <N>` must pass; it prints the head it checked. The merge names that head
   (`--match-head-commit <H>`, `/dl-deploy`), so nothing pushed later can slip in. Then go back to the build skill's
   merge gate, and tell the user the counts: found, fixed, left (with the issue numbers), and each serious finding

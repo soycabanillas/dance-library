@@ -189,8 +189,9 @@ The reviewer gives each finding two labels. The session that built the change ne
   stays). The rules reviewer writes `serious` or `nit`; `/code-review` writes `important` or `nit`.
 - **Whose:** _this PR's_ (in what it adds or changes, or something that worked on `main` and no longer does) or
   _older_ (`main` has the same problem without this PR; the rules reviewer writes `older`, and `/code-review`
-  writes `pre_existing`, which counts as serious and older). A finding the reviewer didn't mark as older is this
-  PR's.
+  writes `pre_existing`, which counts as serious). A finding the reviewer didn't mark as older is this PR's. So is
+  a `pre_existing` one of a later round when `main` doesn't have the problem: there `/code-review` reads only the
+  new commits, and calls the PR's own earlier ones pre-existing too.
 
 Then:
 
@@ -202,7 +203,9 @@ Then:
    issue.
 3. **Older:** not fixed in this PR. It goes to an issue.
 4. **Yours to decide:** when a fix needs a new or changed acceptance criterion, or a choice between behaviours you
-   would notice, Claude asks you at once, in one message, and goes on with the other fixes meanwhile.
+   would notice, Claude asks you at once, in one message, and goes on with the other fixes meanwhile. Your answer
+   says how it is fixed. If you say to leave it as it is, the description records your answer and nothing more is
+   done; if you say "later", it goes to an issue.
 5. **False alarm:** when a finding is wrong (nothing needs changing), Claude writes why in the description, with
    the test or the lines that show it. For a serious finding, the rules reviewer checks that reason, in the next
    round or in a pass of its own; if it reports the finding again, the finding stands. The merge-gate message names
@@ -211,9 +214,9 @@ Then:
    first round that finds nothing serious of this PR's. If the fourth round still finds one, Claude stops and asks
    you how to go on: keep fixing, take the unstable part out of the PR, or build it another way. It says which it
    recommends. If you say "keep fixing", it asks again after each later round that still finds one.
-7. **Nothing is lost:** a finding ends in one of three ways: fixed, answered as a false alarm (5), or in a GitHub
-   issue (§ 4). Before the merge gate, the description's "Left for later" lists the issues or says "Nothing";
-   `npm run check:pr` refuses anything else (§ 11, note 5).
+7. **Nothing is lost:** a finding ends in one of four ways: fixed, left as it is on your word (4), answered as a
+   false alarm (5), or in a GitHub issue (§ 4). Before the merge gate, the description's "Left for later" lists the
+   issues or says "Nothing"; `npm run check:pr` refuses anything else (§ 11, note 5).
 
 At the merge gate you get the counts (found, fixed, left in which issue) and no question about whether to fix
 something.
@@ -371,9 +374,11 @@ asks you to allow the merge.
 - **Docs-only** (the rules review alone) needs GitHub's file list and git to agree that only Markdown changed.
 - **"Left for later"** in the description says "Nothing", or is a list whose every entry names an issue
   (`- #12: what it holds`): § 6 › What happens to the findings. Without that section, with an entry that names
-  none, or with a line that isn't a list entry, the merge is refused; so is a line there that starts with `Issue:`,
-  which the deploy would take for an issue to close. The check reads the words: it can't tell whether a number is
-  an issue or an open one, nor read a sub-entry apart from the entry above it.
+  none, or with a line that isn't a list entry, the merge is refused. So is anything there that would close the
+  issue, a comment included: a line that starts with `Issue:`, which the deploy closes as released, and a closing
+  word before the number (`fixes #12`), which GitHub acts on at the merge. And every issue that the review section
+  leaves a finding in (`Later: #12`) must be named there. The check reads the words: it can't tell whether a number
+  is an issue or an open one, nor read a sub-entry apart from the entry above it.
 - **The merge names the checked head** (`--match-head-commit <sha>`), so a commit pushed while you approve can't be
   merged. It goes through `scripts/gh.sh` of the folder the command runs in, the folder whose PR the check reads;
   the script ignores `GH_REPO`.

@@ -253,6 +253,19 @@ describe('PR readiness: what is left for later is in an issue', () => {
     expect(later('   1. #12: one\n   2. two')).toContain('"two"');
   });
 
+  it("a line belongs to the entry above only when indented as far as that entry's text, as GitHub reads it", () => {
+    expect(later('- #12: nits\n\n Also the drive bug')).toContain(
+      '"Also the drive bug" in the description\'s "## Left for later" section isn\'t a list entry',
+    );
+    expect(later('1. #12: one\n  2. the drive bug')).toContain('"the drive bug"');
+    expect(later('- #12: one\n - the drive bug')).toContain('"the drive bug"');
+    expect(later('1. #12: one, with\n   a wrapped line\n2. #15: two')).toBeNull();
+    expect(later('1. the nits, in\n   #12\n   - a detail')).toBeNull();
+    expect(later('1. #12: nits\n  - the drive bug, for a follow-up')).toContain(
+      '"the drive bug, for a follow-up" in the description\'s "## Left for later" section names no issue',
+    );
+  });
+
   it('refuses a line that starts with "Issue:", which the deploy would close as released', () => {
     for (const text of ['Issue: #12', 'Issues: #12, #15', '- #9: nits\n\n  issue: #12'])
       expect(later(text)).toContain('the deploy would close');
@@ -263,6 +276,51 @@ describe('PR readiness: what is left for later is in an issue', () => {
       releasedIssues('## Left for later\n\n- Issue #12 holds the nits\n- #15: Issue: none'),
     ).toEqual([]);
     expect(later('- Issue #12 holds the nits')).toBeNull();
+  });
+
+  it('refuses a closing word before an issue, which GitHub would close at the merge', () => {
+    for (const text of [
+      '- Small points still to fix #12',
+      '- #12: the nits (Closes: #12)',
+      '- #12: nits\n  - resolves #15 too',
+      '<!-- fixes #12 -->\n- #12: nits',
+      '- #9: nits, and it fixed owner/repo#12',
+    ])
+      expect(later(text)).toContain('GitHub would close');
+    expect(later('- #12: fixes to the wording')).toBeNull();
+    expect(later('- the prefix #12 holds the nits')).toBeNull();
+    expect(later('- #12: what was fixed is not in #15')).toBeNull();
+  });
+
+  it('reads "Issue:" lines as the deploy does, also inside a comment that spans lines', () => {
+    for (const text of ['<!--\nIssue: #12\n-->\n- #12: nits', '<!--\nIssues: #12\n-->\nNothing.']) {
+      expect(later(text)).toContain('the deploy would close');
+      expect(releasedIssues(`## Left for later\n\n${text}`)).toEqual([12]);
+    }
+    expect(later('<!-- Issue: #12 -->\n- #12: nits')).toBeNull();
+    expect(releasedIssues('<!-- Issue: #12 -->\n- #12: nits')).toEqual([]);
+  });
+
+  it('names every issue the review section left a finding in ("Later: #N")', () => {
+    const body = (review: string, left: string) =>
+      `## Independent review\n\nReviewed commit: abcdef1\n\n${review}\n\n## Left for later\n\n${left}\n`;
+    expect(leftForLaterProblem(body('1. nit, a comment. **Later: #31**', 'Nothing.'))).toContain(
+      'The review section leaves a finding in #31, and the description\'s "## Left for later" section doesn\'t name it',
+    );
+    expect(
+      leftForLaterProblem(
+        body('1. nit. Later: #31, #32\n2. nit. later: #33', '- #31: nits\n- #33: more'),
+      ),
+    ).toContain('a finding in #32,');
+    expect(
+      leftForLaterProblem(body('1. nit. Later: #31 and #32', '- #31: nits\n- #32: an older bug')),
+    ).toBeNull();
+    expect(leftForLaterProblem(body('1. nit. Later: #3', '- #31: nits'))).toContain(
+      'a finding in #3,',
+    );
+    expect(
+      leftForLaterProblem(body('<!-- "Later: #7" -->\n1. Fixed in 1234567.', 'Nothing.')),
+    ).toBeNull();
   });
 
   it('refuses a section that is missing, empty or only a comment', () => {

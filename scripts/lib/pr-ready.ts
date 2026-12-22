@@ -4,6 +4,7 @@
 // scripts/lib/guards.ts and scripts/check-pr-ready.ts share them and tests/unit/pr-ready.test.ts covers success,
 // failure and timeout without the network.
 import { readArgs, valueOptions } from './cli-args.ts';
+import { releasedIssues } from './release.ts';
 
 export interface PrCheck {
   /** Check run name or status context. */
@@ -103,21 +104,26 @@ function stripComments(line: string, open: boolean): { text: string; open: boole
 }
 
 /**
- * The lines of the description's section under `heading` (a line that is exactly the heading), up to the next
- * `## ` heading outside a code block, without HTML comments and as they are indented; null when missing.
+ * The description's section under `heading` (a line that is exactly the heading), up to the next `## ` heading
+ * outside a code block; null when missing. `text` is without HTML comments, its lines as they are indented; `raw`
+ * is every line as written, comments included, which is what GitHub and the deploy read.
  */
-function descriptionSection(body: string, heading: string): string | null {
+function descriptionSection(body: string, heading: string): { text: string; raw: string } | null {
   // Code fences as CommonMark reads them: up to 3 spaces of indent; a backtick fence's info string has no
   // backtick; the closing fence has the same character, at least as many, and nothing after it. HTML comments
   // outside code are dropped first, so a heading or a `Reviewed commit:` line inside one doesn't count.
   let fence: string | null = null; // the fence that opened the code block we are in
   let comment = false; // inside an HTML comment that started on an earlier line
   let section: string[] | null = null;
+  const written: string[] = [];
   for (const raw of body.replace(/\r\n/g, '\n').split('\n')) {
     let line = raw;
     if (fence === null) {
       ({ text: line, open: comment } = stripComments(raw, comment));
-      if (line.trim() === '' && raw.trim() !== '') continue; // all comment: no line at all
+      if (line.trim() === '' && raw.trim() !== '') {
+        if (section !== null) written.push(raw);
+        continue; // all comment: no line at all
+      }
     }
     const wasCode = fence !== null;
     if (fence === null) {
@@ -134,51 +140,82 @@ function descriptionSection(body: string, heading: string): string | null {
       }
       if (section !== null && line.startsWith('## ')) break;
     }
-    section?.push(line);
+    if (section !== null) {
+      section.push(line);
+      written.push(raw);
+    }
   }
-  return section === null ? null : section.join('\n');
+  return section === null ? null : { text: section.join('\n'), raw: written.join('\n') };
 }
 
 /** The text of the description's "Independent review" section; null when missing. */
 export function reviewSection(body: string): string | null {
-  return descriptionSection(body, REVIEW_HEADING)?.trim() ?? null;
+  return descriptionSection(body, REVIEW_HEADING)?.text.trim() ?? null;
 }
 
 /** An issue's number as GitHub links it: `#12`, not the end of an address or the start of a colour. */
 const ISSUE = /(?<![\w#/.-])#\d+(?!\w)/;
 
+/** A closing word right before an issue (`fixes #12`, `Closes: #12`): GitHub closes that issue at the merge. */
+const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+(?:[\w.-]+\/[\w.-]+)?#\d+/i;
+
 /**
  * What a review leaves is in an issue (docs/process.md § 6 › What happens to the findings): the description's "Left
  * for later" section says "Nothing", or is a list whose every entry names one. An entry starts with a list marker at
- * the section's own indent (GitHub shows a list indented as a whole as a normal one); lines indented further,
- * sub-entries included, belong to the entry above. Any other line is refused, so a leftover can't sit in a sentence
- * beside an entry. So is a line that starts with `Issue:`: the deploy closes the issues named that way
- * (`releasedIssues` in scripts/lib/release.ts), and these are still open. Null when all is well, else the first
- * problem. It reads the text only: it can't tell whether the number is an issue, or an open one.
+ * the section's own indent (GitHub shows a list indented as a whole as a normal one). A line indented as far as the
+ * entry's text, a sub-entry included, belongs to the entry above, as GitHub reads it; one indented less starts a
+ * new entry or is refused, so a leftover can't sit in a sentence beside an entry.
+ *
+ * These issues are still open, so nothing in the section may close them, comments included: not a line the deploy
+ * reads as released (`releasedIssues` in scripts/lib/release.ts: `Issue: #12`), nor a closing word before an issue,
+ * which GitHub acts on at the merge. And every issue that the review section leaves a finding in (`Later: #12`) is
+ * named here. Null when all is well, else the first problem. It reads the text only: it can't tell whether the
+ * number is an issue, or an open one.
  */
 export function leftForLaterProblem(body: string): string | null {
   const how = 'write "Nothing." or one list entry per issue, such as "- #12: what it holds"';
   const where = `the description's "${LATER_HEADING}" section`;
   const section = descriptionSection(body, LATER_HEADING);
   if (section === null) return `The description has no "${LATER_HEADING}" section: ${how}.`;
-  if (section.trim() === '') return `${where[0]!.toUpperCase()}${where.slice(1)} is empty: ${how}.`;
-  if (/^nothing\.?$/i.test(section.trim())) return null;
-  if (/^\s*Issues?:/im.test(section))
+  if (releasedIssues(section.raw).length > 0)
     return `A line of ${where} starts with "Issue:", and the deploy would close that issue as released: ${how}.`;
-  const written = section.split('\n').filter((l) => l.trim() !== '');
-  const indent = Math.min(...written.map((l) => /^[ \t]*/.exec(l)![0].length));
-  const items: { text: string; entry: boolean }[] = [];
-  for (const line of written.map((l) => l.slice(indent))) {
-    const entry = /^ ?(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line)?.[1];
-    const last = items[items.length - 1];
-    if (entry !== undefined) items.push({ text: entry.trim(), entry: true });
-    else if (last?.entry && /^\s/.test(line)) last.text += ` ${line.trim()}`;
-    else items.push({ text: line.trim(), entry: false });
+  const closing = CLOSES.exec(section.raw)?.[0];
+  if (closing !== undefined)
+    return `"${closing}" in ${where} is a closing word before an issue, and GitHub would close that issue at the merge: ${how}.`;
+  const text = section.text;
+  if (text.trim() === '') return `${where[0]!.toUpperCase()}${where.slice(1)} is empty: ${how}.`;
+  if (!/^nothing\.?$/i.test(text.trim())) {
+    const written = text.split('\n').filter((l) => l.trim() !== '');
+    const indent = Math.min(...written.map((l) => /^[ \t]*/.exec(l)![0].length));
+    // `inside`: the column where an entry's text starts. Lines at least that far in are part of the entry.
+    const items: { text: string; entry: boolean; inside: number }[] = [];
+    for (const line of written.map((l) => l.slice(indent))) {
+      const last = items[items.length - 1];
+      if (last?.entry && /^[ \t]*/.exec(line)![0].length >= last.inside) {
+        last.text += ` ${line.trim()}`;
+        continue;
+      }
+      const marker = /^( {0,3}(?:[-*+]|\d+[.)]))([ \t]+)/.exec(line);
+      if (marker === null) items.push({ text: line.trim(), entry: false, inside: 0 });
+      else {
+        // Markdown: more than four spaces after the marker start a code block one space in.
+        const inside = marker[1]!.length + (marker[2]!.length > 4 ? 1 : marker[2]!.length);
+        items.push({ text: line.slice(marker[0].length).trim(), entry: true, inside });
+      }
+    }
+    const bad = items.find((item) => !item.entry || !ISSUE.test(item.text));
+    if (bad !== undefined) {
+      const shown = bad.text.length > 60 ? `${bad.text.slice(0, 60)}…` : bad.text;
+      return `"${shown}" in ${where} ${bad.entry ? 'names no issue' : "isn't a list entry"}: ${how}.`;
+    }
   }
-  const bad = items.find((item) => !item.entry || !ISSUE.test(item.text));
-  if (bad === undefined) return null;
-  const shown = bad.text.length > 60 ? `${bad.text.slice(0, 60)}…` : bad.text;
-  return `"${shown}" in ${where} ${bad.entry ? 'names no issue' : "isn't a list entry"}: ${how}.`;
+  const named = new Set([...text.matchAll(new RegExp(ISSUE, 'g'))].map((m) => m[0]));
+  const review = descriptionSection(body, REVIEW_HEADING)?.text ?? '';
+  for (const later of review.matchAll(/\bLater:((?:[ \t]*(?:,|and\b)?[ \t]*#\d+)+)/gi))
+    for (const issue of later[1]!.match(/#\d+/g)!)
+      if (!named.has(issue))
+        return `The review section leaves a finding in ${issue}, and ${where} doesn't name it: ${how}.`;
+  return null;
 }
 
 /** `Reviewed commit: <sha>` in the review section. */
