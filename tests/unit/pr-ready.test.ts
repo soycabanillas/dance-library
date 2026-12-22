@@ -304,18 +304,20 @@ describe('PR readiness: what is left for later is in an issue', () => {
     expect(PR_FIELDS.split(',')).toContain('closingIssuesReferences');
   });
 
-  it('an issue left for later is not one the deploy closes: no "Issue:" line of the description names it', () => {
-    const body = (issue: string, left: string) =>
-      `Issue: ${issue}\n\n## What\n\nText.\n\n## Left for later\n\n${left}\n`;
-    expect(leftForLaterProblem(body('#12', '- #12: the rest of it'))).toContain(
-      '#12 is left for later, and an "Issue:" line of the description would have the deploy close it',
-    );
-    expect(leftForLaterProblem(body('#12, #13', '- #40: the rest\n- #13: more'))).toContain(
-      '#13 is left',
-    );
-    expect(leftForLaterProblem(body('#12', '- #40: the rest of it'))).toBeNull();
-    expect(leftForLaterProblem(body('none', '- #40: the rest of it'))).toBeNull();
-    expect(leftForLaterProblem(body('#12', 'Nothing.'))).toBeNull();
+  it('reads its own section only: the review section and "Issue:" lines elsewhere are not compared with it', () => {
+    // Filling both alike is a step of /dl-review; prose can't be compared reliably (docs/process.md § 11, note 5).
+    const body = (issue: string, review: string, left: string) =>
+      `Issue: ${issue}\n\n## Independent review\n\n${review}\n\n## Left for later\n\n${left}\n`;
+    expect(
+      leftForLaterProblem(
+        body('#12', 'No findings.', '- #40: older bug, found while building #12'),
+      ),
+    ).toBeNull();
+    expect(leftForLaterProblem(body('#12', '1. nit. **Later: #40**', '- #40: the nit'))).toBeNull();
+    expect(
+      leftForLaterProblem(body('none', '1. nit. Later: #31 (nits) and #32', 'Nothing.')),
+    ).toBeNull();
+    expect(leftForLaterProblem(body('none', '1. nit. Later: the next PR', 'Nothing.'))).toBeNull();
   });
 
   it('reads "Issue:" lines as the deploy does, also inside a comment that spans lines', () => {
@@ -325,88 +327,6 @@ describe('PR readiness: what is left for later is in an issue', () => {
     }
     expect(later('<!-- Issue: #12 -->\n- #12: nits')).toBeNull();
     expect(releasedIssues('<!-- Issue: #12 -->\n- #12: nits')).toEqual([]);
-  });
-
-  describe('"Later:" answers of the review section', () => {
-    const body = (review: string, left: string) =>
-      `## Independent review\n\nReviewed commit: abcdef1\n\n${review}\n\n## Left for later\n\n${left}\n`;
-    const missing = (issue: string) =>
-      `The review section leaves a finding in ${issue}, and the description's "## Left for later" section doesn't name it`;
-
-    it('every issue of a "Later:" answer is named under "Left for later"', () => {
-      expect(leftForLaterProblem(body('1. nit, a comment. **Later: #31**', 'Nothing.'))).toContain(
-        missing('#31'),
-      );
-      expect(
-        leftForLaterProblem(
-          body('1. nit. Later: #31, #32\n2. nit. later: #33', '- #31: nits\n- #33: more'),
-        ),
-      ).toContain(missing('#32'));
-      expect(
-        leftForLaterProblem(body('1. nit. Later: #31 and #32', '- #31: nits\n- #32: an older bug')),
-      ).toBeNull();
-      expect(leftForLaterProblem(body('1. nit. Later: #3', '- #31: nits'))).toContain(
-        missing('#3'),
-      );
-      expect(
-        leftForLaterProblem(body('1. nit. Later: #31 (the nits). See also #44.', '- #31: nits')),
-      ).toBeNull();
-    });
-
-    it('reads the answer however Markdown marks it, wraps it or joins its issues', () => {
-      for (const answer of [
-        '**Later:** #31',
-        'Later: **#31**',
-        '_Later_: #31',
-        'Later: [#31](https://example.test/issues/31)',
-        'Later: issue #31',
-        '**Later:\n   #31**',
-      ])
-        expect(leftForLaterProblem(body(`1. nit. ${answer}`, 'Nothing.')), answer).toContain(
-          missing('#31'),
-        );
-      for (const answer of [
-        'Later: #31, and #32',
-        'Later: #31; #32',
-        'Later: #31 & #32',
-        'Later: issues #31, #32',
-      ])
-        expect(leftForLaterProblem(body(`1. nit. ${answer}`, '- #31: nits')), answer).toContain(
-          missing('#32'),
-        );
-    });
-
-    it('refuses a "Later:" that names no issue, rather than guess', () => {
-      expect(leftForLaterProblem(body('1. nit. Later: the next PR', 'Nothing.'))).toContain(
-        '"Later: the next PR" in the review section names no issue',
-      );
-      expect(
-        leftForLaterProblem(body('1. nit. **Later:** see the issue', '- #31: nits')),
-      ).toContain('names no issue');
-    });
-
-    it('does not read code: a quoted `Later: #N` is not an answer', () => {
-      expect(
-        leftForLaterProblem(
-          body('1. the check missed `Later: #12` lines. Fixed in abc1234', 'Nothing.'),
-        ),
-      ).toBeNull();
-      expect(
-        leftForLaterProblem(body('1. it read ``Later: `#12` `` too. Fixed in abc1234', 'Nothing.')),
-      ).toBeNull();
-      expect(
-        leftForLaterProblem(
-          body('```\nLater: #5\nLater: none\n```\n1. Fixed in abc1234', 'Nothing.'),
-        ),
-      ).toBeNull();
-      expect(
-        leftForLaterProblem(body('<!-- "Later: #7" -->\n1. Fixed in 1234567.', 'Nothing.')),
-      ).toBeNull();
-      // A lone backtick quotes nothing.
-      expect(leftForLaterProblem(body('1. a stray ` here. **Later: #31**', 'Nothing.'))).toContain(
-        missing('#31'),
-      );
-    });
   });
 
   it('refuses a section that is missing, empty or only a comment', () => {

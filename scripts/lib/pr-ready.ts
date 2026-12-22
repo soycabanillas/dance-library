@@ -168,69 +168,19 @@ const untab = (line: string): string =>
   });
 
 /**
- * The text as one line of prose: without fenced code blocks and code spans (a quoted `Later: #12` is not an
- * answer), without Markdown's marks, a link as its text.
- */
-function prose(text: string): string {
-  const lines: string[] = [];
-  let fence: string | null = null;
-  for (const line of text.split('\n')) {
-    if (fence === null) {
-      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-      if (open && !(open[1]![0] === '`' && open[2]!.includes('`'))) fence = open[1]!;
-      else lines.push(line);
-    } else {
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
-      if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
-    }
-  }
-  return (
-    lines
-      .join('\n')
-      // A code span: a run of backticks up to the next run of the same length, within one paragraph.
-      .replace(/(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\1(?!`)/g, ' ')
-      .replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
-      .replace(/[*_]/g, '')
-      .replace(/\s+/g, ' ')
-  );
-}
-
-/**
- * The issues that the review section's `Later:` answers name, however they are marked, wrapped or joined
- * (`**Later:** #12`, `Later: #12, and #15`). `bare` is a `Later:` that names none, as written.
- */
-function laterAnswers(review: string): { issues: string[]; bare: string | null } {
-  const text = prose(review);
-  const issues: string[] = [];
-  let bare: string | null = null;
-  for (const label of text.matchAll(/\blater ?: ?/gi)) {
-    let rest = text.slice(label.index + label[0].length);
-    let found = 0;
-    for (;;) {
-      const next = /^(?:issues? )?#(\d+)(?!\w) ?(?:[,;&] ?)?(?:and )?/i.exec(rest);
-      if (next === null) break;
-      issues.push(`#${next[1]}`);
-      rest = rest.slice(next[0].length);
-      found += 1;
-    }
-    if (found === 0) bare ??= `${label[0].trim()} ${rest.slice(0, 30).trim()}`.trim();
-  }
-  return { issues, bare };
-}
-
-/**
  * What a review leaves is in an issue (docs/process.md § 6 › What happens to the findings): the description's "Left
  * for later" section says "Nothing", or is a list whose every entry names one. An entry starts with a list marker at
  * the section's own indent (GitHub shows a list indented as a whole as a normal one). A line indented as far as the
  * entry's text, a sub-entry included, belongs to the entry above, as GitHub reads it; one indented less starts a
  * new entry or is refused, so a leftover can't sit in a sentence beside an entry.
  *
- * Every issue that the review section leaves a finding in (`Later: #12`) is named here, and a `Later:` that names
- * no issue is refused. These issues stay open, so the deploy must not close them: no line that it reads as
- * released (`releasedIssues` in scripts/lib/release.ts: `Issue: #12`) is in this section, comments included, nor
- * names one of them anywhere in the description. (What the merge itself would close, GitHub says:
- * `evaluateReadiness`.) Null when all is well, else the first problem. It reads the text only: it can't tell
- * whether the number is an issue, or an open one.
+ * These issues stay open, so the deploy must not close them: no line of this section, comments included, is one that
+ * the deploy reads as released (`releasedIssues` in scripts/lib/release.ts: `Issue: #12`). (What the merge itself
+ * would close, GitHub says: `evaluateReadiness`.) Null when all is well, else the first problem.
+ *
+ * It reads this section's words only. It can't tell whether a number is an issue, or an open one, and it doesn't
+ * compare the section with the rest of the description (the review section's `Later: #12` answers, an `Issue:` line
+ * elsewhere): prose can be written in too many ways for that to hold. Filling both alike is a step of /dl-review.
  */
 export function leftForLaterProblem(body: string): string | null {
   const how = 'write "Nothing." or one list entry per issue, such as "- #12: what it holds"';
@@ -269,17 +219,6 @@ export function leftForLaterProblem(body: string): string | null {
       return `"${shown}" in ${where} ${bad.entry ? 'names no issue' : "isn't a list entry"}: ${how}.`;
     }
   }
-  const named = new Set([...text.matchAll(new RegExp(ISSUE, 'g'))].map((m) => m[0]));
-  const answers = laterAnswers(descriptionSection(body, REVIEW_HEADING)?.text ?? '');
-  if (answers.bare !== null)
-    return `"${answers.bare}" in the review section names no issue: write "Later: #12" for a finding left in an issue, and put a quoted example in backticks.`;
-  const unnamed = answers.issues.find((issue) => !named.has(issue));
-  if (unnamed !== undefined)
-    return `The review section leaves a finding in ${unnamed}, and ${where} doesn't name it: ${how}.`;
-  const left = new Set([...named, ...answers.issues]);
-  const released = releasedIssues(body.replace(/\r\n/g, '\n')).find((n) => left.has(`#${n}`));
-  if (released !== undefined)
-    return `#${released} is left for later, and an "Issue:" line of the description would have the deploy close it as released: leave what is left in an issue of its own.`;
   return null;
 }
 
@@ -382,6 +321,8 @@ export function evaluateReadiness(pr: PrFacts, history?: History): Readiness {
 
   // docs/process.md § 4: the deploy closes issues (an `Issue:` line), so one that the merge would close is a slip,
   // such as a closing word quoted before a number. GitHub says which, so no pattern here can miss a form of it.
+  // Its list is of the description and the linked issues: the PR's title (the squash commit's first line) is not
+  // covered, here or anywhere (docs/process.md § 11, note 5).
   if (pr.closes?.length)
     problems.push(
       `Merging would close ${pr.closes.map((n) => `#${n}`).join(' and ')}: GitHub found a closing word such as "fixes" before the number in the description, or the issue is linked to the PR. Reword it, or unlink the issue; the deploy closes the issues of an "Issue:" line.`,

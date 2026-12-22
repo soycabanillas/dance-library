@@ -175,14 +175,16 @@ rules reviewer can check each "Not fixed" reason against the code.
   - One line per finding, by round: what it said (short), `serious` or `small`, `older` if so, then one of
     **Fixed in `<sha>`**, **Later: #<issue>**, **Not fixed: <why it's a false alarm>**, **Asked: <the user's
     answer>** (for one they said to leave as it is). "No findings" when there were none.
-- Fill in `## Left for later`: "Nothing.", or a list with one entry per issue (`- #12: what it holds`), naming
-  every issue of a **Later: #…** answer above. The merge check refuses an entry that names no issue, a line that
-  isn't a list entry, a missing **Later** issue, a "Later:" that names no issue (in the review section, write those
-  words only as the answer; a quoted example goes in backticks), and an `Issue:` line that names one of these issues
-  (the deploy would close it).
-- The description must not make the merge close an issue: a closing word ("fixes", "closes", "resolves") before a
-  number does, also inside a quoted example. After editing it,
+- Fill in `## Left for later`: "Nothing.", or a list with one entry per issue (`- #12: what it holds`). The merge
+  check refuses an entry that names no issue, a line that isn't a list entry, and a line of that section that starts
+  with `Issue:`. It reads that section only, so two things are yours to check by reading the description once more:
+  - every issue of a **Later: #…** answer above has its entry, and "Nothing." stands only when there is no such
+    answer;
+  - no `Issue:` line of the description names one of these issues (the deploy would close it as released).
+- Neither the description nor the PR's title may make the merge close an issue: a closing word ("fixes", "closes",
+  "resolves") before a number does, also inside a quoted example. After editing the description,
   `sh scripts/gh.sh pr view <N> --json closingIssuesReferences` must list none; the merge check refuses otherwise.
+  Nothing checks the title (it becomes the first line of the squash commit): read it.
 - `npm run check:pr -- <N>` must pass; it prints the head it checked. The merge names that head
   (`--match-head-commit <H>`, `/dl-deploy`), so nothing pushed later can slip in. Then go back to the build skill's
   merge gate, and tell the user the counts: found, fixed, left (with the issue numbers), and each serious finding
