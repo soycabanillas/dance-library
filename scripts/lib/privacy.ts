@@ -91,6 +91,17 @@ export function parseDenylist(text: string): string[] {
     .filter((l) => l.length >= 3 && !l.startsWith('#'));
 }
 
+/**
+ * Text as it's compared: without the characters nobody sees (soft hyphens, zero-width spaces), each accent on its
+ * letter, and typographic spaces, hyphens and apostrophes as the plain ones.
+ */
+const plain = (text: string) =>
+  text
+    .replace(/\u00ad|\u200b|\u200c|\u200d|\u2060|\ufeff/g, '')
+    .normalize('NFKC')
+    .replace(/\u2010/g, '-')
+    .replace(/[‘’]/g, "'");
+
 /** Scans lines of one file. `lines` pairs each line's text with its number in the file. */
 export function scanLines(
   file: string,
@@ -99,8 +110,9 @@ export function scanLines(
 ): Finding[] {
   if (SELF_FILES.includes(file)) return [];
   const findings: Finding[] = [];
-  const terms = denylist.map((t) => t.toLowerCase());
-  for (const { n, text } of lines) {
+  const terms = denylist.map((t) => plain(t).toLowerCase());
+  for (const { n, text: written } of lines) {
+    const text = plain(written);
     for (const rule of RULES) {
       rule.re.lastIndex = 0;
       let m: RegExpExecArray | null;
@@ -126,23 +138,28 @@ export function scanText(file: string, text: string, denylist: readonly string[]
   );
 }
 
+/** HTML's names are case-sensitive: `&rarr;` is →, `&Rarr;` is ↠. */
 const ENTITIES: Record<string, string> = {
   amp: '&',
+  AMP: '&',
   lt: '<',
+  LT: '<',
   gt: '>',
+  GT: '>',
   quot: '"',
+  QUOT: '"',
   apos: "'",
   commat: '@',
   period: '.',
   lowbar: '_',
-  hyphen: '-',
+  hyphen: '\u2010',
   colon: ':',
   sol: '/',
   nbsp: ' ',
   ensp: ' ',
   emsp: ' ',
   thinsp: ' ',
-  shy: '', // not drawn unless the word breaks there
+  shy: '\u00ad',
   lsquo: '‘',
   rsquo: '’',
   ldquo: '“',
@@ -157,33 +174,36 @@ const ENTITIES: Record<string, string> = {
   rarr: '→',
   szlig: 'ß',
   aelig: 'æ',
+  AElig: 'Æ',
   oelig: 'œ',
+  OElig: 'Œ',
   oslash: 'ø',
+  Oslash: 'Ø',
   lstrok: 'ł',
+  Lstrok: 'Ł',
 };
-/** `eacute`, `Ntilde`: a letter and its accent, as a combining character. */
-const ACCENTS: Record<string, string> = {
-  grave: '\u0300',
-  acute: '\u0301',
-  circ: '\u0302',
-  tilde: '\u0303',
-  macr: '\u0304',
-  breve: '\u0306',
-  dot: '\u0307',
-  uml: '\u0308',
-  ring: '\u030a',
-  dblac: '\u030b',
-  caron: '\u030c',
-  cedil: '\u0327',
-  ogon: '\u0328',
+/** `eacute`, `Ntilde`: each accent as a combining character, and the letters HTML has a name with it for. */
+const ACCENTS: Record<string, [accent: string, letters: string]> = {
+  grave: ['\u0300', 'AaEeIiOoUu'],
+  acute: ['\u0301', 'AaCcEegIiLlNnOoRrSsUuYyZz'],
+  circ: ['\u0302', 'AaCcEeGgHhIiJjOoSsUuWwYy'],
+  tilde: ['\u0303', 'AaIiNnOoUu'],
+  macr: ['\u0304', 'AaEeIiOoUu'],
+  breve: ['\u0306', 'AaGgUu'],
+  dot: ['\u0307', 'CcEeGgIZz'],
+  uml: ['\u0308', 'AaEeIiOoUuYy'],
+  ring: ['\u030a', 'AaUu'],
+  dblac: ['\u030b', 'OoUu'],
+  caron: ['\u030c', 'CcDdEeLlNnRrSsTtZz'],
+  cedil: ['\u0327', 'CcGKkLlNnRrSsTt'],
+  ogon: ['\u0328', 'AaEeIiUu'],
 };
 
 /** The character a reference names, or undefined for a name it doesn't know. */
 function namedCharacter(name: string): string | undefined {
-  const accent = ACCENTS[name.slice(1)];
-  if (accent) return (name[0]! + accent).normalize('NFC');
-  const c = ENTITIES[name] ?? ENTITIES[name.toLowerCase()];
-  return c !== undefined && /^[A-Z]/.test(name) ? c.toUpperCase() : c;
+  const [accent, letters] = ACCENTS[name.slice(1)] ?? [];
+  if (accent && letters?.includes(name[0]!)) return (name[0]! + accent).normalize('NFC');
+  return ENTITIES[name];
 }
 
 /** Tags that separate what they hold from its neighbours (cells, paragraphs, items), so they become a space. */
@@ -214,12 +234,14 @@ const readings = (html: string) => [html, decodeEntities(html), shownText(html)]
 
 /**
  * The same readings of a whole page on one line: a browser reads a line break as a space. A mark keeps blocks (cells,
- * paragraphs) apart, so the end of one and the start of the next don't make a term.
+ * paragraphs) apart, so the end of one and the start of the next don't make a term. A button sits in a line of text.
  */
 const onOneLine = (html: string) =>
-  readings(html.replace(/<br\b[^>]*>/gi, ' ').replace(BLOCK_TAG, (tag) => ` \0 ${tag}`)).map(
-    (text) => ({ n: 1, text: text.replace(/\s+/g, ' ') }),
-  );
+  readings(
+    html.replace(BLOCK_TAG, (tag) =>
+      /^<\/?(?:br|button)\b/i.test(tag) ? ` ${tag}` : ` \0 ${tag}`,
+    ),
+  ).map((text) => ({ n: 1, text: plain(text).replace(/\s+/g, ' ') }));
 
 /**
  * Scans a rendered HTML page (`check:privacy --file`) as written, decoded, and as the browser shows it, so a term

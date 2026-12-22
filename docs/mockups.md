@@ -30,7 +30,7 @@ Claude makes one (`/dl-new-feature` and `/dl-change-requirement` point here). Wh
    - `data-go="<id>"` on a button or a link goes to that screen; everything else does nothing when clicked;
    - use the app's own markup and classes: read the page's `.tsx` in `src/client` and copy them. New styles go in a
      `<style>` and follow `docs/design.md`, with the app's variables as they are (the script checks). A
-     colour the app doesn't have yet is a new variable in the drawing's `:root`: name it at the gate;
+     colour the app doesn't have yet is a new variable in the drawing's `:root` (colours only): name it at the gate;
    - for a change to a screen that exists, draw it as it is now too (`data-title="Now"`), next to the new one;
    - sample data only, in English (`docs/process.md` § 10): no real collections, accounts, videos or links, also when
      the idea came from an issue;
@@ -63,5 +63,5 @@ condition of it.
 - Nothing of a mockup is committed, and its address never goes in the repository, an issue or a PR: it's kept in
   `.git/info/artifact-pages.json` (`node scripts/mockup.ts --list` shows them). The lasting pictures are the
   screenshot tests' (`docs/testing.md` › Screenshots).
-- `/dl-cleanup` lists the mockups that are done with (the PR was merged or closed, or the idea was dropped) and deletes
-  the ones you confirm.
+- `/dl-cleanup` lists the mockups that are done with (the PR was merged or closed after the page's last update, or the
+  idea was dropped) and deletes the ones you confirm.

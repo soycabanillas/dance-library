@@ -13,14 +13,16 @@ Runbook: docs/runbook.md › Clean up. Nothing here touches the app, the library
    worktree can't look at the others. Claude Desktop's own worktree clean-up is fine too.
 2. Gather:
    - `git worktree list` and, for each, `git -C <path> status --porcelain` (uncommitted work) and its branch;
-   - PRs: `sh scripts/gh.sh pr list --state all --limit 200 --json number,headRefName,state,mergedAt`;
+   - PRs:
+     `sh scripts/gh.sh pr list --state all --limit 200 --json number,headRefName,state,mergedAt,closedAt`;
    - local branches: `git branch --format='%(refname:short) %(upstream:track)'`;
    - `git fetch --prune` to forget remote branches GitHub deleted;
-   - `node scripts/mockup.ts --list`: the spec gate's mockup pages (branch, IDs, page, date; `docs/mockups.md`).
+   - `node scripts/mockup.ts --list`: the spec gate's mockup pages (branch, IDs, page, when it was last updated; `docs/mockups.md`).
 3. A **candidate** is a worktree or branch whose PR was merged (or that has no commits `origin/main` lacks) and that
    has no uncommitted work. Squash-merged branches aren't ancestors of `main`, so go by the PR list. A mockup page is a
-   candidate when its branch's PR was merged or closed. One whose branch has no PR may be waiting at the spec gate, or
-   its idea was dropped: list it apart and ask which.
+   candidate when its branch has no open PR and its last PR was merged or closed (`closedAt`) after the page's time.
+   Otherwise it may be waiting at the spec gate (a session's branch can have an old merged PR and a new mockup), or its
+   idea was dropped: list it apart and ask which.
 4. Show the user the list (path, branch, PR, last commit date) and **ask which to remove**. The build-phase worktrees
    and their `claude/phase-…`/`claude/ig-…` branches are history: they stay until the user says otherwise.
 5. Remove what the user confirmed: `git worktree remove <path>` (it refuses if there is uncommitted work: then ask

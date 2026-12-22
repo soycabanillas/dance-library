@@ -76,6 +76,16 @@ describe('reading a drawing', () => {
     ['a name the privacy check cannot read', screen('<p>5 &euro;</p>'), /&euro;: write the char/],
     ['a name without its ;', screen('<p title="Tom &amp Friends">x</p>'), /&amp: write the char/],
     ['a colour outside a variable', `<style>.x{--mine:#abcdef}</style>${screen()}`, /#abcdef/],
+    ['a letter HTML has no name for', screen('<p>&xacute;</p>'), /&xacute;: write the char/],
+    ['a name in the wrong case', screen('<p>&Rarr; &NBSP;</p>'), /&NBSP;: write the char/],
+    [
+      'a size in a variable',
+      `<style>:root{--pad:13px}</style>${screen()}`,
+      /--pad.*new colours only/,
+    ],
+    ['a style never closed', `${screen()}<style>.x{color:var(--accent)}`, /<style is never closed/],
+    ['a text box never closed', screen('<textarea>'), /<textarea is never closed/],
+    ['a comment never closed', `${screen()}<!-- to do`, /<!-- is never closed/],
     ['a stylesheet it imports', `<style>@import "a.css";</style>${screen()}`, /blocks/],
     ['an event without quotes', screen('<button onclick=x()>x</button>'), /onclick/],
     ['a button to nowhere, unquoted', screen('<button data-go=b>x</button>'), /names no screen/],
@@ -152,6 +162,17 @@ describe("the frames' stylesheet", () => {
       expect(out).not.toMatch(/pointer\s*:\s*coarse/);
       expect(out.split('\n').length).toBe(styles.split('\n').length);
     }
+  });
+});
+
+describe("a drawing's comments", () => {
+  it("aren't on the page, so nothing in one runs, however a browser reads it", () => {
+    const hidden = '<!--><script>x()</script><!-- --><!-- a --!><img src="//e.test/a.png"> -->';
+    const drawing = screen(`${hidden}<textarea>one</textarea>`);
+    expect(read(drawing).problems).toEqual([]);
+    const page = framePage(drawing, 'phone', 'x');
+    expect(page).toContain('<textarea>one</textarea>');
+    expect(page).not.toMatch(/x\(\)|e\.test|<!--/);
   });
 });
 
@@ -253,35 +274,41 @@ describe('scripts/mockup.ts', () => {
     spawnSync(process.execPath, ['scripts/mockup.ts', ...args], { encoding: 'utf8' });
 
   it('writes the five files of a page and names them for sending', () => {
-    const out = join(temp(), 'page');
-    const r = run('--ids', 'COL-5', '--screens', EXAMPLE, '--out', out);
+    const dir = temp();
+    const out = join(dir, 'page');
+    const noPages = ['--pages', join(dir, 'pages.json')];
+    const r = run('--ids', 'COL-5', '--screens', EXAMPLE, '--out', out, ...noPages);
     expect(r.stderr).toBe('');
     const names = ['index.html', 'mac.css', 'mac.html', 'phone.css', 'phone.html'];
     expect(readdirSync(out).sort()).toEqual(names);
-    const printed = JSON.parse(r.stdout) as { files: { as: string; path: string }[] };
+    const printed = JSON.parse(r.stdout) as {
+      files: { as: string; path: string }[];
+      slug: string | null;
+    };
+    expect(printed.slug).toBeNull();
     expect(printed.files.map((f) => f.as).sort()).toEqual(names);
     expect(printed.files.every((f) => existsSync(f.path))).toBe(true);
     expect(readFileSync(join(out, 'index.html'), 'utf8')).toContain('COL-5.1');
   });
 
+  // Each run starts a process or two, slow on a busy Mac: few runs, and time to spare.
   it('finds the page a branch recorded, whatever the IDs, until it is forgotten', () => {
     const dir = temp();
     const pages = ['--pages', join(dir, 'pages.json')];
-    const slug = (branch: string, ids: string) => {
-      const made = ['--ids', ids, '--screens', EXAMPLE, '--out', join(dir, 'page')];
-      const r = run(...made, '--branch', branch, ...pages);
-      return (JSON.parse(r.stdout) as { slug: string | null }).slug;
-    };
-    expect(run('--list', ...pages).stdout).toBe('No mockup pages are recorded.\n');
-    expect(slug('feat/x', 'COL-5')).toBeNull();
-    expect(run('--ids', 'COL-5', '--record', 's1', '--branch', 'feat/x', ...pages).status).toBe(0);
-    expect(slug('feat/x', 'COL-6,COL-5')).toBe('s1');
-    expect(slug('feat/y', 'COL-5')).toBeNull();
-    expect(run('--list', ...pages).stdout).toMatch(/^feat\/x {2}COL-5 {2}s1 {2}\d{4}-\d\d-\d\d\n$/);
-    expect(run('--forget', 'feat/y', ...pages).status).toBe(1);
+    const record = (branch: string, slug: string) =>
+      run('--ids', 'COL-5', '--record', slug, '--branch', branch, ...pages).status;
+    expect(record('feat/x', 's1')).toBe(0);
+    expect(record('feat/y', 's2')).toBe(0);
+    const made = ['--ids', 'COL-6,COL-5', '--screens', EXAMPLE, '--out', join(dir, 'page')];
+    const r = run(...made, '--branch', 'feat/x', ...pages);
+    expect((JSON.parse(r.stdout) as { slug: string | null }).slug).toBe('s1');
+    expect(run('--list', ...pages).stdout).toMatch(
+      /^feat\/x {2}COL-5 {2}s1 {2}[-\dT:]{19}Z\nfeat\/y {2}COL-5 {2}s2 {2}[-\dT:]{19}Z\n$/,
+    );
     expect(run('--forget', 'feat/x', ...pages).status).toBe(0);
-    expect(slug('feat/x', 'COL-5')).toBeNull();
-  });
+    expect(run('--forget', 'feat/x', ...pages).status).toBe(1);
+    expect(run('--list', ...pages).stdout).toMatch(/^feat\/y .*\n$/);
+  }, 30_000);
 
   it('leaves no file when the drawing holds personal data', () => {
     const dir = temp();

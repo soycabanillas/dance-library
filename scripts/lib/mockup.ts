@@ -1,7 +1,7 @@
 // The spec gate's mockup (docs/mockups.md): a private page that shows the screens a change adds or alters, clickable,
 // in a phone frame and a Mac frame that use the app's real stylesheet, above the requirement and its criteria.
 // Pure; scripts/mockup.ts reads and writes the files. Tests in tests/unit/mockup.test.ts.
-import { checkCss, cssDeclarations, rootVariables } from './design.ts';
+import { checkCss, cssDeclarations, findColours, rootVariables } from './design.ts';
 import { escapeHtml, markdownToHtml } from './markdown.ts';
 import { decodeEntities } from './privacy.ts';
 import { removedIds } from './traceability.ts';
@@ -29,6 +29,9 @@ function attributes(tag: string): Map<string, string> {
   return out;
 }
 
+/** A drawing without its comments. What's checked is what's shown, so nothing can hide behind one. */
+const withoutComments = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
+
 /** A drawing's `<style>` elements, with what they hold. */
 const STYLE = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
 
@@ -40,6 +43,8 @@ function styleProblems(css: string, where: string, appVariables: ReadonlyMap<str
   for (const d of cssDeclarations(css))
     if (appVariables.has(d.property))
       problems.push(`it changes ${d.property}: use the app's variables as they are`);
+    else if (d.property.startsWith('--') && !findColours(d.value).length)
+      problems.push(`it sets ${d.property}: a drawing's own variables are for new colours only`);
   return problems.map((p) => `${where}: ${p}`);
 }
 
@@ -47,6 +52,7 @@ function styleProblems(css: string, where: string, appVariables: ReadonlyMap<str
  * The screens a drawing holds (elements with `data-screen` and `data-title`) and what's wrong with it. Anything the
  * page's host would block without an error is refused here, and so is a look that breaks docs/design.md. `appCss` is
  * the app's stylesheet: a drawing may add a variable (a colour the app doesn't have yet), not change one of the app's.
+ * It's there to catch mistakes: Claude writes the drawing, and the page's host blocks other sites anyway.
  */
 export function readScreens(
   html: string,
@@ -56,7 +62,11 @@ export function readScreens(
   const screens: Screen[] = [];
   const problems: string[] = [];
   const goes = new Set<string>();
-  const source = html.replace(/<!--[\s\S]*?-->/g, '');
+  const source = withoutComments(html);
+  // A browser would read the rest of the page, its script too, as part of one of these.
+  const closed = source.replace(/<(style|textarea|title)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+  for (const [open] of closed.matchAll(/<!--|<(?:style|textarea|title|xmp|plaintext)\b/gi))
+    problems.push(`${open} is never closed`);
   for (const [tag] of source.matchAll(/<[a-z][^\s>/]*(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
     const a = attributes(tag);
     const id = a.get('data-screen');
@@ -130,7 +140,9 @@ export function framePage(drawing: string, frame: Frame, title: string): string 
 <style>[data-screen][hidden]{display:none!important}[data-go]{cursor:pointer}</style>
 </head>
 <body>
-${drawing.trim().replace(STYLE, (css) => stylesFor(css, frame))}
+${withoutComments(drawing)
+  .trim()
+  .replace(STYLE, (css) => stylesFor(css, frame))}
 <script>
 {
   const screens = [...document.querySelectorAll('[data-screen]')];

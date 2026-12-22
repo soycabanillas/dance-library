@@ -38,7 +38,7 @@ if (args.options.some((o) => o.name === '--list')) {
   if (!mockups.length) console.log('No mockup pages are recorded.');
   for (const [key, p] of mockups)
     console.log(
-      `${key.slice('mockup:'.length)}  ${(p.ids ?? []).join(',')}  ${p.slug}  ${p.publishedAt.slice(0, 10)}`,
+      `${key.slice('mockup:'.length)}  ${(p.ids ?? []).join(',')}  ${p.slug}  ${p.publishedAt.slice(0, 19)}Z`,
     );
   process.exit(0);
 }
