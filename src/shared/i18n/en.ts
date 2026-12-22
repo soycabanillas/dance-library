@@ -306,7 +306,7 @@ export const en = {
   'settings.restoreFrom': 'Backup folder',
   'settings.restoreDone': 'Library restored: {count} videos',
   'settings.leftOut':
-    "{count} videos couldn't be restored: their video.json files are missing or damaged.",
+    "Videos that couldn't be restored: {count}. Their video.json file is missing or damaged.",
   'settings.leftOutFolders': "They're still in the backup, in these folders:",
   'settings.leftOutHelp':
     'To add them again, put their video.mp4 files in the Inbox. Their details (title, tags, notes) are lost.',

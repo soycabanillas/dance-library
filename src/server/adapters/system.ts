@@ -60,12 +60,15 @@ export class MacSystemInfo implements SystemInfo {
  * calls FAT32 and its older kinds `msdos`, and exFAT `exfat`. Exported for tests.
  */
 export function isFatVolume(mounts: string, path: string): boolean {
+  // A folder typed by hand may differ in case, or in how its accents are written, from the name of the drive.
+  const same = (p: string) => p.normalize('NFC').toLowerCase();
+  const folder = same(path);
   let best = { dir: '', format: '' };
   for (const line of mounts.split('\n')) {
     const m = /^.+? on (\/.*) \(([^,()]+)[^()]*\)$/.exec(line);
     if (!m) continue;
-    const dir = m[1]!;
-    const holds = path === dir || path.startsWith(dir.endsWith('/') ? dir : `${dir}/`);
+    const dir = same(m[1]!);
+    const holds = folder === dir || folder.startsWith(dir.endsWith('/') ? dir : `${dir}/`);
     if (holds && dir.length >= best.dir.length) best = { dir, format: m[2]! };
   }
   return best.format === 'msdos';

@@ -1,5 +1,5 @@
 // video.json next to every video (BAK-3, ADR 0003). Readable without the app; also used to rebuild the DB.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { AppContext } from '../context.ts';
@@ -167,10 +167,16 @@ export function createSidecarService(ctx: AppContext) {
       renameSync(tmp, file);
     },
 
-    /** The video.json of the folder of video `id`; null when it's missing, damaged or of another format (BAK-4.12). */
+    /**
+     * The video.json of the folder of video `id`; null when it's missing, damaged or of another format (BAK-4.12). Throws
+     * when the disk can't read it: that may pass, and says nothing about the file.
+     */
     read(dir: string, id: string): SidecarV1 | null {
+      const file = join(dir, 'video.json');
+      if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+      const content = readFileSync(file, 'utf8');
       try {
-        const data: unknown = JSON.parse(readFileSync(join(dir, 'video.json'), 'utf8'));
+        const data: unknown = JSON.parse(content);
         const r = readable.safeParse(data);
         return r.success && r.data.id === id ? (data as SidecarV1) : null;
       } catch {

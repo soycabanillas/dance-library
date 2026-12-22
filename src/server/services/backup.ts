@@ -466,6 +466,8 @@ export function createBackupService(ctx: AppContext) {
     /** A library of its own from now on, which goes on with the backup it came from (BAK-4.7). */
     const becomeNewLibrary = () => {
       const restored = identity();
+      // Everything the backup knew is as old as the backup, also the IDs it had no date for.
+      const known = [...restored.formerIds, restored.id].filter((id) => id !== before.id);
       saveIdentity({
         id: randomUUID(),
         formerIds: [
@@ -480,6 +482,7 @@ export function createBackupService(ctx: AppContext) {
         mayAdopt: restored.mayAdopt || !inDatabase || manifest.libraryId === null,
         restored: true,
         restoredFrom: {
+          ...(inDatabase ? Object.fromEntries(known.map((id) => [id, manifest.createdAt])) : {}),
           ...before.restoredFrom,
           ...restored.restoredFrom,
           [manifest.libraryId ?? NO_ID]: manifest.createdAt,
@@ -552,6 +555,14 @@ export function createBackupService(ctx: AppContext) {
     const remove = (db: string) => {
       for (const part of parts) rmSync(db + part, { force: true });
     };
+    /** Only tidies up: a problem here must not undo a restore that worked. */
+    const tidy = (db: string) => {
+      try {
+        remove(db);
+      } catch (e) {
+        ctx.log.warn({ err: errorMessage(e) }, 'could not delete a temporary database');
+      }
+    };
     const move = (from: string, to: string) => {
       remove(to);
       for (const part of parts) if (existsSync(from + part)) renameSync(from + part, to + part);
@@ -577,9 +588,9 @@ export function createBackupService(ctx: AppContext) {
         throw e;
       }
     } finally {
-      remove(next);
+      tidy(next);
     }
-    remove(previous);
+    tidy(previous);
   }
 
   const service = {

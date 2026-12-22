@@ -7,8 +7,9 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
 ### Added
 
-- If some of a damaged backup can't be read, the rest is restored, and Settings lists the videos that were left out and
-  how to add them again. Before, one damaged file stopped the whole restore (BAK-4).
+- When a backup's database is damaged and the library is rebuilt from the `video.json` files, one damaged `video.json` no
+  longer stops the whole restore: the other videos are restored, and Settings lists the ones left out and how to add
+  them again (BAK-4).
 
 ### Changed
 

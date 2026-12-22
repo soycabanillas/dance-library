@@ -203,7 +203,7 @@ test('BAK-4.12, BAK-6.13, BAK-6.10: Settings says which videos a restore left ou
     await chooseFolder(join(drives, 'old'));
     await page.getByTestId('restore-this').click();
     const leftOut = page.getByTestId('restore-left-out');
-    await expect(leftOut).toContainText("1 videos couldn't be restored");
+    await expect(leftOut).toContainText("Videos that couldn't be restored: 1.");
     await expect(leftOut.getByRole('listitem')).toHaveText([`videos/${lost}`]);
     await expect(leftOut).toContainText('put their video.mp4 files in the Inbox');
     await expect(page.getByTestId('backup-refused')).toHaveCount(0);

@@ -181,6 +181,10 @@ describe('system output', () => {
     expect(isFatVolume(mounts, '/Volumes/OLD/My backups')).toBe(true);
     expect(isFatVolume(mounts, '/Volumes/OLD/inner/x')).toBe(false);
     expect(isFatVolume(mounts, '/Volumes/OLD on (2)')).toBe(false);
+    // Typed in another case, or with accents written the other way: macOS takes both for the same folder.
+    expect(isFatVolume(mounts, '/volumes/old/My backups')).toBe(true);
+    const accent = '/dev/disk4s1 on /Volumes/CAFÉ (msdos, local)';
+    expect(isFatVolume(accent.normalize('NFC'), '/Volumes/CAFÉ'.normalize('NFD'))).toBe(true);
     expect(isFatVolume(mounts, '/Volumes/OLDER')).toBe(false);
     expect(isFatVolume(mounts, '/Users/dancer')).toBe(false);
     expect(isFatVolume('', '/Volumes/OLD')).toBe(false); // the format isn't known

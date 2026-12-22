@@ -312,7 +312,7 @@ export const es: Record<MessageKey, string> = {
   'settings.restoreFrom': 'Carpeta de la copia',
   'settings.restoreDone': 'Biblioteca restaurada: {count} vídeos',
   'settings.leftOut':
-    '{count} vídeos no se han podido restaurar: sus archivos video.json faltan o están dañados.',
+    'Vídeos que no se han podido restaurar: {count}. Su archivo video.json falta o está dañado.',
   'settings.leftOutFolders': 'Siguen en la copia, en estas carpetas:',
   'settings.leftOutHelp':
     'Para añadirlos otra vez, pon sus archivos video.mp4 en la carpeta Bandeja. Sus datos (título, etiquetas, notas) se han perdido.',

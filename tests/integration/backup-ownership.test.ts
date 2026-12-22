@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -584,6 +585,36 @@ describe('after a restore', () => {
       expect(readFileSync(join(root(path), 'videos', id, 'video.mp4'), 'utf8')).toBe('video');
   });
 
+  it('BAK-4.11, BAK-4.12: a video.json that the drive fails to read is not taken for a damaged one: the restore fails and can be tried again', async () => {
+    const { path, ids } = await backedUp();
+    rmSync(join(root(path), 'library.sqlite'));
+    const file = join(root(path), 'videos', ids[0]!, 'video.json');
+    const good = readFileSync(file, 'utf8');
+    rmSync(file);
+    symlinkSync('video.json', file); // points to itself: reading it is an error of the disk, not of its content
+    const n = await harness();
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('ELOOP');
+    expect(n.ctx.db.all('SELECT id FROM videos')).toEqual([]);
+    expect(readdirSync(n.ctx.paths.videos)).toEqual([]);
+    rmSync(file);
+    writeFileSync(file, good);
+    expect(await restore(n, path)).toEqual({ count: 2, method: 'sidecars' });
+  });
+
+  it('BAK-4.11: a restore that worked is not undone because the old database cannot be deleted', async () => {
+    const { path, ids } = await backedUp();
+    const n = await harness();
+    const { sidecars } = n.ctx.services;
+    const write = sidecars.write.bind(sidecars);
+    sidecars.write = (id) => {
+      // A folder with the name of one of its files: deleting that file is an error.
+      mkdirSync(join(n.ctx.paths.work, 'before-restore.sqlite-shm'), { recursive: true });
+      write(id);
+    };
+    expect(await restore(n, path)).toEqual({ count: 2, method: 'database' });
+    for (const id of ids) expect(existsSync(n.ctx.paths.sidecar(id))).toBe(true);
+  });
+
   it('BAK-4.11: two restores at once, or a backup during one, do not get in each other’s way', async () => {
     const { path } = await backedUp();
     const n = await harness();
@@ -688,6 +719,26 @@ describe('after a restore', () => {
       restoredFrom: '2026-01-03T09:00:00.000Z',
     });
     expect((await choose(again, own)).refused).toBeNull();
+  });
+
+  it('BAK-6.12: every ID the restored database knows has a date, also when the manifest names another library', async () => {
+    // A library that took a backup over, unplugged between its database and its manifest.
+    const { h, path } = await backedUp();
+    const taker = await harness();
+    await restore(taker, path);
+    const own = drive(h, 'Own');
+    await choose(taker, own);
+    await backup(taker);
+    cpSync(join(root(own), 'library.sqlite'), join(root(path), 'library.sqlite'));
+    makeVideo(taker, 'Added later');
+    await backup(taker);
+    const n = await harness();
+    await restore(n, path);
+    expect((await choose(n, own)).refused).toMatchObject({
+      reason: 'newer-backup',
+      restoredFrom: manifest(path).createdAt,
+    });
+    expect((await choose(n, path)).refused).toBeNull();
   });
 
   it('BAK-6.8, BAK-6.12: an ID learned from an older drive does not open a newer one', async () => {

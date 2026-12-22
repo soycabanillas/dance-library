@@ -61,7 +61,8 @@
   another format, **then** the other videos are restored, also the clips cut from a video that was left out. Settings ›
   Backup says, where the offer to restore was, how many were left out and in which folders of the backup they are, and
   that putting their `video.mp4` in the Inbox adds them again without their details. The message stays until I leave
-  the page. Those folders stay in the backup (BAK-6.4), and the app's log names them too.
+  the page. Those folders stay in the backup (BAK-6.4), and the app's log names them too. A file that the drive fails
+  to read isn't a damaged one: the restore fails (BAK-4.11).
 
 ### BAK-5 — Last backup and warning
 
