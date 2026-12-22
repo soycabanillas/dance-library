@@ -3,6 +3,7 @@
 // `check:fast` (or `verify`) once, and this test asks for it in CI too. Tooling, so no requirement ID.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 const root = join(import.meta.dirname, '../..');
@@ -94,3 +95,12 @@ describe('the checks stay in step', () => {
     expect([...ciSteps(yaml)].sort()).toEqual(['lint', 'test:unit', 'trace', 'typecheck']);
   });
 });
+
+// The main checkout holds the sessions' worktrees, each a whole copy of the project: linting them all ran out of
+// memory. `npm run audit:drift` runs lint there every month. In a worktree the same setting ignores nothing of its own.
+it("lint leaves out the sessions' worktrees", async () => {
+  const eslint = new ESLint({ cwd: root });
+  const ignored = (path: string) => eslint.isPathIgnored(join(root, path));
+  expect(await ignored('.claude/worktrees/some-session/src/server/app.ts')).toBe(true);
+  expect(await ignored('src/server/app.ts')).toBe(false);
+}, 30_000);
