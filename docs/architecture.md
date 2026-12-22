@@ -164,8 +164,10 @@ copy metadata and shifted markers → original goes to app trash; practice list 
 **Backup (BAK):** drive watcher notices the chosen drive → backup copies new/changed video folders, rewrites
 sidecars, snapshots the DB with `VACUUM INTO`, removes folders only for videos purged from the app trash (their IDs are
 in `purged_videos`). Before anything is written, `backupRefusal` (`domain/backup.ts`) compares the library's ID with
-the one in the backup's manifest and refuses another library's backup. Restore copies back and reopens the database (or
-rebuilds it from sidecars), and gives the library a new ID that may go on with that backup. See ADR 0016.
+the one in the backup's manifest and refuses another library's backup, or one newer than the backup this library was
+restored from. Every file is replaced in one step (`replaceFile`). Restore copies back and swaps the database (or
+rebuilds it from the sidecars it can read), gives the library a new ID that may go on with that backup, and undoes all of
+it when it fails. See ADR 0016.
 
 **Collections (COL, phase 2):** opening a collection records a visit and lists it if it was never listed. A
 `collection-refresh` job (network queue) asks the sign-in service for cookies (one Keychain prompt per session, then

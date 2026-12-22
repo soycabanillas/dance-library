@@ -3,6 +3,23 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.4.0] - 2026-12-22
+
+### Added
+
+- When a backup's database is damaged and the library is rebuilt from the `video.json` files, one damaged `video.json` no
+  longer stops the whole restore: the other videos are restored, and Settings lists the ones left out and how to add
+  them again (BAK-4).
+
+### Changed
+
+- A library restored from an old backup no longer writes over a newer backup of it on another drive: that one stays as
+  it is and Settings says why (BAK-6).
+- After restoring a backup made before 1.3.0, the library's other drives are recognised (BAK-6).
+- Unplugging the drive in the middle of a backup never leaves half a file there (BAK-3).
+- A restore that fails removes the files it had copied (BAK-4).
+- The looser comparison of times that FAT32 drives need is used only on drives that really are FAT32 (BAK-2).
+
 ## [1.3.1] - 2026-12-22
 
 ### Fixed

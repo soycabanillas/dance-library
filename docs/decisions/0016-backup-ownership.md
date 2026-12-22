@@ -1,6 +1,6 @@
 # 0016 — Whose backup it is, and which deletions reach it
 
-- **Status:** accepted · 2026-12-22 (BAK-4, BAK-6; issue #62)
+- **Status:** accepted · 2026-12-22 (BAK-4, BAK-6; issue #62); extended in 1.4.0 (BAK-6.12)
 
 ## Context
 
@@ -15,14 +15,25 @@ A backup made the drive look like the library: it removed every video folder the
 - **A deletion is recorded, not guessed:** a trigger puts the ID of every video deleted from the database in
   `purged_videos`, for good, and a backup removes only those folders. A library that never had a video can't remove it,
   even if the check above were wrong. As a trigger it also records what an older release deletes after a rollback.
+  A rebuild from the `video.json` files takes the videos it leaves out off that list (1.4.0): the backup may have the
+  only copy.
 - **A restored library is a new one:** it gets a new ID and remembers the ones it comes from (`library.formerIds`), so it
   takes the backup over with its next run, and the old Mac is refused from then on. A restore doesn't bring the backup
   drive back: a trial restore would otherwise take the real backup over by itself.
 - **When an ID is missing or lost, one shared video decides:** a backup from before 1.3.0 or one cut short, or a library
-  that got its ID when it already had videos (`library.mayAdopt`: updated, or its database went back to an older copy).
+  that may have had an ID it doesn't know (`library.mayAdopt`): it got its own when it already had videos (it was
+  updated, or its database went back to an older copy), or it was rebuilt from the `video.json` files or from a backup
+  without an ID, which don't say the earlier ones.
   A video it deleted counts as shared. Video IDs are random, so two libraries share one only when they come from the
   same one. A restored library's backups say so (`restored` in the manifest), and are never taken this way: otherwise
   an old Mac that updates later would take its backup back.
+- **A restored library doesn't write over a newer backup** (1.4.0): it keeps the date of the backup it came from, for each
+  library it descends from (`library.restoredFrom`), and refuses a later one, which has what this library doesn't. That
+  includes the library's own newer backups, when it was emptied and an older one was restored into it. The
+  dates are the ones the Mac wrote, until backups are numbered (#65). There's no "replace it anyway": another folder on
+  that drive keeps both.
+- **A first backup says whose it is before it copies anything** (1.4.0), in a manifest without a format, which can't be
+  restored yet. Cut short, it would otherwise look like a backup of unknown date, and a restored library would refuse it.
 
 ## Alternatives
 

@@ -292,6 +292,12 @@ export const es: Record<MessageKey, string> = {
   'settings.brokenBackup':
     'Este disco ya tiene una copia con {count} vídeos, pero esta app no puede restaurarla: está sin terminar, dañada o hecha con una versión más nueva.',
   'settings.otherBackup': 'Este disco tiene la copia de otra biblioteca: {what}.',
+  'settings.newerBackup': 'Este disco tiene una copia más nueva de esta biblioteca: {what}.',
+  'settings.newerKept':
+    'Esta biblioteca se restauró desde una más antigua, del {when}. No se ha copiado nada, así que la copia más nueva se queda como está.',
+  'settings.newerKeptUndated':
+    'Esta biblioteca se restauró desde una más antigua. No se ha copiado nada, así que la copia más nueva se queda como está.',
+  'settings.newerRestore': 'Para usar la copia más nueva, restáurala en una biblioteca vacía.',
   'settings.emptyKept':
     'Esta biblioteca está vacía, así que no se ha copiado nada y esa copia se queda como está.',
   'settings.emptyRestore': 'Restáurala, y las copias seguirán a partir de ahí.',
@@ -305,6 +311,11 @@ export const es: Record<MessageKey, string> = {
     'Reconstruye toda la biblioteca desde una carpeta de copia (por ejemplo, en un Mac nuevo). Solo funciona con la biblioteca vacía.',
   'settings.restoreFrom': 'Carpeta de la copia',
   'settings.restoreDone': 'Biblioteca restaurada: {count} vídeos',
+  'settings.leftOut':
+    'Vídeos que no se han podido restaurar: {count}. Su archivo video.json falta o está dañado.',
+  'settings.leftOutFolders': 'Siguen en la copia, en estas carpetas:',
+  'settings.leftOutHelp':
+    'Para añadirlos otra vez, pon sus archivos video.mp4 en la carpeta Bandeja. Sus datos (título, etiquetas, notas) se han perdido.',
 
   'header.backupWarning': 'Sin copia desde hace 7 días',
 

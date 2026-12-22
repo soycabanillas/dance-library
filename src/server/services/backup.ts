@@ -1,9 +1,12 @@
 // Backup to an external drive (BAK-1…BAK-3, BAK-5, BAK-6) and restore (BAK-4). Whose backup it is: ADR 0016.
 import { randomUUID } from 'node:crypto';
 import {
+  closeSync,
   copyFileSync,
   existsSync,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -23,9 +26,11 @@ import {
   BACKUP_FORMAT_VERSION,
   backupRefusal,
   backupWarning,
+  datesAfterRestore,
   isBackedUpFile,
   needsCopy,
   readManifest,
+  restoredFromDate,
   shouldAutoBackup,
   type ExistingBackup,
   type LibraryIdentity,
@@ -33,7 +38,7 @@ import {
 } from '../domain/backup.ts';
 import { badRequest, conflict, errorMessage } from '../errors.ts';
 import { VIDEO_ID } from '../paths.ts';
-import type { BackupRefusal, BackupStatus, Volume } from '../../shared/types.ts';
+import type { BackupRefusal, BackupStatus, RestoreResult, Volume } from '../../shared/types.ts';
 import type { SidecarV1 } from './sidecars.ts';
 import pkg from '../../../package.json' with { type: 'json' };
 
@@ -74,16 +79,36 @@ To restore on a new Mac: install the app, then use Settings › Restore from a b
   node scripts/restore.ts --from "<this folder>" --to "<new library folder>"
 `;
 
-/** Shown by the API; Settings has its own words for each (BAK-4.5, BAK-4.6, BAK-6.9). */
+/** Shown by the API; Settings has its own words for each (BAK-4.5, BAK-4.6, BAK-6.9, BAK-6.13). */
 const REFUSED: Record<BackupRefusal['reason'], string> = {
   'restore-first': 'This drive already has a backup and this library is empty: restore it first',
   'cannot-restore':
     'This drive already has a backup, which this app can’t restore: choose another drive or folder',
   'other-library': 'This drive has another library’s backup: choose another drive or folder',
+  'newer-backup':
+    'This drive has a newer backup of this library than the one it was restored from: choose another drive or folder',
 };
+
+/**
+ * Puts a file in place in one step (BAK-3.3): `write` makes it under another name, it reaches the drive, and only then
+ * takes the name. A drive unplugged at any moment has the previous file or the new one.
+ */
+function replaceFile(dest: string, write: (tmp: string) => void): void {
+  const tmp = `${dest}.partial`;
+  rmSync(tmp, { force: true });
+  write(tmp);
+  const fd = openSync(tmp, 'r');
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(tmp, dest);
+}
 
 export function createBackupService(ctx: AppContext) {
   let running = false;
+  let restoring = false;
   let watcher: NodeJS.Timeout | null = null;
   let wasConnected = false;
   /** The refusal already in the log, so that it's written once and not at every check. */
@@ -101,6 +126,7 @@ export function createBackupService(ctx: AppContext) {
       formerIds: settings().get('library.formerIds'),
       mayAdopt: settings().get('library.mayAdopt'),
       restored: settings().get('library.restored'),
+      restoredFrom: settings().get('library.restoredFrom'),
     };
   }
 
@@ -110,6 +136,23 @@ export function createBackupService(ctx: AppContext) {
       settings().set('library.formerIds', [...new Set(i.formerIds)]);
       settings().set('library.mayAdopt', i.mayAdopt);
       settings().set('library.restored', i.restored);
+      settings().set('library.restoredFrom', i.restoredFrom);
+    });
+  }
+
+  /**
+   * The ID a backup had when this library went on with it becomes one of its own. It keeps the date it was accepted with,
+   * so that a newer backup with the same ID on another drive isn't (BAK-6.12).
+   */
+  function learnId(id: string): void {
+    const library = identity();
+    if (id === library.id || library.formerIds.includes(id)) return;
+    const from = restoredFromDate(id, library);
+    saveIdentity({
+      ...library,
+      formerIds: [...library.formerIds, id],
+      restoredFrom:
+        from === undefined ? library.restoredFrom : { ...library.restoredFrom, [id]: from },
     });
   }
 
@@ -144,13 +187,16 @@ export function createBackupService(ctx: AppContext) {
     };
   }
 
-  /** Why no backup may run on this drive or folder; null when it may (BAK-6.7, BAK-6.8). */
+  /** Why no backup may run on this drive or folder; null when it may (BAK-6.7, BAK-6.8, BAK-6.12). */
   function refusal(path: string): BackupRefusal | null {
     const existing = existingBackup(join(path, BACKUP_DIR_NAME));
-    const reason = backupRefusal(existing, identity(), videoIds(), purgedIds());
-    return existing && reason
-      ? { reason, videoCount: existing.videoCount, createdAt: existing.createdAt }
-      : null;
+    const library = identity();
+    const reason = backupRefusal(existing, library, videoIds(), purgedIds());
+    if (!existing || !reason) return null;
+    const { videoCount, createdAt } = existing;
+    if (reason !== 'newer-backup') return { reason, videoCount, createdAt };
+    const restoredFrom = restoredFromDate(existing.libraryId, library) ?? null;
+    return { reason, videoCount, createdAt, restoredFrom };
   }
 
   /** The same for what only reads: a drive that can't be read isn't refused, its next backup fails and says why. */
@@ -172,17 +218,17 @@ export function createBackupService(ctx: AppContext) {
     );
   }
 
-  function copyIfChanged(src: string, dest: string, result: BackupResult): void {
+  function copyIfChanged(src: string, dest: string, fat32: boolean, result: BackupResult): void {
     const s = statSync(src);
     const d = existsSync(dest) ? statSync(dest) : null;
-    if (!needsCopy(s, d)) {
+    if (!needsCopy(s, d, fat32)) {
       result.skipped++;
       return;
     }
-    const tmp = `${dest}.partial`;
-    copyFileSync(src, tmp);
-    utimesSync(tmp, s.atime, s.mtime);
-    renameSync(tmp, dest);
+    replaceFile(dest, (tmp) => {
+      copyFileSync(src, tmp);
+      utimesSync(tmp, s.atime, s.mtime);
+    });
     result.copied++;
     result.bytes += s.size;
   }
@@ -192,11 +238,11 @@ export function createBackupService(ctx: AppContext) {
       result.skipped++;
       return;
     }
-    writeFileSync(dest, content);
+    replaceFile(dest, (tmp) => writeFileSync(tmp, content));
     result.copied++;
   }
 
-  function syncVideos(root: string, result: BackupResult): void {
+  function syncVideos(root: string, fat32: boolean, result: BackupResult): void {
     const videosDir = join(root, 'videos');
     mkdirSync(videosDir, { recursive: true });
     const ids = ctx.db.all<{ id: string }>('SELECT id FROM videos').map((r) => r.id);
@@ -216,7 +262,7 @@ export function createBackupService(ctx: AppContext) {
         const s = join(src, f);
         if (!statSync(s).isFile()) continue;
         if (f.endsWith('.json')) writeIfChanged(join(dest, f), readFileSync(s, 'utf8'), result);
-        else copyIfChanged(s, join(dest, f), result);
+        else copyIfChanged(s, join(dest, f), fat32, result);
       }
       // Files no longer in the library: removed from the backup, except a file still in the app trash (BAK-6).
       const keep = new Set(files);
@@ -239,7 +285,8 @@ export function createBackupService(ctx: AppContext) {
     }
   }
 
-  function rebuildFromSidecars(videosDir: string): number {
+  /** Fills the database from the video.json files of these videos, already in the library's folder (BAK-4.2). */
+  function rebuildFromSidecars(ids: string[]): void {
     const db = ctx.db;
     const groupId = (name: string): number => {
       const g = db.get<{ id: number }>('SELECT id FROM category_groups WHERE name = ?', name);
@@ -274,13 +321,11 @@ export function createBackupService(ctx: AppContext) {
       }
       return id;
     };
-    let count = 0;
     const practice: { id: string; pos: number }[] = [];
-    for (const id of readdirSync(videosDir)) {
-      if (!VIDEO_ID.test(id)) continue;
-      const dir = join(ctx.paths.videos, id);
-      const sc: SidecarV1 | null = ctx.services.sidecars.read(dir);
-      if (!sc) continue;
+    for (const id of ids) {
+      const dir = ctx.paths.videoDir(id);
+      const sc: SidecarV1 | null = ctx.services.sidecars.read(dir, id);
+      if (!sc) throw new Error(`The copy of videos/${id}/video.json can't be read`);
       const hasFile = existsSync(join(dir, 'video.mp4'));
       db.tx(() => {
         db.run(
@@ -362,10 +407,8 @@ export function createBackupService(ctx: AppContext) {
       if (sc.practicePosition !== null && !sc.deletedAt)
         practice.push({ id: sc.id, pos: sc.practicePosition });
       ctx.services.videos.refreshSearch([sc.id]);
-      count++;
     }
     ctx.services.practice.write(practice.sort((a, b) => a.pos - b.pos).map((p) => p.id));
-    return count;
   }
 
   /** The IDs of the videos in a backup's database; null if it's missing or unreadable (BAK-4.2). */
@@ -391,6 +434,165 @@ export function createBackupService(ctx: AppContext) {
     }
   }
 
+  /** The restore itself. When it fails, the library is as empty as before, without the files it had copied (BAK-4.11). */
+  function restoreFrom(root: string, manifest: ManifestInfo): RestoreResult {
+    // The drive chosen here stays chosen, whatever the restored settings say (BAK-4.8).
+    const chosen = target();
+    const before = identity();
+    const videosDir = join(root, 'videos');
+    const dbFile = join(root, 'library.sqlite');
+    const inDatabase = videosInDatabase(dbFile);
+    const folders = existsSync(videosDir)
+      ? readdirSync(videosDir)
+          .filter((d) => VIDEO_ID.test(d))
+          .sort()
+      : [];
+    // A folder the backup's database doesn't know (BAK-6.4), or whose video.json can't be read when that's all there is
+    // (BAK-4.12), would only be lost files in the library.
+    const ids = folders.filter((id) =>
+      inDatabase
+        ? inDatabase.has(id)
+        : ctx.services.sidecars.read(join(videosDir, id), id) !== null,
+    );
+    if (!inDatabase && ids.length === 0)
+      throw badRequest('None of the videos in this backup can be read');
+    const leftOut = inDatabase ? [] : folders.filter((id) => !ids.includes(id));
+
+    /** What the restore adds to the library's folder. What was there before isn't the restore's to remove. */
+    const added: string[] = [];
+    const adds = (path: string) => {
+      if (!existsSync(path)) added.push(path);
+    };
+
+    /** A library of its own from now on, which goes on with the backup it came from (BAK-4.7). */
+    const becomeNewLibrary = () => {
+      const restored = identity();
+      const formerIds = [
+        ...before.formerIds,
+        before.id,
+        ...restored.formerIds,
+        restored.id,
+        manifest.libraryId ?? '',
+      ].filter((id) => id !== '');
+      saveIdentity({
+        id: randomUUID(),
+        formerIds,
+        // Its other drives may still have an ID the library had before that. The video.json files and a backup without an
+        // ID don't say which (BAK-6.8).
+        mayAdopt: restored.mayAdopt || !inDatabase || manifest.libraryId === null,
+        restored: true,
+        restoredFrom: datesAfterRestore(
+          formerIds,
+          { ...before.restoredFrom, ...restored.restoredFrom },
+          manifest,
+        ),
+      });
+      settings().set('backupPath', chosen);
+    };
+    const writeSidecars = () => {
+      for (const id of videoIds()) {
+        adds(ctx.paths.videoDir(id));
+        adds(ctx.paths.sidecar(id));
+        ctx.services.sidecars.write(id);
+      }
+    };
+
+    try {
+      for (const id of ids) {
+        const src = join(videosDir, id);
+        const dest = ctx.paths.videoDir(id);
+        adds(dest);
+        mkdirSync(dest, { recursive: true });
+        for (const f of readdirSync(src)) {
+          const s = join(src, f);
+          if (!statSync(s).isFile() || !isBackedUpFile(f)) continue;
+          adds(join(dest, f));
+          copyFileSync(s, join(dest, f));
+        }
+      }
+      if (inDatabase) {
+        replaceDatabase(dbFile, () => {
+          becomeNewLibrary();
+          // Work that was in flight when the backup was taken can't continue: re-queue downloads.
+          ctx.db.run("DELETE FROM jobs WHERE status <> 'done'");
+          for (const v of ctx.db.all<{ id: string }>(
+            "SELECT id FROM videos WHERE status IN ('pending', 'downloading') AND source_url IS NOT NULL",
+          )) {
+            ctx.services.queue.enqueue('download', v.id);
+          }
+          ctx.db.run(
+            "UPDATE videos SET status = 'error', error = 'Interrupted by restore' WHERE status = 'processing' AND has_file = 0",
+          );
+          writeSidecars();
+        });
+      } else {
+        // All or nothing: a library rebuilt in part by an error would pass for the backup's own, and its next backup would
+        // replace the good one.
+        ctx.db.tx(() => {
+          becomeNewLibrary();
+          rebuildFromSidecars(ids);
+          // This database may be the one that deleted them for good, before the restore. Now they stay in the backup.
+          for (const id of leftOut) ctx.db.run('DELETE FROM purged_videos WHERE video_id = ?', id);
+          writeSidecars();
+        });
+      }
+    } catch (e) {
+      for (const path of added) rmSync(path, { recursive: true, force: true });
+      throw e;
+    }
+    return {
+      count: videoIds().size,
+      method: inDatabase ? 'database' : 'sidecars',
+      ...(leftOut.length > 0 ? { leftOut } : {}),
+    };
+  }
+
+  /** Puts a copy of `file` in the place of the library's database and runs `then` on it; if that fails, puts it back. */
+  function replaceDatabase(file: string, then: () => void): void {
+    const next = join(ctx.paths.work, 'restored.sqlite');
+    const previous = join(ctx.paths.work, 'before-restore.sqlite');
+    const parts = ['', '-wal', '-shm'];
+    const remove = (db: string) => {
+      for (const part of parts) rmSync(db + part, { force: true });
+    };
+    /** Only tidies up: a problem here must not undo a restore that worked. */
+    const tidy = (db: string) => {
+      try {
+        remove(db);
+      } catch (e) {
+        ctx.log.warn({ err: errorMessage(e) }, 'could not delete a temporary database');
+      }
+    };
+    const move = (from: string, to: string) => {
+      remove(to);
+      for (const part of parts) if (existsSync(from + part)) renameSync(from + part, to + part);
+    };
+    mkdirSync(ctx.paths.work, { recursive: true });
+    remove(next);
+    try {
+      copyFileSync(file, next);
+      ctx.db.close();
+      try {
+        move(ctx.paths.db, previous);
+        move(next, ctx.paths.db);
+        ctx.db = openDatabase(ctx.paths);
+        then();
+      } catch (e) {
+        try {
+          ctx.db.close();
+        } catch {
+          // it was never opened
+        }
+        if (existsSync(previous)) move(previous, ctx.paths.db);
+        ctx.db = openDatabase(ctx.paths);
+        throw e;
+      }
+    } finally {
+      tidy(next);
+    }
+    tidy(previous);
+  }
+
   const service = {
     /** Gives the library its ID the first time it opens (BAK-6.6). */
     ensureLibraryId(): void {
@@ -400,6 +602,7 @@ export function createBackupService(ctx: AppContext) {
         formerIds: [],
         mayAdopt: videoIds().size > 0,
         restored: false,
+        restoredFrom: {},
       });
     },
 
@@ -452,6 +655,7 @@ export function createBackupService(ctx: AppContext) {
       if (!path) throw badRequest('Choose a backup drive first');
       if (!existsSync(path)) throw badRequest('The backup drive is not connected');
       if (running) throw conflict('A backup is already running');
+      if (restoring) throw conflict('A restore is running');
       const refused = refusalOrNull(path);
       if (refused) throw conflict(REFUSED[refused.reason]);
       running = true;
@@ -464,40 +668,37 @@ export function createBackupService(ctx: AppContext) {
       ).lastInsertRowid;
       const result: BackupResult = { copied: 0, skipped: 0, removed: 0, bytes: 0 };
       try {
-        await Promise.resolve();
+        // Not known counts as no (BAK-2.4).
+        const fat32 = await ctx.adapters.system.isFat32(path).catch(() => false);
         // Read again here, so that a drive that can't be read is a failed run, not a backup over what's there.
         const stillRefused = refusal(path);
         if (stillRefused) throw conflict(REFUSED[stillRefused.reason]);
         // An ID this backup had before (the database went back to an older copy, BAK-6.8) is this library's too, on its
         // other drives. Saved before the database is copied, so a library restored from here knows it as well.
         const previousId = manifestOf(root)?.libraryId;
-        if (previousId && previousId !== identity().id)
-          saveIdentity({ ...identity(), formerIds: [...identity().formerIds, previousId] });
+        if (previousId) learnId(previousId);
         const library = identity();
+        const owner = { libraryId: library.id, ...(library.restored ? { restored: true } : {}) };
+        const writeManifest = (m: Record<string, unknown>) =>
+          replaceFile(join(root, 'backup-manifest.json'), (tmp) =>
+            writeFileSync(tmp, JSON.stringify(m, null, 2) + '\n'),
+          );
+        const first = existingBackup(root) === null;
         mkdirSync(root, { recursive: true });
-        syncVideos(root, result);
-        const dbTmp = join(root, 'library.sqlite.partial');
-        rmSync(dbTmp, { force: true });
-        ctx.db.snapshotTo(dbTmp);
-        renameSync(dbTmp, join(root, 'library.sqlite'));
-        const videoCount = ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM videos')?.n ?? 0;
-        writeFileSync(
-          join(root, 'backup-manifest.json'),
-          JSON.stringify(
-            {
-              format: BACKUP_FORMAT,
-              formatVersion: BACKUP_FORMAT_VERSION,
-              appVersion: pkg.version,
-              createdAt: now().toISOString(),
-              videoCount,
-              libraryId: library.id,
-              ...(library.restored ? { restored: true } : {}),
-            },
-            null,
-            2,
-          ) + '\n',
-        );
-        writeFileSync(join(root, 'README.txt'), README);
+        // Whose it is comes first, so that a first backup cut short is still known as this library's (BAK-6.6). Without a
+        // format it can't be restored until it's finished (BAK-4.6).
+        if (first) writeManifest(owner);
+        syncVideos(root, fat32, result);
+        replaceFile(join(root, 'library.sqlite'), (tmp) => ctx.db.snapshotTo(tmp));
+        writeManifest({
+          format: BACKUP_FORMAT,
+          formatVersion: BACKUP_FORMAT_VERSION,
+          appVersion: pkg.version,
+          createdAt: now().toISOString(),
+          videoCount: ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM videos')?.n ?? 0,
+          ...owner,
+        });
+        replaceFile(join(root, 'README.txt'), (tmp) => writeFileSync(tmp, README));
         ctx.db.run(
           "UPDATE backup_runs SET status = 'ok', copied = ?, skipped = ?, removed = ?, bytes = ?, finished_at = ? WHERE id = ?",
           result.copied,
@@ -531,7 +732,7 @@ export function createBackupService(ctx: AppContext) {
       const start = shouldAutoBackup({
         connected,
         wasConnected,
-        running,
+        running: running || restoring,
         lastAttempt: run?.finished_at ? { at: run.finished_at, ok: run.status === 'ok' } : null,
         now: now(),
       });
@@ -570,7 +771,7 @@ export function createBackupService(ctx: AppContext) {
     },
 
     /** Rebuilds an empty library from a backup folder (BAK-4). */
-    async restore(from: string): Promise<{ count: number; method: 'database' | 'sidecars' }> {
+    async restore(from: string): Promise<RestoreResult> {
       assertSafeLibraryRoot(from);
       const root = existsSync(join(from, 'backup-manifest.json'))
         ? from
@@ -579,85 +780,30 @@ export function createBackupService(ctx: AppContext) {
       if (!manifest) throw badRequest('No Dance Library backup found in that folder');
       if (!manifest.restorable)
         throw badRequest(`Unsupported backup format (version ${manifest.formatVersion ?? '?'})`);
-      const existing = ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM videos')?.n ?? 0;
-      if (existing > 0) throw conflict('Restore only works on an empty library');
+      if (videoIds().size > 0) throw conflict('Restore only works on an empty library');
+      if (running) throw conflict('A backup is running');
+      if (restoring) throw conflict('A restore is already running');
 
-      // The drive chosen here stays chosen, whatever the restored settings say (BAK-4.8).
-      const chosen = target();
-      const before = identity();
+      restoring = true;
       const wasRunning = ctx.backgroundRunning();
-      await ctx.stopBackground();
       try {
-        const videosDir = join(root, 'videos');
-        const dbFile = join(root, 'library.sqlite');
-        const inDatabase = videosInDatabase(dbFile);
-        if (existsSync(videosDir)) {
-          for (const id of readdirSync(videosDir)) {
-            // A folder the backup's database doesn't know (BAK-6.4) would only be lost files in the library.
-            if (!VIDEO_ID.test(id) || (inDatabase && !inDatabase.has(id))) continue;
-            const src = join(videosDir, id);
-            const dest = ctx.paths.videoDir(id);
-            mkdirSync(dest, { recursive: true });
-            for (const f of readdirSync(src)) {
-              const s = join(src, f);
-              if (statSync(s).isFile() && isBackedUpFile(f)) copyFileSync(s, join(dest, f));
-            }
-          }
-        }
-        // Done as soon as the database is in place, so that a restore that stops half-way can't leave this library with
-        // the backup's own ID and drive.
-        const becomeNewLibrary = () => {
-          // A library of its own from now on, which goes on with the backup it came from (BAK-4.7).
-          const restored = identity();
-          saveIdentity({
-            id: randomUUID(),
-            formerIds: [
-              ...before.formerIds,
-              before.id,
-              ...restored.formerIds,
-              restored.id,
-              ...(manifest.libraryId ? [manifest.libraryId] : []),
-            ].filter((id) => id !== ''),
-            // Its other drives may still have an ID the library had before that, and the video.json files know none (BAK-6.8).
-            mayAdopt: restored.mayAdopt || !inDatabase,
-            restored: true,
-          });
-          settings().set('backupPath', chosen);
-        };
-        let method: 'database' | 'sidecars';
-        if (inDatabase) {
-          ctx.db.close();
-          for (const suffix of ['', '-wal', '-shm']) rmSync(ctx.paths.db + suffix, { force: true });
-          copyFileSync(dbFile, ctx.paths.db);
-          ctx.db = openDatabase(ctx.paths);
-          becomeNewLibrary();
-          method = 'database';
-          // Work that was in flight when the backup was taken can't continue: re-queue downloads.
-          ctx.db.run("DELETE FROM jobs WHERE status <> 'done'");
-          for (const v of ctx.db.all<{ id: string }>(
-            "SELECT id FROM videos WHERE status IN ('pending', 'downloading') AND source_url IS NOT NULL",
-          )) {
-            ctx.services.queue.enqueue('download', v.id);
-          }
-          ctx.db.run(
-            "UPDATE videos SET status = 'error', error = 'Interrupted by restore' WHERE status = 'processing' AND has_file = 0",
-          );
-        } else {
-          // All or nothing: a library rebuilt in part would pass for the backup's own, and its next backup would replace
-          // the good one.
-          ctx.db.tx(() => {
-            becomeNewLibrary();
-            rebuildFromSidecars(videosDir);
-          });
-          method = 'sidecars';
-        }
+        await ctx.stopBackground();
+        // A job may have finished in the meantime.
+        if (videoIds().size > 0) throw conflict('Restore only works on an empty library');
+        const result = restoreFrom(root, manifest);
         wasConnected = false;
-        const count = ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM videos')?.n ?? 0;
-        for (const { id } of ctx.db.all<{ id: string }>('SELECT id FROM videos'))
-          ctx.services.sidecars.write(id);
-        ctx.log.info({ from: root, count, method }, 'library restored');
-        return { count, method };
+        ctx.log.info(
+          { from: root, count: result.count, method: result.method },
+          'library restored',
+        );
+        if (result.leftOut)
+          ctx.log.warn(
+            { folders: result.leftOut.map((id) => `videos/${id}`) },
+            'videos left out of the restore: their video.json is missing or damaged',
+          );
+        return result;
       } finally {
+        restoring = false;
         if (wasRunning) ctx.startBackground();
       }
     },

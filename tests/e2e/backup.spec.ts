@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -164,5 +164,68 @@ test('BAK-4.5, BAK-4.6, BAK-4.7, BAK-6.9, BAK-6.10: a drive with a backup is nev
     await request.patch('/api/settings', { data: { offlinePracticeTopN: 10 } }); // the default
     await request.put('/api/backup/target', { data: { path: vol!.path } });
     rmSync(drive, { recursive: true, force: true }); // made by this test
+  }
+});
+
+test('BAK-4.12, BAK-6.13, BAK-6.10: Settings says which videos a restore left out, and keeps a newer backup safe', async ({
+  page,
+  request,
+}) => {
+  await importIntoInbox(request, unique('kept'));
+  await importIntoInbox(request, unique('lost'));
+  const [vol] = (await (await request.get('/api/backup/volumes')).json()) as Volume[];
+  await request.put('/api/backup/target', { data: { path: vol!.path } });
+  expect((await request.post('/api/backup/run')).ok()).toBe(true);
+  // Copies of this library's backup on two "drives": an old one with a damaged file, and a newer one.
+  const drives = mkdtempSync(join(tmpdir(), 'dl-e2e-drives-'));
+  const copy = (name: string, createdAt: string) => {
+    const folder = join(drives, name, 'Dance Library Backup');
+    cpSync(join(vol!.path, 'Dance Library Backup'), folder, { recursive: true });
+    const manifest = join(folder, 'backup-manifest.json');
+    const m = JSON.parse(readFileSync(manifest, 'utf8')) as Record<string, unknown>;
+    writeFileSync(manifest, JSON.stringify({ ...m, createdAt }));
+    return folder;
+  };
+  const old = copy('old', '2026-01-03T12:00:00.000Z');
+  copy('newer', '2026-01-20T12:00:00.000Z');
+  rmSync(join(old, 'library.sqlite'));
+  const lost = readdirSync(join(old, 'videos'))[0]!;
+  writeFileSync(join(old, 'videos', lost, 'video.json'), '{');
+
+  const other = await startEmptyApp();
+  const chooseFolder = async (path: string) => {
+    await page.getByPlaceholder('Or a folder path').fill(path);
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByTestId('backup-path')).toHaveText(path);
+  };
+  try {
+    await page.goto(`${other}/#/settings`);
+    await chooseFolder(join(drives, 'old'));
+    await page.getByTestId('restore-this').click();
+    const leftOut = page.getByTestId('restore-left-out');
+    await expect(leftOut).toContainText("Videos that couldn't be restored: 1.");
+    await expect(leftOut.getByRole('listitem')).toHaveText([`videos/${lost}`]);
+    await expect(leftOut).toContainText('put their video.mp4 files in the Inbox');
+    await expect(page.getByTestId('backup-refused')).toHaveCount(0);
+
+    // The message stays until the page is left, whatever is done on it.
+    await chooseFolder(join(drives, 'newer'));
+    await expect(leftOut).toBeVisible();
+    const refused = page.getByTestId('backup-refused');
+    await expect(refused).toContainText(
+      /This drive has a newer backup of this library: \d+ videos, from 1\/20\/2026/,
+    );
+    await expect(refused).toContainText('restored from an older one, from 1/3/2026');
+    await expect(refused).toContainText('so the newer backup stays as it is');
+    await expect(refused).toContainText('Choose another drive, or another folder on this one.');
+    await expect(refused).toContainText('restore it into an empty library');
+    await expect(refused.getByRole('button')).toHaveCount(0);
+    await expect(page.getByTestId('backup-now')).toBeDisabled();
+    await page.goto(`${other}/#/`);
+    await page.goto(`${other}/#/settings`);
+    await expect(refused).toBeVisible();
+    await expect(leftOut).toHaveCount(0);
+  } finally {
+    rmSync(drives, { recursive: true, force: true }); // made by this test
   }
 });

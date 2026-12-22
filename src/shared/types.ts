@@ -230,10 +230,22 @@ export interface TailscaleDetection {
 
 /** Why no backup runs on the chosen drive: the backup that's already there isn't this library's (BAK-6.7). */
 export interface BackupRefusal {
-  /** The library is empty: restore that backup first, or it can't be restored; or it's another library's. */
-  reason: 'restore-first' | 'cannot-restore' | 'other-library';
+  /**
+   * The library is empty: restore that backup first, or it can't be restored; or it's another library's; or it's newer
+   * than the one this library was restored from (BAK-6.12).
+   */
+  reason: 'restore-first' | 'cannot-restore' | 'other-library' | 'newer-backup';
   videoCount: number;
   createdAt: string | null;
+  /** Only for `newer-backup`: the date of the backup this library was restored from, when known. */
+  restoredFrom?: string | null;
+}
+
+export interface RestoreResult {
+  count: number;
+  method: 'database' | 'sidecars';
+  /** The videos whose video.json couldn't be read, by the name of their folder in the backup (BAK-4.12). */
+  leftOut?: string[];
 }
 
 export interface BackupStatus {
