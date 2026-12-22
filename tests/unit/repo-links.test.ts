@@ -9,6 +9,7 @@ import { markdownToHtml } from '../../scripts/lib/markdown.ts';
 import { GUIDE } from '../../scripts/lib/pages.ts';
 import { scanPage } from '../../scripts/lib/privacy.ts';
 import {
+  onlyGuideMarkup,
   repositoryLink,
   repositoryUrl,
   withoutRepositoryLinks,
@@ -60,6 +61,7 @@ describe("the guide's links to GitHub", () => {
       'the guide names a document as code: write a link instead, [docs/x.md](x.md)',
     ).toBeNull();
     expect(md).not.toContain('github.com');
+    expect(onlyGuideMarkup(html), 'new markup? add it to GUIDE_MARKUP').toBe(true);
   });
 });
 
@@ -147,6 +149,7 @@ describe("the privacy check of the guide's page", () => {
       `<p title=">${a}x</a>`,
       `<p title=x"${a}x</a>`,
       `<p ${a}x</a>`,
+      `<p\u00a0title="x">${a}x</a>`,
       `<title>${a}x</a></title>`,
       `<script>${a}`,
       `<style>${a}</style >`,

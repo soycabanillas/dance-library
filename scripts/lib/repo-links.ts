@@ -45,7 +45,7 @@ export function repositoryLink(
  * style or the script: they write it `&lt;` or not at all.
  */
 const GUIDE_MARKUP =
-  /<!DOCTYPE html>|<(title|style|script)>[^<]*<\/\1>|<\/?(?:html|head|meta|body|header|nav|main|div|h[1-6]|p|a|strong|em|code|pre|button|ul|ol|li|blockquote|table|thead|tbody|tr|th|td)(?:\s+[a-z-]+="[^"<]*")*>/g;
+  /<!DOCTYPE html>|<(title|style|script)>[^<]*<\/\1>|<\/?(?:html|head|meta|body|header|nav|main|div|h[1-6]|p|a|strong|em|code|pre|button|ul|ol|li|blockquote|table|thead|tbody|tr|th|td)(?: [a-z-]+="[^"<]*")*>/g;
 
 /**
  * Whether a page holds only markup the guide is written with. Then every link in it really is one: nothing can hide it
