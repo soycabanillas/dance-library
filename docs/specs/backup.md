@@ -53,7 +53,8 @@
 - `BAK-4.9` Backups made by earlier versions, without a library ID, still restore; and a backup with one keeps
   `formatVersion` 1, so the previous release can restore it.
 - `BAK-4.10` A video folder that the backup's database doesn't know (BAK-6.4) isn't restored, and stays in the backup.
-  A library rebuilt from the `video.json` files (BAK-4.2) gets every folder it can read (BAK-4.12), also those.
+  A library rebuilt from the `video.json` files (BAK-4.2) gets every folder whose
+  `video.json` is usable (BAK-4.12), also those.
 - `BAK-4.11` A restore that fails leaves the library empty, without the files it had copied, and the backup as it was,
   so it's still refused (BAK-4.5) and the restore can be tried again. A rebuild from the `video.json` files that finds
   no video it can read counts as failed.

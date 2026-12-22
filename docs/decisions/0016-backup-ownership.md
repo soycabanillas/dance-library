@@ -26,7 +26,8 @@ A backup made the drive look like the library: it removed every video folder the
   same one. A restored library's backups say so (`restored` in the manifest), and are never taken this way: otherwise
   an old Mac that updates later would take its backup back.
 - **A restored library doesn't write over a newer backup** (1.4.0): it keeps the date of the backup it came from, for each
-  library it descends from (`library.restoredFrom`), and refuses a later one, which has what this library doesn't. The
+  library it descends from (`library.restoredFrom`), and refuses a later one, which has what this library doesn't. That
+  includes the library's own newer backups, when it was emptied and an older one was restored into it. The
   dates are the ones the Mac wrote, until backups are numbered (#65). There's no "replace it anyway": another folder on
   that drive keeps both.
 - **A first backup says whose it is before it copies anything** (1.4.0), in a manifest without a format, which can't be

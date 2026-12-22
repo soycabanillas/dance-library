@@ -159,6 +159,27 @@ export function restoredFromDate(
   return (dates as string[]).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
 }
 
+/**
+ * `restoredFrom` after a restore (BAK-6.12). What the library has now is what the restored backup had, so no ID it goes by
+ * (`ids`) or knows a date for (`known`) keeps a later date than that backup's. The backup's own ID gets exactly its date:
+ * the library must go on with it (BAK-4.7).
+ */
+export function datesAfterRestore(
+  ids: readonly string[],
+  known: LibraryIdentity['restoredFrom'],
+  backup: { libraryId: string | null; createdAt: string | null },
+): LibraryIdentity['restoredFrom'] {
+  const at = backup.createdAt;
+  const out: LibraryIdentity['restoredFrom'] = {};
+  for (const id of [...ids, ...Object.keys(known)]) {
+    const date = known[id] === undefined ? at : known[id];
+    // A date that isn't known stays so: nothing is known to be older.
+    out[id] = date === null || at === null ? null : Date.parse(date) < Date.parse(at) ? date : at;
+  }
+  out[backup.libraryId ?? NO_ID] = at;
+  return out;
+}
+
 /** Whether that backup has, or may have, what the one this library was restored from didn't (BAK-6.12). */
 function isNewer(existing: ExistingBackup, library: LibraryIdentity): boolean {
   const from = restoredFromDate(existing.libraryId, library);

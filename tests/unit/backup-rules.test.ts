@@ -3,6 +3,7 @@ import {
   backupRefusal,
   backupWarning,
   isBackedUpFile,
+  datesAfterRestore,
   needsCopy,
   NO_ID,
   readManifest,
@@ -208,6 +209,42 @@ describe('whose backup it is', () => {
         expect(backupRefusal(theirs(from, { libraryId }), adopts, known)).toBeNull();
         expect(backupRefusal(theirs(after, { libraryId }), adopts, known)).toBe('newer-backup');
       }
+    });
+
+    it('BAK-6.12: after a restore, no ID keeps a later date than the backup restored, and that backup keeps its own', () => {
+      const ids = ['lib-b', 'lib-c', 'lib-d'];
+      const known = { 'lib-c': before, 'lib-d': after, [NO_ID]: after };
+      expect(datesAfterRestore(ids, known, { libraryId: 'lib-b', createdAt: from })).toEqual({
+        'lib-b': from,
+        'lib-c': before,
+        'lib-d': from,
+        [NO_ID]: from,
+      });
+      // The backup restored is newer than the one its ID was known by: it's the one that counts now.
+      expect(
+        datesAfterRestore(ids, { 'lib-b': before }, { libraryId: 'lib-b', createdAt: from }),
+      ).toEqual({ 'lib-b': from, 'lib-c': from, 'lib-d': from });
+      // Without an ID, and without a date: then nothing is known to be older.
+      expect(datesAfterRestore(['lib-c'], {}, { libraryId: null, createdAt: from })).toEqual({
+        'lib-c': from,
+        [NO_ID]: from,
+      });
+      expect(datesAfterRestore(ids, known, { libraryId: 'lib-b', createdAt: null })).toEqual({
+        'lib-b': null,
+        'lib-c': null,
+        'lib-d': null,
+        [NO_ID]: null,
+      });
+      expect(
+        datesAfterRestore(
+          ['lib-b', 'lib-c'],
+          { 'lib-c': null },
+          {
+            libraryId: 'lib-b',
+            createdAt: from,
+          },
+        ),
+      ).toEqual({ 'lib-b': from, 'lib-c': null });
     });
 
     it('BAK-4.5, BAK-6.12: once it is empty, it is offered the newer backup', () => {

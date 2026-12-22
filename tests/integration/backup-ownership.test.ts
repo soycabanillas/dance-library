@@ -721,7 +721,7 @@ describe('after a restore', () => {
     expect((await choose(again, own)).refused).toBeNull();
   });
 
-  it('BAK-6.12: every ID the restored database knows has a date, also when the manifest names another library', async () => {
+  it('BAK-6.12: the ID in the restored database, and the earlier ones it knows, get a date when the manifest names another library', async () => {
     // A library that took a backup over, unplugged between its database and its manifest.
     const { h, path } = await backedUp();
     const taker = await harness();
@@ -732,13 +732,78 @@ describe('after a restore', () => {
     cpSync(join(root(own), 'library.sqlite'), join(root(path), 'library.sqlite'));
     makeVideo(taker, 'Added later');
     await backup(taker);
+    // An earlier ID, kept without a date as 1.3.1 did, with a backup of its own on another drive.
+    const earlier = drive(h, 'Earlier');
+    cpSync(root(own), root(earlier), { recursive: true });
+    editManifest(earlier, (m) => (m.libraryId = 'earlier-id'));
+    const db = new DatabaseSync(join(root(path), 'library.sqlite'));
+    const ids = JSON.stringify([libraryId(h), 'earlier-id']);
+    db.prepare("UPDATE settings SET value = ? WHERE key = 'library.formerIds'").run(ids);
+    db.close();
     const n = await harness();
     await restore(n, path);
+    expect((await choose(n, earlier)).refused?.reason).toBe('newer-backup');
     expect((await choose(n, own)).refused).toMatchObject({
       reason: 'newer-backup',
       restoredFrom: manifest(path).createdAt,
     });
     expect((await choose(n, path)).refused).toBeNull();
+  });
+
+  it('BAK-6.12, BAK-4.7: a library that is emptied and restored from an older backup leaves its own newer one alone', async () => {
+    // Restored from a backup of its own, or from one made before 1.3.0; and by a library restored once already.
+    for (const withoutId of [false, true]) {
+      for (const again of [false, true]) {
+        const first = await backedUp();
+        const h = again ? await harness() : first.h;
+        if (again) await restore(h, first.path);
+        const [old, newer] = [drive(h, 'Old'), drive(h, 'Newer')];
+        await choose(h, old);
+        await backup(h);
+        editManifest(old, (m) => {
+          m.createdAt = '2026-01-03T09:00:00.000Z';
+          if (withoutId) delete m.libraryId;
+        });
+        if (withoutId) {
+          const db = new DatabaseSync(join(root(old), 'library.sqlite'));
+          db.exec("DELETE FROM settings WHERE key LIKE 'library.%'");
+          db.close();
+        }
+        makeVideo(h, 'Added later');
+        await choose(h, newer);
+        await backup(h);
+        const before = contents(newer);
+
+        for (const { id } of h.ctx.db.all<{ id: string }>('SELECT id FROM videos'))
+          h.ctx.services.trash.trashVideo(id, 'deleted');
+        h.ctx.services.trash.emptyNow();
+        await restore(h, old);
+        // The first backup of all is newer than the old one too.
+        for (const p of again ? [newer, first.path] : [newer]) {
+          expect((await choose(h, p)).refused).toMatchObject({
+            reason: 'newer-backup',
+            restoredFrom: '2026-01-03T09:00:00.000Z',
+          });
+          await refused(h);
+        }
+        expect(contents(newer)).toEqual(before);
+        expect((await choose(h, old)).refused).toBeNull();
+        await backup(h);
+      }
+    }
+  });
+
+  it('BAK-6.12: an old database without an ID next to a newer manifest does not change the date of other backups', async () => {
+    const { h, path } = await backedUp();
+    const second = drive(h, 'Second');
+    cpSync(root(path), root(second), { recursive: true });
+    const db = new DatabaseSync(join(root(path), 'library.sqlite'));
+    db.exec("DELETE FROM settings WHERE key LIKE 'library.%'");
+    db.close();
+    const n = await harness();
+    await restore(n, path);
+    expect(Object.keys(n.ctx.services.settings.get('library.restoredFrom'))).not.toContain('');
+    expect((await choose(n, second)).refused).toBeNull();
   });
 
   it('BAK-6.8, BAK-6.12: an ID learned from an older drive does not open a newer one', async () => {

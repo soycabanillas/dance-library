@@ -26,9 +26,9 @@ import {
   BACKUP_FORMAT_VERSION,
   backupRefusal,
   backupWarning,
+  datesAfterRestore,
   isBackedUpFile,
   needsCopy,
-  NO_ID,
   readManifest,
   restoredFromDate,
   shouldAutoBackup,
@@ -466,27 +466,25 @@ export function createBackupService(ctx: AppContext) {
     /** A library of its own from now on, which goes on with the backup it came from (BAK-4.7). */
     const becomeNewLibrary = () => {
       const restored = identity();
-      // Everything the backup knew is as old as the backup, also the IDs it had no date for.
-      const known = [...restored.formerIds, restored.id].filter((id) => id !== before.id);
+      const formerIds = [
+        ...before.formerIds,
+        before.id,
+        ...restored.formerIds,
+        restored.id,
+        manifest.libraryId ?? '',
+      ].filter((id) => id !== '');
       saveIdentity({
         id: randomUUID(),
-        formerIds: [
-          ...before.formerIds,
-          before.id,
-          ...restored.formerIds,
-          restored.id,
-          manifest.libraryId ?? '',
-        ].filter((id) => id !== ''),
+        formerIds,
         // Its other drives may still have an ID the library had before that. The video.json files and a backup without an
         // ID don't say which (BAK-6.8).
         mayAdopt: restored.mayAdopt || !inDatabase || manifest.libraryId === null,
         restored: true,
-        restoredFrom: {
-          ...(inDatabase ? Object.fromEntries(known.map((id) => [id, manifest.createdAt])) : {}),
-          ...before.restoredFrom,
-          ...restored.restoredFrom,
-          [manifest.libraryId ?? NO_ID]: manifest.createdAt,
-        },
+        restoredFrom: datesAfterRestore(
+          formerIds,
+          { ...before.restoredFrom, ...restored.restoredFrom },
+          manifest,
+        ),
       });
       settings().set('backupPath', chosen);
     };
