@@ -280,6 +280,20 @@ export const en = {
   'settings.driveConnected': 'Drive connected',
   'settings.backupRunning': 'Backing up…',
   'settings.backupResult': 'Copied {copied}, unchanged {skipped}, removed {removed}',
+  'settings.backupWhat': '{count} videos, from {when}',
+  'settings.backupWhatUndated': '{count} videos',
+  'settings.existingBackup': 'This drive already has a backup: {what}.',
+  'settings.brokenBackup':
+    "This drive already has a backup with {count} videos, but this app can't restore it: it's unfinished, damaged or made by a newer version.",
+  'settings.otherBackup': "This drive has another library's backup: {what}.",
+  'settings.emptyKept':
+    'This library is empty, so nothing was backed up and that backup stays as it is.',
+  'settings.emptyRestore': 'Restore it, and backups go on from there.',
+  'settings.otherKept': 'Nothing was backed up, so that backup stays as it is.',
+  'settings.chooseOther': 'Choose another drive, or another folder on this one.',
+  'settings.takenOver':
+    'If you restored this library on another Mac, that Mac may be using this backup now.',
+  'settings.restoreThis': 'Restore this backup',
   'settings.restore': 'Restore from a backup',
   'settings.restoreHelp':
     'Rebuilds the whole library from a backup folder (for example on a new Mac). Only works on an empty library.',

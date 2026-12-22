@@ -197,7 +197,7 @@ Keep `max` effort for something a `high` attempt couldn't solve.
   or `npm run test:e2e`):
   - `chrome` 4799, `webkit` 4797, `iphone` 4796, `pixel` 4795 (`playwright.config.ts`);
   - 4794 for the screenshot tests, which run only in CI (`playwright.visual.config.ts`);
-  - 4798 for the restore test's second server;
+  - 4798 and 4800 for the backup tests' second servers;
   - 4748 and 5173 for `npm run dev`.
 
   A run started while another session's run is going waits its turn and starts by itself when that one ends, also if

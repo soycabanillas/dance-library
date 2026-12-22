@@ -228,6 +228,14 @@ export interface TailscaleDetection {
   funnel: boolean;
 }
 
+/** Why no backup runs on the chosen drive: the backup that's already there isn't this library's (BAK-6.7). */
+export interface BackupRefusal {
+  /** The library is empty: restore that backup first, or it can't be restored; or it's another library's. */
+  reason: 'restore-first' | 'cannot-restore' | 'other-library';
+  videoCount: number;
+  createdAt: string | null;
+}
+
 export interface BackupStatus {
   backupPath: string | null;
   driveConnected: boolean;
@@ -244,6 +252,7 @@ export interface BackupStatus {
     trigger: string;
   } | null;
   warning: boolean;
+  refused: BackupRefusal | null;
 }
 
 export interface Volume {

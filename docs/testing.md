@@ -58,8 +58,8 @@
   (`Input.dispatchTouchEvent`); Playwright's WebKit can only tap, so the iPhone project sends a press as touch
   pointer events. iOS-only CSS (`-webkit-touch-callout`) and iPhone's lack of element full screen are checked in the
   iOS Simulator instead (manual checklist in the README).
-- **Several app instances:** the E2E restore test starts a second `tests/e2e/server.ts` on port 4798 with an empty
-  temp library, and the screenshot tests one on 4794. Every E2E server deletes its temp library when it gets
+- **Several app instances:** the E2E backup tests start a second `tests/e2e/server.ts` on ports 4798 and 4800, each with an
+  empty temp library, and the screenshot tests one on 4794. Every E2E server deletes its temp library when it gets
   SIGTERM.
 - **Login item:** `tests/unit/launchd.test.ts` renders the plist into a temp folder and runs `plutil -lint`. It also
   runs `render-plist.ts` itself with a temporary `HOME` and library root, and checks that launchd's output goes to

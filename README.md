@@ -186,3 +186,6 @@ Restore a library from a backup folder with the app (Settings → Restore) or fr
 ```bash
 node scripts/restore.ts --from "/Volumes/Drive/Dance Library Backup" --to "$HOME/Movies/Dance Library"
 ```
+
+Then choose the backup drive in Settings → Backup: a restore doesn't bring it back. The restored library takes that backup
+over, and the library it came from can't back up there any more.

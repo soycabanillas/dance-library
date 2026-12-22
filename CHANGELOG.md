@@ -3,6 +3,20 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.3.0] - 2026-12-22
+
+### Added
+
+- An empty library that finds a backup on the drive you choose offers to restore it, with one button (BAK-4).
+
+### Changed
+
+- A backup is safe from other libraries. Before, choosing the backup drive on a new Mac, or in another library, removed
+  the videos of the backup that was there. Now that backup is left alone and Settings says why (BAK-6).
+- A backup only loses the videos you deleted for good in its own library (BAK-6).
+- A restored library goes on with the backup it came from, and the old Mac can't use that backup any more. Restoring no
+  longer chooses the backup drive: if you hadn't chosen it before, choose it in Settings (BAK-4).
+
 ## [1.2.1] - 2026-12-19
 
 ### Changed
