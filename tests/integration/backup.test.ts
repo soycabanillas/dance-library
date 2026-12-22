@@ -253,7 +253,7 @@ describe('backup', () => {
     expect(statSync(copy('thumb.jpg')).size).toBe(statSync(thumb).size);
   });
 
-  it('BAK-2.3: on a FAT32 drive, a second backup with no changes copies and removes nothing', async () => {
+  it('BAK-2.3, BAK-2.4, BAK-2.5: on a FAT32 drive, a second backup with no changes copies and removes nothing', async () => {
     const h = await harness();
     const path = drive(h);
     await h.api('PUT', '/api/backup/target', { path });

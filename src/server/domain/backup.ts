@@ -39,20 +39,29 @@ export function backupWarning(
   return now.getTime() - new Date(lastSuccessAt).getTime() > 7 * DAY;
 }
 
-/** FAT32 keeps modification times in steps of 2 seconds. */
-const TIME_STEP = 2000;
+/** FAT32 keeps times in steps of 2 seconds. */
+const FAT32_STEP = 2000;
 /** It also keeps them in local time, so they all seem to move by an hour when the clocks change. */
 const CLOCK_CHANGE = 60 * 60 * 1000;
 
-/** Copy a file only when missing or when size or modification time differ (BAK-2). */
+/**
+ * Whether a copy still has the time of its file (BAK-2.4). Only a copy whose time is on FAT32's step gets FAT32's
+ * allowances: on other drives the copy's time is exact, and a file changed a little later must be copied.
+ */
+function sameTime(src: number, copy: number): boolean {
+  const apart = Math.abs(src - copy);
+  if (apart <= 1000) return true;
+  if (copy % FAT32_STEP !== 0) return false;
+  return apart <= FAT32_STEP || Math.abs(apart - CLOCK_CHANGE) <= FAT32_STEP;
+}
+
+/** Copy a file only when it's missing, or its size or time isn't the same (BAK-2). */
 export function needsCopy(
   src: { size: number; mtimeMs: number },
   dest: { size: number; mtimeMs: number } | null,
 ): boolean {
   if (!dest) return true;
-  const apart = Math.abs(src.mtimeMs - dest.mtimeMs);
-  const sameTime = apart <= TIME_STEP || Math.abs(apart - CLOCK_CHANGE) <= TIME_STEP;
-  return src.size !== dest.size || !sameTime;
+  return src.size !== dest.size || !sameTime(src.mtimeMs, dest.mtimeMs);
 }
 
 /** Files of a video folder that belong in the backup (no temp files, no thumbnail candidates). */

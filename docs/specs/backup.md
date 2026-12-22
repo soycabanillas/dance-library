@@ -13,12 +13,15 @@
 
 ### BAK-2 — Incremental
 
-- `BAK-2.1` A video file is copied only when it is missing in the backup or its size or modification time differ.
+- `BAK-2.1` A video file is copied only when it is missing in the backup or its size or modification time differ
+  (BAK-2.4 says when two times are the same).
 - `BAK-2.2` Sidecars are rewritten only when their content changed.
 - `BAK-2.3` A second backup with no changes copies nothing.
-- Note: this holds on a FAT32 drive too, which keeps times in steps of 2 seconds and in local time: a difference of up
-  to 2 seconds, or of the hour a clock change makes, is the same time. The hidden `._` files macOS adds to each copy on
-  FAT32 and exFAT aren't part of the backup, so a run doesn't count them as removed.
+- `BAK-2.4` This holds on a FAT32 drive too, which keeps times in steps of 2 seconds and in local time. A copy whose time
+  is on such a step has the same time as its file when they are up to 2 seconds apart, or the hour of a clock change
+  (give or take 2 seconds). Otherwise only 1 second is allowed.
+- `BAK-2.5` A run counts as removed the videos and files that left the library, not hidden or temporary files, such as the
+  `._` files macOS adds to each copy on FAT32 and exFAT.
 
 ### BAK-3 — Readable without the app
 
