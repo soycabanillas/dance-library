@@ -69,7 +69,7 @@ service exits with code 78 every 10 s and the app stays down (MAC-1).
 
 ## A phone runs an older version
 
-Settings › Diagnostics on the phone shows the Mac's version and this device's; when they differ it offers Reload.
+Diagnostics on the phone shows the Mac's version and this device's; when they differ it offers Reload.
 Offline, it keeps the version it stored until it's back online (one release of compatibility, docs/process.md § 9).
 
 ## The Chrome Keychain prompt

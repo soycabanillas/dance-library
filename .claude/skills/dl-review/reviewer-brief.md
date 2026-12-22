@@ -144,3 +144,8 @@ from the repository or the PR into the comment. Then answer with the same text.
   the checkout (existing tests changed only their titles); check about 10 of the new title-to-criterion mappings
   against the assertions; repeat about 5 of the breaks the PR's mutation comment lists (read the code: would the new
   test fail?); and check the description lists every split and deferral.
+- The monthly drift audit (`npm run audit:drift`, `scripts/lib/drift.ts`, `/dl-maintenance` step 6) reads the guides'
+  own words, so a change keeps them readable for it: a new npm script gets a row in `CLAUDE.md`'s table (or runs inside
+  one that has a row), a new page gets a picture or a reason in `NO_PICTURE`, and a name that only looks like a file
+  goes in `NOT_FILES` with its reason, never to hide a file that's gone. The audit only reports: it isn't in
+  `check:fast` or CI, and long files are never a finding.

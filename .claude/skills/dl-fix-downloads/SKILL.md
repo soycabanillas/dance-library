@@ -17,7 +17,7 @@ weekly with Homebrew (`brew upgrade`), and a site can break a tool until its nex
    Never retry in a loop, never answer checks for them.
 3. **Is it the tool?** `npm run test:live`. Failing on YouTube metadata or the small download means yt-dlp is behind
    or YouTube changed.
-4. **Update the tools:** Settings › Diagnostics › Update tools in the app, or `brew upgrade yt-dlp gallery-dl`
+4. **Update the tools:** Diagnostics › Update download tools now in the app, or `brew upgrade yt-dlp gallery-dl`
    (ask the user first if they're not the one asking for the fix). Then `npm run test:live` again, and retry the
    failed jobs in Jobs.
 5. **Still failing:** search the tool's GitHub issues for the error. If a newer tool release fixes it, wait or use it

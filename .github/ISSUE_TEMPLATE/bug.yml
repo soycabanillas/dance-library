@@ -36,7 +36,7 @@ body:
     id: version
     attributes:
       label: Version (optional)
-      description: Settings › Diagnostics shows it, for example 1.1.0.
+      description: Diagnostics (in the menu) shows it, for example 1.1.0.
   - type: markdown
     attributes:
       value: >-

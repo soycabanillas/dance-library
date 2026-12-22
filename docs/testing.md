@@ -106,13 +106,13 @@ itself. So an E2E test that pauses a video right after playing it first calls `e
 
 ## Screenshots
 
-`tests/visual/screens.spec.ts` takes fourteen screens (the library, a video, its clip editor, practice, add,
-upload, collections, a collection, queue, Inbox, Trash, categories, settings, diagnostics) at two sizes, full page:
-`desktop` (1280 × 800) and `phone` (Pixel 7, 412 wide, at scale 1). `toHaveScreenshot` compares each with its
-picture in `tests/visual/__screenshots__/<size>/<screen>.png`, pixel for pixel. They carry no requirement ID: they
-guard the look of every screen, whatever changed it. Offline has no picture: it shows this browser's storage and
-offline copies, and needs the service worker, which the screenshot browser blocks so that nothing cached changes a
-picture.
+`tests/visual/screens.spec.ts` takes fourteen screens (the library, a video, its clip editor, practice, add, upload,
+collections, a collection, queue, Inbox, Trash, categories, settings, diagnostics) at two sizes, full page: `desktop`
+(1280 × 800) and `phone` (Pixel 7, 412 wide, at scale 1). `toHaveScreenshot` compares each with its picture in
+`tests/visual/__screenshots__/<size>/<screen>.png`, pixel for pixel. They carry no requirement ID: they guard the look
+of every screen, whatever changed it. Two pages have no picture: New, which is the library with another filter, and
+Offline, which shows this browser's storage and offline copies and needs the service worker, which the screenshot
+browser blocks so that nothing cached changes a picture.
 
 - **Same input on every run.** `seed.setup.ts` adds the same synthetic library through the API (fake videos, a
   playlist followed as a collection, categories, tags, a practice list, a video in the Trash). The server
@@ -158,18 +158,20 @@ These cover the protocol's own scripts and carry no requirement ID: `guards.test
 including the hooks run on a temp repository), `pr-ready.test.ts` (whether a PR may be merged: CI, the independent
 review of its head, and GitHub failing or timing out, which refuses the merge), `privacy.test.ts` (also `--file` on a
 rendered page), `markdown.test.ts` (the converter behind the guide's private page), `mockup.test.ts` (the spec gate's
-mockup: what a drawing may hold, the two frames' styles, the example drawing against the app's menu and classes, and
-no file left when it holds personal data; `tests/e2e/mockup.spec.ts` clicks through the page in Chrome and WebKit),
+mockup: what a drawing may hold, the two frames' styles, the example drawing against the app's menu and classes, and no
+file left when it holds personal data; `tests/e2e/mockup.spec.ts` clicks through the page in Chrome and WebKit),
 `boundaries.test.ts` (the layer rules and their lint rule), `design.test.ts` (`check:design`: colours, spacing,
 `design-allow`, the page and manifest colours, `docs/design.md` naming every variable), `checks-in-step.test.ts` (CI
 runs what `check:fast` and `verify` run), `screenshots.test.ts` (CI's Playwright image follows `@playwright/test`; the
 screenshot tests stay out of `verify`; every picture belongs to a screen), `release.test.ts` (versions, changelog,
 deploy copies, rollback), `health.test.ts` (the health report's rules, and `readTail` on temp files), the integration
 test `health-report.test.ts` (the real `npm run health`, `printService()` and `processElapsed()`, against a fake
-`launchctl` and `ps` first on `PATH` with a temp home and library), `runbook-skills.test.ts` (the runbook and the
-`dl-` skills agree; the npm scripts and files they name exist) and the rollback test in `migrations.test.ts` (an older
-release starts on a database a newer one migrated). `tests/setup/safety.ts` removes git's `GIT_*` variables, so tests
-that create git repositories in temp folders never reach this one, even when the pre-commit hook runs them.
+`launchctl` and `ps` first on `PATH` with a temp home and library), `runbook-skills.test.ts` (the runbook and the `dl-`
+skills agree; the npm scripts and files they name exist), `drift.test.ts` (the monthly drift audit: what counts as a
+name of a file, command or skill, the lists that have to be complete, and `npm run audit:drift` on this repository and
+on a temporary one) and the rollback test in `migrations.test.ts` (an older release starts on a database a newer one
+migrated). `tests/setup/safety.ts` removes git's `GIT_*` variables, so tests that create git repositories in temp
+folders never reach this one, even when the pre-commit hook runs them.
 
 ## Adding a feature
 
