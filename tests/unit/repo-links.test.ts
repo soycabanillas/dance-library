@@ -55,7 +55,10 @@ describe("the guide's links to GitHub", () => {
     expect(html).toContain(
       `<a href="${REPO}/tree/main/docs/specs" rel="noreferrer">docs/specs/</a>`,
     );
-    expect(md.match(/`(?:docs\/[^`]*|[^`\s]+\.md)`/g)).toBeNull();
+    expect(
+      md.match(/`(?:docs\/[^`]*|[^`\s]+\.md)`/g),
+      'the guide names a document as code: write a link instead, [docs/x.md](x.md)',
+    ).toBeNull();
     expect(md).not.toContain('github.com');
   });
 });
@@ -106,6 +109,8 @@ describe("the privacy check of the guide's page", () => {
         }).status;
       expect(check('--guide', 'ok.html')).toBe(0);
       expect(check('--guide', 'bad.html')).toBe(1);
+      expect(check('--guide=ok.html')).toBe(0);
+      expect(check('--guide=bad.html')).toBe(1);
       expect(check('--file', 'ok.html')).toBe(1);
       expect(check('--guide')).toBe(2);
       expect(check('--guide', 'ok.html', 'bad.html')).toBe(2);

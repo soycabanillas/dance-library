@@ -32,10 +32,11 @@ const git = (args: string[]) =>
   });
 
 const OPTIONS = ['--staged', '--history', '--file', '--guide'];
-// `--file=<f>` is `--file <f>`. An option it doesn't know stops it, rather than checking something else and passing.
-const args = process.argv
-  .slice(2)
-  .flatMap((a) => (a.startsWith('--file=') ? ['--file', a.slice('--file='.length)] : [a]));
+// `--file=<f>` is `--file <f>`, and so for `--guide`. An option it doesn't know stops it, rather than checking something else and passing.
+const args = process.argv.slice(2).flatMap((a) => {
+  const [, option, file] = /^(--file|--guide)=(.*)$/s.exec(a) ?? [];
+  return option ? [option, file!] : [a];
+});
 const USAGE =
   'Use: npm run check:privacy [-- --staged | --history [<ref>…] | --file <f>… | --guide <f>]';
 const refuse = (why: string) => {
