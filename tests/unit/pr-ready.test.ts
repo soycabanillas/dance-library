@@ -6,6 +6,7 @@ import {
   evaluateReadiness,
   GH_FILES_CAP,
   isDocsOnly,
+  leftForLaterProblem,
   lookupReadiness,
   mergeArgs,
   mergeSelector,
@@ -193,6 +194,70 @@ describe('PR readiness: the review section and markers', () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => `docs/n${i}.md`);
     expect(isDocsOnly(many(GH_FILES_CAP - 1))).toBe(true);
     expect(isDocsOnly(many(GH_FILES_CAP))).toBe(false);
+  });
+});
+
+describe('PR readiness: what is left for later is in an issue', () => {
+  const later = (text: string) =>
+    leftForLaterProblem(`## What\n\nText.\n\n## Left for later\n\n${text}\n\n## Done\n\n- [x] #1`);
+
+  it('accepts "Nothing", with or without its full stop, in either case', () => {
+    for (const text of ['Nothing.', 'Nothing', 'nothing.', '<!-- or issues -->\nNothing.'])
+      expect(later(text)).toBeNull();
+  });
+
+  it('accepts items that each name an issue, also wrapped over lines and with sub-items', () => {
+    expect(
+      later('- #12: small points of the last round\n- #15: an older bug in the player'),
+    ).toBeNull();
+    expect(later('- Small points of the last round, which nobody\n  needs today: #12')).toBeNull();
+    expect(later('- #12: the last round\n  - a line wrapped badly\n  - a comment')).toBeNull();
+    expect(later('The last round left small points: #12.\n\nAn older bug is #15.')).toBeNull();
+    expect(later('1. #12: one\n2. #15: two')).toBeNull();
+  });
+
+  it('refuses an item that names no issue, and says which', () => {
+    expect(later('- #12: the last round\n- The rest goes to a follow-up PR')).toContain(
+      '"The rest goes to a follow-up PR"',
+    );
+    expect(later('The points marked "for the follow-up" above.')).toContain('names no issue');
+    expect(later('Nothing important, only nits')).toContain('names no issue');
+    expect(later('An older bug is #15.\n\nThe nits wait for the next PR.')).toContain(
+      '"The nits wait for the next PR."',
+    );
+    expect(later(`- ${'word '.repeat(40)}`)).toContain('…');
+  });
+
+  it('refuses a section that is missing, empty or only a comment', () => {
+    expect(leftForLaterProblem('## Independent review\n\nReviewed commit: abcdef1')).toContain(
+      'no "## Left for later" section',
+    );
+    expect(later('')).toContain('is empty');
+    expect(later('<!-- "Nothing." or one line per issue -->')).toContain('is empty');
+  });
+
+  it('reads the section like the review section: not inside a code block or a comment', () => {
+    expect(leftForLaterProblem('```\n## Left for later\n\nNothing.\n```')).toContain(
+      'no "## Left for later" section',
+    );
+    expect(later('<!-- - no issue here -->\n- #12: what was left')).toBeNull();
+  });
+
+  it('a number is not an issue inside a word or an address', () => {
+    expect(later('- see page.html#12 for the rest')).toContain('names no issue');
+    expect(later('- colour #123abc is left')).toContain('names no issue');
+  });
+
+  it('stops the merge', () => {
+    expect(problems({ body: BODY.replace('Nothing.', '- For the follow-up.') })).toContain(
+      'names no issue',
+    );
+    expect(problems({ body: BODY.split('## Left for later')[0]! })).toContain(
+      'no "## Left for later" section',
+    );
+    expect(evaluateReadiness(ready({ body: BODY.replace('Nothing.', '- #9: nits') })).ready).toBe(
+      true,
+    );
   });
 });
 

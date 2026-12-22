@@ -1,11 +1,12 @@
 ---
 name: dl-review
-description: Independent review of a Dance Library pull request before the merge gate, following docs/process.md § 6 (item 11). Starts fresh reviewers that did not write the code - a rules reviewer on the Fable model for every PR and, when the PR has code, the built-in /code-review in its own subagent - which post their raw findings on the PR. The building session then fixes each finding or says why not, and the PR description lists them with the reviewed commit. Use from every build skill once npm run verify passed and every commit is pushed, before asking for "merge", or on /dl-review <PR number>.
+description: Independent review of a Dance Library pull request before the merge gate, following docs/process.md § 6 (item 11 and "What happens to the findings"). Starts fresh reviewers that did not write the code - a rules reviewer on a model other than the session's (Fable, or Opus when the session runs on Fable) for every PR and, when the PR has code, the built-in /code-review in its own subagent - which post their raw findings on the PR. The building session then fixes every serious finding the PR caused and has the fix reviewed, puts what is left in a GitHub issue, and lists each finding in the PR description with the reviewed commit. Use from every build skill once npm run verify passed and every commit is pushed, before asking for "merge", or on /dl-review <PR number>.
 ---
 
 # Independent review
 
-Runbook: docs/runbook.md › Independent review. Rules: `docs/process.md` § 6 (item 11) and § 11.
+Runbook: docs/runbook.md › Independent review. Rules: `docs/process.md` § 6 (item 11, and "What happens to the
+findings") and § 11.
 
 The session that built the change runs this skill, but **it doesn't review**: fresh subagents do, given only the PR,
 the repository and the rules, never this conversation, your summary or your reasons. The guard on `gh pr merge`
@@ -16,6 +17,12 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
 - After `npm run verify` passed and **every commit meant for the PR is pushed**: the version bump and changelog,
   screenshot pictures downloaded from CI. CI may still be running; if it then fails, the fix is a new commit with a
   delta review (step 4). A commit after the review always needs a delta review.
+- **Before the first round**, so it finds less (most first-round findings in #4 to #70 were of these kinds):
+  - the description is complete and true for the head, apart from the review section;
+  - every behaviour the code adds has a criterion (or is a question for the user), and every criterion a test;
+  - you searched the docs and skills for what the change renames, adds or removes (commands, files, steps, screens);
+  - for code that keeps state or talks to a drive, a process or the network: what if it stops half-way, fails, meets
+    data of the previous release, or runs twice at once? Each answer is a test or a line in the description.
 - Find the PR: `sh scripts/gh.sh pr view <N> --json number,headRefOid,files,title,isDraft`. Note the head commit
   `H` (full sha) and the base `B`: for a full review, `git merge-base origin/main H` after `git fetch`; for a delta
   review (step 4), the last reviewed commit `X`.
@@ -37,12 +44,14 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
 
 ## 1. Rules reviewer (every PR)
 
-- Agent tool: `subagent_type: "general-purpose"`, **`model: "fable"`** (the user chose a different model from the
-  builder), description `Rules review PR <N>`.
+- Agent tool: `subagent_type: "general-purpose"`, description `Rules review PR <N>`, and a **model other than this
+  session's** (the user's choice): **`model: "fable"`**; **`model: "opus"`** when this session itself runs on Fable,
+  or when Fable can't be used (its limit is used up: tell the user, who may prefer to wait). The same model for
+  every round of a PR when it can be.
 - Prompt: the text of `.claude/skills/dl-review/reviewer-brief.md` with its `{{…}}` placeholders filled in:
   `{{PR}}`, `{{HEAD}}` (full sha), `{{BASE}}`, `{{WORKTREE}}` (the reviewers' checkout above), `{{IDS}}` (the
-  requirement IDs from the PR title, or "none"), `{{KIND}}` (docs-only or code). Drop the file's first comment. Add
-  nothing else.
+  requirement IDs from the PR title, or "none"), `{{KIND}}` (docs-only or code), `{{MODEL}}` (Fable or Opus). Drop
+  the file's first comment. Add nothing else.
 - It reads the repository at `{{WORKTREE}}` without changing it and posts its raw findings on the PR as a comment
   whose first line is `<!-- dl-review:rules:<H> -->` and whose second line starts with `**Rules review**`. The merge
   check counts a marker only there. Its final message repeats them.
@@ -84,29 +93,75 @@ refuses the merge until `npm run check:pr -- <N>` passes for the PR's head (§ 1
 
 ## 4. Act on the findings
 
-- For each finding: **fix it** in a new commit, or **write why not** (a false alarm, out of scope: then propose it
-  as a follow-up). Never argue in PR comments; the description's table is the answer.
-- Run `npm run check:fast` (and `npm run verify` if the fixes touch the app), push, wait for CI.
+The rule is `docs/process.md` § 6 › What happens to the findings. Never argue in PR comments; the description is the
+answer.
+
+**The two labels** come from the reviewer, and you never lower them:
+
+- How bad: `serious` (rules reviewer) and `important` (`/code-review`) are **serious**; `nit` is **small**. In a PR
+  whose earlier rounds were under the old words, `blocking` and `should` are serious. Don't dig out the nits
+  `/code-review` leaves out of its result.
+- Whose: `older` (rules reviewer) and `pre_existing` (`/code-review`) are **older**; everything else is **this PR's**.
+
+**Each finding:**
+
+- **Serious, this PR's: fix it.** Don't ask the user whether to, and never leave it "for a follow-up".
+  1. A test that fails first (a finding about docs needs none).
+  2. Fix the whole kind of case, not only the one named: where else does the same reasoning apply (a step earlier or
+     later, another way in, another drive or browser, a failure half-way)? If you choose another fix than the one
+     the reviewer describes, say why in the description.
+  3. Read the fix's own diff as a reviewer would, then `npm run check:fast` (`npm run verify` if it touches the
+     app), push, wait for CI. In #4 to #70, about 7 in 10 serious findings after the first round came from fix
+     commits, many pushed minutes after the review.
+- **Small, this PR's:** fix it in the same commit as the serious ones. In a round with nothing serious, either fix
+  that round's small findings in **one** last commit (it gets its delta review, and small findings of that review
+  aren't fixed), or leave them. One you leave is dropped with a reason (nothing needs changing) or goes to the issue.
+- **Older:** no fix here. It goes to an issue.
+- **The user's to decide:** a fix that needs a new or changed acceptance criterion, a choice between behaviours they
+  would notice, or the kind of change (fix or requirement change). Ask at once, in one message for the whole round,
+  with the criterion's words as you'd write them, and go on with the fixes that don't depend on the answer. The
+  criterion goes into the spec after their OK.
+- **False alarm** (the finding is wrong, or older though the reviewer didn't say so): write why in the description,
+  with the test or the lines that show it. The merge-gate message names each serious finding you answered this way.
+- **About the description only:** edit the description. No commit, no round.
+
+**Rounds:**
+
 - **Delta review:** commits after the reviewed one need a review of just those commits (`{{BASE}}` = the reviewed
-  commit), by the same reviewers (the bug reviewer only if the new commits have code). The merge check accepts the
-  latest bug review when the branch changed only Markdown since it. A clean merge of `main` or of the PR's base
-  doesn't count; a rename of code to `.md`, edits made inside a merge, and a merge of any other branch do
-  (`docs/process.md` § 11, note 5).
-  - After fix commits: **one more round at most.** Findings left after it go to the user at the merge gate.
-  - A clean merge of `main`, or of the PR this one is stacked on, gets the rules reviewer alone and doesn't count
-    as that round.
+  commit), by the same reviewers (the bug reviewer only if the new commits have code). That is a round. The merge
+  check accepts the latest bug review when the branch changed only Markdown since it. A clean merge of `main` or of
+  the PR's base doesn't count; a rename of code to `.md`, edits made inside a merge, and a merge of any other branch
+  do (`docs/process.md` § 11, note 5).
+- **The review ends** with the first round that finds nothing serious of this PR's.
+- **The fourth round still finds one:** stop before fixing it and ask the user how to go on. Say what each round
+  found (counts), what keeps coming and why, the three ways on (keep fixing, take the unstable part out of the PR,
+  build it another way) and which you recommend. Then do what they say.
+- A clean merge of `main`, or of the PR this one is stacked on, gets the rules reviewer alone and isn't a round.
+
+**What's left goes into an issue, before the merge gate:**
+
+- One issue for the PR, titled "Left from the review of #<N>: <area>"
+  (`sh scripts/gh.sh issue create --title "…" --body-file <file>`), with one checkbox line per finding: what and
+  where, in your words, and which round found it. Nothing personal in it (§ 10).
+- An older serious bug gets its own issue (`--label bug`), so `/dl-fix-bug <number>` can start from it. If it needs
+  a criterion, say so in it: it will be a `/dl-change-requirement`.
+- Nothing left: no issue.
 
 ## 5. Record it in the PR
 
 - Fill in the description's `## Independent review` section (`.github/pull_request_template.md`), then
   `sh scripts/gh.sh pr edit <N> --body-file <file>`:
   - `Reviewed commit: <H>`: the head the last review covered; it must be the PR's head.
-  - `Reviewers:` rules (Fable, fresh subagent); bugs (`/code-review <level>`, fresh subagent) or "not run
+  - `Reviewers:` rules (Fable or Opus, fresh subagent); bugs (`/code-review <level>`, fresh subagent) or "not run
     (docs only)".
-  - One line per finding: what it said (short), then **Fixed in `<sha>`** or **Not fixed: <why>**. "No findings"
-    when there were none.
+  - One line per finding, by round: what it said (short), `serious` or `small`, `older` if so, then one of
+    **Fixed in `<sha>`**, **Later: #<issue>**, **Not fixed: <why nothing needs changing, or why it's a false
+    alarm>**, **Asked: <the user's answer>**. "No findings" when there were none.
+- Fill in `## Left for later`: "Nothing.", or one line per issue (`- #12: what it holds`). The merge check refuses
+  an item that names no issue.
 - `npm run check:pr -- <N>` must pass; it prints the head it checked. The merge names that head
   (`--match-head-commit <H>`, `/dl-deploy`), so nothing pushed later can slip in. Then go back to the build skill's
-  merge gate, and tell the user the counts: found, fixed, not fixed (with the reasons).
+  merge gate, and tell the user the counts: found, fixed, left (with the issue numbers), and each serious finding
+  you answered as a false alarm. No question about whether to fix something.
 - Each PR that adds a rule (a check, a convention) also adds it to `reviewer-brief.md` › "Rules added since", so the
   next reviews check it.

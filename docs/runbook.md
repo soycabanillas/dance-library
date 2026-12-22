@@ -95,15 +95,23 @@ Skill: `/dl-review`. Every build skill runs it once the PR is pushed and `npm ru
 your "merge"; you can also ask for
 it on any PR (`/dl-review 12`).
 
-1. Fresh reviewers that didn't write the change look at the PR: a rules reviewer on a different model (Fable) on
-   every PR, and the built-in `/code-review` when the PR has code (`high` when the app changes). PRs that change only
-   docs get the rules reviewer alone.
-2. Each posts its findings, as written, as a comment on the PR, so you can read them yourself.
-3. Claude fixes each finding or says why not in the PR's "Independent review" section, which also names the commit
-   that was reviewed. New commits get a review of just those commits.
-4. What you check at the merge gate: the reviewers' comments, and that every finding was fixed or has a reason you
-   accept. Merging is refused while the review doesn't cover the PR's last commit or CI isn't green
-   (`npm run check:pr -- 12` shows why).
+1. Fresh reviewers that didn't write the change look at the PR: a rules reviewer on a model other than the
+   session's (Fable; Opus when the session runs on Fable) on every PR, and the built-in `/code-review` when the PR
+   has code (`high` when the app changes). PRs that change only docs get the rules reviewer alone.
+2. Each posts its findings, as written, as a comment on the PR, so you can read them yourself. Each finding says how
+   bad it is (serious or small) and whether `main` already had it (older).
+3. Claude fixes every serious finding the PR caused, with a test that failed first, and has the fix reviewed (only
+   the new commits). Small ones are fixed along with them. It doesn't ask you whether to fix something. The review
+   ends with the first round that finds nothing serious of the PR's.
+4. You're asked in two cases only: at once, when a fix needs a new or changed acceptance criterion or a choice
+   between behaviours you'd notice; and when the fourth round still finds something serious (keep fixing, take the
+   unstable part out, or build it another way).
+5. What isn't fixed (older problems, small points of the last round) goes into a GitHub issue before the merge gate,
+   and the PR's "Left for later" names it.
+6. What you check at the merge gate: the counts (found, fixed, left in which issue), any serious finding Claude
+   answered as a false alarm, and the reviewers' comments if you want them. Merging is refused while the review
+   doesn't cover the PR's last commit, CI isn't green or "Left for later" names no issue (`npm run check:pr -- 12`
+   shows why).
 
 ## 2. Ship
 
@@ -117,7 +125,8 @@ it on any PR (`/dl-review 12`).
 
 Skill: `/dl-deploy`. Only after you say "merge" for that PR.
 
-1. Claude checks the PR is ready (`npm run check:pr`: CI green, the review covers its last commit), then
+1. Claude checks the PR is ready (`npm run check:pr`: CI green, the review covers its last commit, what's left
+   is in an issue), then
    squash-merges exactly that commit (`sh scripts/gh.sh pr merge … --match-head-commit`); Claude Code asks you to
    allow it.
 2. In the main checkout (`~/Developer/DanceVideos`), `npm run deploy`:

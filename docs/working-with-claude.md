@@ -141,13 +141,18 @@ Claude sends the pull request (PR) link and a short summary. Check:
 
 - **What changes and why**, in plain words, and the version (only app changes get one);
 - **How it was tested**: `npm run verify` on the Mac, CI green, the phones if they're affected;
-- **Independent review**: the reviewers' comments on the PR, and that each finding was fixed or has a reason you
-  accept;
+- **Independent review**: the counts (found, fixed, left in which issue). Every serious finding the PR caused is
+  already fixed and its fix reviewed; Claude names any it answered as a false alarm. The reviewers' own words are
+  comments on the PR;
 - **Pictures**, when a screen changed or was added: Claude shows the old and new picture of each one. They come
   from CI's screenshot tests, drawn by Linux Chromium with Linux fonts, so the letters look a little different from
   your Mac and phones; check the layout and the content, and say so if a screen changed that shouldn't have. Claude
   asks before downloading new pictures from CI;
-- **Decisions you should know about** and **Left for later**.
+- **Decisions you should know about** and **Left for later** (issue numbers, or "Nothing").
+
+Before this gate Claude asks you about the review in two cases only: at once, when a fix needs a new or changed
+acceptance criterion or a choice between behaviours you'd notice; and when the fourth review round still finds
+something serious, where you choose how to go on. It never asks whether to fix a bug the PR caused.
 
 Say **merge** to ship it. Anything else ("change X first", a question) keeps it open. The merge takes exactly the
 commit that CI and the reviewers saw: Claude Code refuses it while the review doesn't cover the PR's last commit, and
@@ -187,7 +192,8 @@ Then go back to Claude and say **merge**. Merging from the GitHub app skips the 
 | Troubleshooting, health check, a question about the app | Sonnet | medium                                              |
 | A quick lookup ("which version runs on the Mac?")       | Haiku  | low                                                 |
 
-`/dl-review` picks its own reviewers: the rules reviewer always runs on Fable, a different model from the builder.
+`/dl-review` picks its own reviewers: the rules reviewer runs on a model other than the session's (Fable; Opus when
+the session itself runs on Fable).
 Keep `max` effort for something a `high` attempt couldn't solve.
 
 - **Parallel sessions:** one session per change, each in its own worktree (the environment does that). Two sessions

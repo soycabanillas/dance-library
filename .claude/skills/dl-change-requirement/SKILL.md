@@ -34,9 +34,10 @@ Runbook: docs/runbook.md › Changing a requirement. Rules: `docs/process.md` §
   with the template; bind it in Claude Desktop; fix CI properly. If the job "Screenshots (Linux)" fails because a screen
   changed on purpose, look at its differences, then ask the user's OK to download the new pictures and commit them
   (`docs/testing.md` › Screenshots); never for a screen the change wasn't meant to touch.
-- **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>`. Fix each finding or say why not, until
-  `npm run check:pr -- <N>` passes. The merge-gate message gives the review's counts (found, fixed, not fixed and
-  why).
+- **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>` and act on its findings as its step 4 says
+  (every serious one the PR caused is fixed and the fix reviewed; what's left goes into an issue), until
+  `npm run check:pr -- <N>` passes. The merge-gate message gives the review's counts (found, fixed, left in which
+  issue).
 - **Merge gate:** send the link and **stop until the user says "merge"**. When pictures changed or were added, name
   those screens in the description and show the user the old and new picture of each (of a new screen, its picture).
   Then `/dl-deploy`.

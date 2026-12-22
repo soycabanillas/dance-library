@@ -1,5 +1,6 @@
 // Whether a pull request may be merged (docs/process.md § 6 item 11, § 11): open, not a draft, CI green on its head,
-// and an independent review (/dl-review) recorded for exactly that head. Pure rules plus a lookup that takes the
+// an independent review (/dl-review) recorded for exactly that head, and what the review left named by its issues.
+// Pure rules plus a lookup that takes the
 // GitHub call and the git history as parameters, so the guard in scripts/lib/guards.ts and scripts/check-pr-ready.ts
 // share them and tests/unit/pr-ready.test.ts covers success, failure and timeout without the network.
 import { readArgs, valueOptions } from './cli-args.ts';
@@ -55,6 +56,7 @@ export interface History {
 }
 
 export const REVIEW_HEADING = '## Independent review';
+export const LATER_HEADING = '## Left for later';
 
 /** `gh pr view --json files` lists at most this many files; a longer list may hide code. */
 export const GH_FILES_CAP = 100;
@@ -101,10 +103,10 @@ function stripComments(line: string, open: boolean): { text: string; open: boole
 }
 
 /**
- * The text of the description's "Independent review" section (a line that is exactly the heading), up to the next
+ * The text of the description's section under `heading` (a line that is exactly the heading), up to the next
  * `## ` heading outside a code block, without HTML comments; null when missing.
  */
-export function reviewSection(body: string): string | null {
+function descriptionSection(body: string, heading: string): string | null {
   // Code fences as CommonMark reads them: up to 3 spaces of indent; a backtick fence's info string has no
   // backtick; the closing fence has the same character, at least as many, and nothing after it. HTML comments
   // outside code are dropped first, so a heading or a `Reviewed commit:` line inside one doesn't count.
@@ -126,7 +128,7 @@ export function reviewSection(body: string): string | null {
       if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
     }
     if (!wasCode && fence === null) {
-      if (section === null && line.trimEnd() === REVIEW_HEADING) {
+      if (section === null && line.trimEnd() === heading) {
         section = [];
         continue;
       }
@@ -135,6 +137,45 @@ export function reviewSection(body: string): string | null {
     section?.push(line);
   }
   return section === null ? null : section.join('\n').trim();
+}
+
+/** The text of the description's "Independent review" section; null when missing. */
+export function reviewSection(body: string): string | null {
+  return descriptionSection(body, REVIEW_HEADING);
+}
+
+/** An issue's number as GitHub links it: `#12`, not the end of an address or the start of a colour. */
+const ISSUE = /(?<![\w#/.-])#\d+(?!\w)/;
+
+/**
+ * What a review leaves is in an issue (docs/process.md § 6 › What happens to the findings): the description's "Left
+ * for later" section says "Nothing", or each of its items names one. An item is a list entry that starts a line
+ * (indented lines belong to the entry above) or a paragraph. Null when it does, else the problem. It reads the
+ * text only: it can't tell whether the number is an issue, or an open one.
+ */
+export function leftForLaterProblem(body: string): string | null {
+  const how = 'write "Nothing." or one line per issue, such as "- #12: what it holds"';
+  const section = descriptionSection(body, LATER_HEADING);
+  if (section === null) return `The description has no "${LATER_HEADING}" section: ${how}.`;
+  if (section === '') return `The description's "${LATER_HEADING}" section is empty: ${how}.`;
+  if (/^nothing\.?$/i.test(section)) return null;
+  const items: string[] = [];
+  let afterBlank = true;
+  for (const line of section.split('\n')) {
+    if (line.trim() === '') {
+      afterBlank = true;
+      continue;
+    }
+    const entry = /^ ?(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line)?.[1];
+    if (entry !== undefined) items.push(entry.trim());
+    else if (items.length === 0 || (afterBlank && !/^\s/.test(line))) items.push(line.trim());
+    else items[items.length - 1] += ` ${line.trim()}`;
+    afterBlank = false;
+  }
+  const bad = items.find((item) => !ISSUE.test(item));
+  if (bad === undefined) return null;
+  const shown = bad.length > 60 ? `${bad.slice(0, 60)}…` : bad;
+  return `"${shown}" in the description's "${LATER_HEADING}" section names no issue: ${how}.`;
 }
 
 /** `Reviewed commit: <sha>` in the review section. */
@@ -233,6 +274,9 @@ export function evaluateReadiness(pr: PrFacts, history?: History): Readiness {
         `The review is of ${reviewed.slice(0, 7)}, but the PR's head is ${short}: review the commits since (/dl-review).`,
       );
   }
+
+  const later = leftForLaterProblem(pr.body);
+  if (later) problems.push(later);
 
   const markers = reviewMarkers(pr.comments);
   if (!markers.rules.some((s) => sameCommit(s, head)))
