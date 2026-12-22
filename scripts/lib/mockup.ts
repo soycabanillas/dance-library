@@ -65,7 +65,7 @@ export function readScreens(
   const source = withoutComments(html);
   // A browser would read the rest of the page, its script too, as part of one of these.
   const closed = source.replace(/<(style|textarea|title)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
-  for (const [open] of closed.matchAll(/<!--|<(?:style|textarea|title|xmp|plaintext)\b/gi))
+  for (const [open] of closed.matchAll(/<!--|<(?:style|textarea|title)\b/gi))
     problems.push(`${open} is never closed`);
   for (const [tag] of source.matchAll(/<[a-z][^\s>/]*(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
     const a = attributes(tag);
@@ -80,7 +80,7 @@ export function readScreens(
     }
     const go = a.get('data-go');
     if (go !== undefined) goes.add(go);
-    if (/^<(script|iframe|object|embed|link|base|meta)\b/i.test(tag))
+    if (/^<(script|iframe|object|embed|link|base|meta|xmp|plaintext)\b/i.test(tag))
       problems.push(
         `${/^<\w+/.exec(tag)![0]}> can't be in a drawing: it holds markup and styles only`,
       );
@@ -179,13 +179,13 @@ export function requirementMarkdown(requirementsMd: string, id: string): string 
   const start = lines.findIndex((l) => new RegExp(`^\\s*[-*] (?:~~)?\\*\\*${id}\\*\\*`).test(l));
   if (start < 0) return null;
   const indent = /^\s*/.exec(lines[start]!)![0].length;
+  // Its bullets, and any paragraph after a blank line: everything indented more than the requirement itself.
   let end = start + 1;
-  while (
-    end < lines.length &&
-    /\S/.test(lines[end]!) &&
-    /^\s*/.exec(lines[end]!)![0].length > indent
-  )
-    end++;
+  for (let i = end; i < lines.length; i++) {
+    if (!/\S/.test(lines[i]!)) continue;
+    if (/^\s*/.exec(lines[i]!)![0].length <= indent) break;
+    end = i + 1;
+  }
   return lines
     .slice(start, end)
     .map((l) => l.slice(indent))

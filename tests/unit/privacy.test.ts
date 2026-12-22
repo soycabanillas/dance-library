@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  decodeEntities,
   DENYLIST_BEGIN,
   DENYLIST_END,
   denylistTerms,
@@ -100,7 +101,18 @@ describe('privacy patterns', () => {
     expect(found('<p>Jose\u0301 Swing</p>', 'josé swing')).toBe(1);
     expect(found('<p>José Swing</p>', 'jose\u0301 swing')).toBe(1);
     expect(found('<p>Ana’s\u00a0Lindy&hyphen;Club</p>', "ana's lindy-club")).toBe(1);
+    expect(
+      found('<p>Ana&#146;s Lin\u200edy&#8206; &ndash; Club ❤</p>', "ana's lindy - club ❤\ufe0f"),
+    ).toBe(1);
+    expect(found('<p>&ldquo;Lindy&rdquo; Club</p>', '"lindy"\t club')).toBe(1);
     expect(scanText('a.md', 'Lin\u00addy Club', ['lindy club'])).toHaveLength(1);
+    expect(scanText('a.md', 'Lindy  Club', ['lindy club'])).toHaveLength(1);
+    // A `>` in quotes doesn't end a tag; a name every object has isn't a character's.
+    expect(found('<p>Lin<b title="c > d">dy</b> Club</p>', 'lindy club')).toBe(1);
+    expect(found('<td>Lindy</td><td title="a > b">Club</td>', 'lindy club')).toBe(0);
+    expect(decodeEntities('&constructor; &xconstructor; &#146;')).toBe(
+      '&constructor; &xconstructor; ’',
+    );
     expect(found('<p>Lindy <button>Club</button></p>', 'lindy club')).toBe(1);
     // Cells and paragraphs stay apart, so neighbours don't make a false match, on one line or several.
     expect(scanPage('page.html', '<tr><td>tail</td><td>abcdef1</td></tr>')).toEqual([]);

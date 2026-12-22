@@ -159,7 +159,7 @@ Skill: `/dl-rollback`. The new version misbehaves and you want the previous one 
 Skill: `/dl-cleanup`. Finished worktrees and branches pile up in `.claude/worktrees/`.
 
 1. Claude lists the worktrees and branches whose PRs were merged and that have no unsaved work, and the mockup pages
-   that are done with (the PR was merged or closed, or the idea was dropped).
+   that are done with (the PR was merged or closed after the page's last update, or the idea was dropped).
 2. You choose what goes; Claude removes only that. A deleted mockup page can't be brought back. The build-phase
    worktrees (phases 2 and 3, the first Instagram sync) stay until you say otherwise.
 

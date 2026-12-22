@@ -3,12 +3,12 @@
 //       writes index.html, phone.html, mac.html and the frames' stylesheets, and checks them for personal data;
 //       prints the files to send and the page this branch already has, if any
 //   node scripts/mockup.ts --ids COL-5 --record <slug>   records this branch's page once it's created or updated
-//   node scripts/mockup.ts --list                        the recorded mockup pages: branch, IDs, page, date
+//   node scripts/mockup.ts --list                        the recorded mockup pages: branch, IDs, page, time
 //   node scripts/mockup.ts --forget <branch>             drops the record of a page that was deleted
 // `--branch <name>` and `--pages <file>` stand in for the current branch and the records' file (the tests use them).
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { readArgs, valueOptions } from './lib/cli-args.ts';
 import { framePage, mockupPage, readScreens, specPart, stylesFor } from './lib/mockup.ts';
 import { mockupKey, pagesFile, readPages, recordPage } from './lib/pages.ts';
@@ -95,6 +95,9 @@ const files: Record<string, string> = {
   'mac.css': stylesFor(css, 'mac'),
 };
 mkdirSync(out, { recursive: true });
+// The page's files are written over, and removed when the check below fails: never the drawing, which isn't committed.
+if (dirname(realpathSync.native(drawingFile)) === realpathSync.native(out))
+  stop(`${drawingFile} is in the --out folder: keep the drawing outside it.`);
 for (const [name, text] of Object.entries(files)) writeFileSync(join(out, name), text);
 
 // A drawing may start from an issue, so nothing is left to send when personal data is found (docs/process.md § 10).

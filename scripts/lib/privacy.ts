@@ -92,15 +92,19 @@ export function parseDenylist(text: string): string[] {
 }
 
 /**
- * Text as it's compared: without the characters nobody sees (soft hyphens, zero-width spaces), each accent on its
- * letter, and typographic spaces, hyphens and apostrophes as the plain ones.
+ * Text as it's compared: without the characters nobody sees (soft hyphens, zero-width spaces, direction marks, emoji
+ * selectors), each accent on its letter, and typographic spaces, dashes, apostrophes and quotes as the plain ones.
  */
 const plain = (text: string) =>
   text
-    .replace(/\u00ad|\u200b|\u200c|\u200d|\u2060|\ufeff/g, '')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .replace(/[‘’‛ʼ´′]/g, "'")
+    .replace(/[“”„″]/g, '"')
     .normalize('NFKC')
-    .replace(/\u2010/g, '-')
-    .replace(/[‘’]/g, "'");
+    .replace(/[\p{Pd}\u2212]/gu, '-');
+
+/** A term, or the text it's looked for in: also any run of spaces or tabs as one space, and small letters. */
+const comparable = (text: string) => plain(text).replace(/\s+/g, ' ').toLowerCase();
 
 /** Scans lines of one file. `lines` pairs each line's text with its number in the file. */
 export function scanLines(
@@ -110,7 +114,7 @@ export function scanLines(
 ): Finding[] {
   if (SELF_FILES.includes(file)) return [];
   const findings: Finding[] = [];
-  const terms = denylist.map((t) => plain(t).toLowerCase());
+  const terms = denylist.map(comparable);
   for (const { n, text: written } of lines) {
     const text = plain(written);
     for (const rule of RULES) {
@@ -121,7 +125,7 @@ export function scanLines(
         if (m[0].length === 0) rule.re.lastIndex++;
       }
     }
-    const lower = text.toLowerCase();
+    const lower = comparable(text);
     for (let i = 0; i < terms.length; i++)
       if (lower.includes(terms[i]!))
         findings.push({ file, line: n, rule: 'private denylist', hint: `term #${i + 1}` });
@@ -139,76 +143,92 @@ export function scanText(file: string, text: string, denylist: readonly string[]
 }
 
 /** HTML's names are case-sensitive: `&rarr;` is →, `&Rarr;` is ↠. */
-const ENTITIES: Record<string, string> = {
-  amp: '&',
-  AMP: '&',
-  lt: '<',
-  LT: '<',
-  gt: '>',
-  GT: '>',
-  quot: '"',
-  QUOT: '"',
-  apos: "'",
-  commat: '@',
-  period: '.',
-  lowbar: '_',
-  hyphen: '\u2010',
-  colon: ':',
-  sol: '/',
-  nbsp: ' ',
-  ensp: ' ',
-  emsp: ' ',
-  thinsp: ' ',
-  shy: '\u00ad',
-  lsquo: '‘',
-  rsquo: '’',
-  ldquo: '“',
-  rdquo: '”',
-  ndash: '–',
-  mdash: '—',
-  hellip: '…',
-  middot: '·',
-  bull: '•',
-  times: '×',
-  larr: '←',
-  rarr: '→',
-  szlig: 'ß',
-  aelig: 'æ',
-  AElig: 'Æ',
-  oelig: 'œ',
-  OElig: 'Œ',
-  oslash: 'ø',
-  Oslash: 'Ø',
-  lstrok: 'ł',
-  Lstrok: 'Ł',
-};
+const ENTITIES = new Map(
+  Object.entries({
+    amp: '&',
+    AMP: '&',
+    lt: '<',
+    LT: '<',
+    gt: '>',
+    GT: '>',
+    quot: '"',
+    QUOT: '"',
+    apos: "'",
+    commat: '@',
+    period: '.',
+    lowbar: '_',
+    hyphen: '\u2010',
+    colon: ':',
+    sol: '/',
+    nbsp: ' ',
+    ensp: ' ',
+    emsp: ' ',
+    thinsp: ' ',
+    shy: '\u00ad',
+    lsquo: '‘',
+    rsquo: '’',
+    ldquo: '“',
+    rdquo: '”',
+    ndash: '–',
+    mdash: '—',
+    hellip: '…',
+    middot: '·',
+    bull: '•',
+    times: '×',
+    larr: '←',
+    rarr: '→',
+    szlig: 'ß',
+    aelig: 'æ',
+    AElig: 'Æ',
+    oelig: 'œ',
+    OElig: 'Œ',
+    oslash: 'ø',
+    Oslash: 'Ø',
+    lstrok: 'ł',
+    Lstrok: 'Ł',
+  }),
+);
 /** `eacute`, `Ntilde`: each accent as a combining character, and the letters HTML has a name with it for. */
-const ACCENTS: Record<string, [accent: string, letters: string]> = {
-  grave: ['\u0300', 'AaEeIiOoUu'],
-  acute: ['\u0301', 'AaCcEegIiLlNnOoRrSsUuYyZz'],
-  circ: ['\u0302', 'AaCcEeGgHhIiJjOoSsUuWwYy'],
-  tilde: ['\u0303', 'AaIiNnOoUu'],
-  macr: ['\u0304', 'AaEeIiOoUu'],
-  breve: ['\u0306', 'AaGgUu'],
-  dot: ['\u0307', 'CcEeGgIZz'],
-  uml: ['\u0308', 'AaEeIiOoUuYy'],
-  ring: ['\u030a', 'AaUu'],
-  dblac: ['\u030b', 'OoUu'],
-  caron: ['\u030c', 'CcDdEeLlNnRrSsTtZz'],
-  cedil: ['\u0327', 'CcGKkLlNnRrSsTt'],
-  ogon: ['\u0328', 'AaEeIiUu'],
-};
+const ACCENTS = new Map<string, [accent: string, letters: string]>(
+  Object.entries({
+    grave: ['\u0300', 'AaEeIiOoUu'],
+    acute: ['\u0301', 'AaCcEegIiLlNnOoRrSsUuYyZz'],
+    circ: ['\u0302', 'AaCcEeGgHhIiJjOoSsUuWwYy'],
+    tilde: ['\u0303', 'AaIiNnOoUu'],
+    macr: ['\u0304', 'AaEeIiOoUu'],
+    breve: ['\u0306', 'AaGgUu'],
+    dot: ['\u0307', 'CcEeGgIZz'],
+    uml: ['\u0308', 'AaEeIiOoUuYy'],
+    ring: ['\u030a', 'AaUu'],
+    dblac: ['\u030b', 'OoUu'],
+    caron: ['\u030c', 'CcDdEeLlNnRrSsTtZz'],
+    cedil: ['\u0327', 'CcGKkLlNnRrSsTt'],
+    ogon: ['\u0328', 'AaEeIiUu'],
+  }),
+);
 
 /** The character a reference names, or undefined for a name it doesn't know. */
 function namedCharacter(name: string): string | undefined {
-  const [accent, letters] = ACCENTS[name.slice(1)] ?? [];
+  const [accent, letters] = ACCENTS.get(name.slice(1)) ?? [];
   if (accent && letters?.includes(name[0]!)) return (name[0]! + accent).normalize('NFC');
-  return ENTITIES[name];
+  return ENTITIES.get(name);
 }
 
-/** Tags that separate what they hold from its neighbours (cells, paragraphs, items), so they become a space. */
-const BLOCK_TAG =
-  /<\/?(?:p|div|li|ul|ol|tr|td|th|table|thead|tbody|h[1-6]|br|pre|blockquote|nav|header|main|button)\b[^>]*>/gi;
+/** The rest of a tag after its name, as a browser reads it: a `>` in quotes doesn't end it. */
+const REST = `(?:(?:"[^"]*"|'[^']*'|[^'">])*|[^>]*)>`;
+const TAG = new RegExp(`<!--[\\s\\S]*?-->|<${REST}`, 'g');
+/** Tags that separate what they hold from its neighbours (cells, paragraphs, items). */
+const BLOCK_TAG = new RegExp(
+  `</?(?:p|div|li|ul|ol|tr|td|th|table|thead|tbody|h[1-6]|br|pre|blockquote|nav|header|main|button)\\b${REST}`,
+  'gi',
+);
+
+/** A numeric reference's character: as in a browser, 128 to 159 are Windows' (`&#146;` is ’). */
+function numberedCharacter(code: number): string | undefined {
+  if (code >= 0x80 && code <= 0x9f)
+    return new TextDecoder('windows-1252').decode(Uint8Array.of(code));
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : undefined;
+}
 
 /**
  * HTML's character references as text: numeric ones with or without their `;`, accented letters and the common named
@@ -219,29 +239,28 @@ export function decodeEntities(html: string): string {
     /&(?:#x([0-9a-f]+);?|#(\d+);?|([a-z]+);)/gi,
     (m, hex?: string, dec?: string, name?: string) => {
       if (name !== undefined) return namedCharacter(name) ?? m;
-      const code = hex !== undefined ? Number.parseInt(hex, 16) : Number(dec);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+      return numberedCharacter(hex !== undefined ? Number.parseInt(hex, 16) : Number(dec)) ?? m;
     },
   );
 }
 
-/** HTML as the browser shows it: tags removed (block tags leave a space) and references decoded. */
+/**
+ * HTML as the browser shows it: tags removed and references decoded. A mark keeps blocks (cells, paragraphs) apart, so
+ * the end of one and the start of the next don't make a term; a line break and a button sit in a line of text.
+ */
 const shownText = (html: string) =>
-  decodeEntities(html.replace(BLOCK_TAG, ' ').replace(/<[^>]*>/g, ''));
+  decodeEntities(
+    html
+      .replace(BLOCK_TAG, (tag) => (/^<\/?(?:br|button)\b/i.test(tag) ? ' ' : ' \0 '))
+      .replace(TAG, ''),
+  );
 
 /** A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown. */
 const readings = (html: string) => [html, decodeEntities(html), shownText(html)];
 
-/**
- * The same readings of a whole page on one line: a browser reads a line break as a space. A mark keeps blocks (cells,
- * paragraphs) apart, so the end of one and the start of the next don't make a term. A button sits in a line of text.
- */
+/** The same readings of a whole page on one line: a browser reads a line break as a space. */
 const onOneLine = (html: string) =>
-  readings(
-    html.replace(BLOCK_TAG, (tag) =>
-      /^<\/?(?:br|button)\b/i.test(tag) ? ` ${tag}` : ` \0 ${tag}`,
-    ),
-  ).map((text) => ({ n: 1, text: plain(text).replace(/\s+/g, ' ') }));
+  readings(html).map((text) => ({ n: 1, text: text.replace(/\s+/g, ' ') }));
 
 /**
  * Scans a rendered HTML page (`check:privacy --file`) as written, decoded, and as the browser shows it, so a term

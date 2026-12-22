@@ -85,6 +85,12 @@ describe('reading a drawing', () => {
     ],
     ['a style never closed', `${screen()}<style>.x{color:var(--accent)}`, /<style is never closed/],
     ['a text box never closed', screen('<textarea>'), /<textarea is never closed/],
+    ['an element that shows its markup', screen('<xmp>a</xmp>'), /<xmp> can't be in a drawing/],
+    [
+      'a name every object has',
+      screen('<p>&constructor; &xconstructor;</p>'),
+      /&xconstructor;: write/,
+    ],
     ['a comment never closed', `${screen()}<!-- to do`, /<!-- is never closed/],
     ['a stylesheet it imports', `<style>@import "a.css";</style>${screen()}`, /blocks/],
     ['an event without quotes', screen('<button onclick=x()>x</button>'), /onclick/],
@@ -222,6 +228,16 @@ describe('the spec on the page', () => {
     expect(requirementMarkdown(requirements, 'ABC-3')).toBeNull();
   });
 
+  it('takes a paragraph after a blank line too, and stops at the next requirement', () => {
+    const md =
+      '- **ABC-1** One:\n  - a bullet.\n\n  And a second paragraph.\n\n- **ABC-2** Two.\n\n## Next';
+    const one = '- **ABC-1** One:\n  - a bullet.\n\n  And a second paragraph.';
+    expect(requirementMarkdown(md, 'ABC-1')).toBe(one);
+    expect(requirementMarkdown(md, 'ABC-2')).toBe('- **ABC-2** Two.');
+    const part = { title: 'ABC-1', requirement: one, criteria: '' };
+    expect(mockupPage([part], [{ id: 'a', title: 'A' }])).toContain('And a second paragraph.');
+  });
+
   it("takes the requirement's own criteria, also the last section of a file", () => {
     expect(specSection(spec, 'ABC-2')).toEqual({
       title: 'ABC-2 — The title',
@@ -291,23 +307,24 @@ describe('scripts/mockup.ts', () => {
     expect(readFileSync(join(out, 'index.html'), 'utf8')).toContain('COL-5.1');
   });
 
-  // Each run starts a process or two, slow on a busy Mac: few runs, and time to spare.
+  // Each run starts a process or two, slow on a busy Mac: time to spare.
   it('finds the page a branch recorded, whatever the IDs, until it is forgotten', () => {
     const dir = temp();
     const pages = ['--pages', join(dir, 'pages.json')];
-    const record = (branch: string, slug: string) =>
-      run('--ids', 'COL-5', '--record', slug, '--branch', branch, ...pages).status;
-    expect(record('feat/x', 's1')).toBe(0);
-    expect(record('feat/y', 's2')).toBe(0);
-    const made = ['--ids', 'COL-6,COL-5', '--screens', EXAMPLE, '--out', join(dir, 'page')];
-    const r = run(...made, '--branch', 'feat/x', ...pages);
-    expect((JSON.parse(r.stdout) as { slug: string | null }).slug).toBe('s1');
-    expect(run('--list', ...pages).stdout).toMatch(
-      /^feat\/x {2}COL-5 {2}s1 {2}[-\dT:]{19}Z\nfeat\/y {2}COL-5 {2}s2 {2}[-\dT:]{19}Z\n$/,
-    );
+    const slug = (branch: string, ids: string) => {
+      const made = ['--ids', ids, '--screens', EXAMPLE, '--out', join(dir, 'page')];
+      const r = run(...made, '--branch', branch, ...pages);
+      return (JSON.parse(r.stdout) as { slug: string | null }).slug;
+    };
+    expect(run('--list', ...pages).stdout).toBe('No mockup pages are recorded.\n');
+    expect(slug('feat/x', 'COL-5')).toBeNull();
+    expect(run('--ids', 'COL-5', '--record', 's1', '--branch', 'feat/x', ...pages).status).toBe(0);
+    expect(slug('feat/x', 'COL-6,COL-5')).toBe('s1');
+    expect(slug('feat/y', 'COL-5')).toBeNull();
+    expect(run('--list', ...pages).stdout).toMatch(/^feat\/x {2}COL-5 {2}s1 {2}[-\dT:]{19}Z\n$/);
+    expect(run('--forget', 'feat/y', ...pages).status).toBe(1);
     expect(run('--forget', 'feat/x', ...pages).status).toBe(0);
-    expect(run('--forget', 'feat/x', ...pages).status).toBe(1);
-    expect(run('--list', ...pages).stdout).toMatch(/^feat\/y .*\n$/);
+    expect(slug('feat/x', 'COL-5')).toBeNull();
   }, 30_000);
 
   it('leaves no file when the drawing holds personal data', () => {
@@ -319,6 +336,17 @@ describe('scripts/mockup.ts', () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/Personal data check: [\s\S]*files were removed/);
     expect(readdirSync(out)).toEqual([]);
+  });
+
+  it('never writes over the drawing', () => {
+    const dir = temp();
+    const drawing = join(dir, 'phone.html');
+    writeFileSync(drawing, screen());
+    const r = run('--ids', 'COL-5', '--screens', drawing, '--out', dir);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/keep the drawing outside it/);
+    expect(readFileSync(drawing, 'utf8')).toBe(screen());
+    expect(readdirSync(dir)).toEqual(['phone.html']);
   });
 
   it('refuses a drawing with a problem, an ID without a spec, and options it does not know', () => {
