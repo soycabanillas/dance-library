@@ -39,33 +39,46 @@ export function repositoryLink(
   return address(repository, kind, path) + heading;
 }
 
-/** What a page holds, in order: comments and elements whose text isn't markup, whole; then each tag. */
-const MARKUP =
-  /<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea)\b[\s\S]*?(?:<\/\1\s*>|$)|<[a-z/](?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+/**
+ * Everything the guide's page is written with (`scripts/render-guide.ts` and `scripts/lib/markdown.ts`): its doctype,
+ * its title, style and script whole, and its tags, each attribute in double quotes. No `<` in a text, an attribute, the
+ * style or the script: they write it `&lt;` or not at all.
+ */
+const GUIDE_MARKUP =
+  /<!DOCTYPE html>|<(title|style|script)>[^<]*<\/\1>|<\/?(?:html|head|meta|body|header|nav|main|div|h[1-6]|p|a|strong|em|code|pre|button|ul|ol|li|blockquote|table|thead|tbody|tr|th|td)(?: [a-z-]+="[^"<]*")*>/g;
+
+/**
+ * Whether a page holds only markup the guide is written with. Then every link in it really is one: nothing can hide it
+ * or show it as text (a comment, `<xmp>`, `<iframe>`, `<![CDATA[`, a tag with an unclosed quote).
+ */
+export const onlyGuideMarkup = (html: string) => !html.replace(GUIDE_MARKUP, '').includes('<');
+
 /** A link as the guide's page writes it: nothing but its address. */
-const LINK = /^<a href="([^"]*)"(?: rel="noreferrer")?>$/;
+const LINK = /<a href="([^"#]*)(#[\p{L}\p{M}\p{N}_-]*)?"(?: rel="noreferrer")?>/gu;
 
 /**
  * The guide's page without the one thing the privacy check lets through on it: a link whose address is exactly a file
  * or folder of this repository's `main`, written as `repositoryLink` writes it. It names what is allowed instead of
- * looking for what isn't, so an unusual spelling is refused. The path and the heading stay to be checked; so does any
- * other appearance of the account's name.
+ * looking for what isn't, so an unusual spelling is refused, and so is every link of a page with any markup the guide
+ * never writes. The path and the heading stay to be checked; so does any other appearance of the account's name.
  */
 export function withoutRepositoryLinks(
   html: string,
   repository: string,
   tracked: readonly string[],
 ): string {
+  if (!onlyGuideMarkup(html)) return html;
   const paths = new Map<string, string>();
+  const add = (kind: 'blob' | 'tree', path: string) => {
+    const whole = address(repository, kind, path);
+    paths.set(escapeHtml(whole), escapeHtml(whole.slice(address(repository, kind, '').length)));
+  };
   for (const file of tracked) {
-    paths.set(escapeHtml(address(repository, 'blob', file)), file);
-    for (let dir = posix.dirname(file); dir !== '.'; dir = posix.dirname(dir))
-      paths.set(escapeHtml(address(repository, 'tree', dir)), dir);
+    add('blob', file);
+    for (let dir = posix.dirname(file); dir !== '.'; dir = posix.dirname(dir)) add('tree', dir);
   }
-  return html.replace(MARKUP, (tag) => {
-    const [, whole, heading = ''] =
-      /^([^#]*)(#[\p{L}\p{M}\p{N}_-]*)?$/u.exec(LINK.exec(tag)?.[1] ?? '') ?? [];
-    const path = whole && paths.get(whole);
-    return path ? `<a href="${escapeHtml(path + heading)}">` : tag;
+  return html.replace(LINK, (tag, whole: string, heading = '') => {
+    const path = paths.get(whole);
+    return path ? `<a href="${path}${heading}">` : tag;
   });
 }
