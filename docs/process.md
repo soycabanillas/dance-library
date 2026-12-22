@@ -35,8 +35,8 @@ project skills in `.claude/skills/`; `docs/runbook.md` is the same procedures wr
 
 Every kind that opens a PR runs `/dl-review` before the merge gate (§ 6, item 11).
 
-Maintenance has its own skills: `/dl-maintenance` (the monthly health check), `/dl-fix-downloads` (yt-dlp or
-gallery-dl broke), `/dl-cleanup` (old worktrees, branches and mockup pages), `/dl-troubleshoot` and
+Maintenance has its own skills: `/dl-maintenance` (the monthly health check and drift audit), `/dl-fix-downloads`
+(yt-dlp or gallery-dl broke), `/dl-cleanup` (old worktrees, branches and mockup pages), `/dl-troubleshoot` and
 `/dl-restore-library`. They change no code by themselves; anything they find that needs code goes through one of the
 kinds above.
 

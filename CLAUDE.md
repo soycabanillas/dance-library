@@ -35,6 +35,7 @@ login. The real library is `~/Movies/Dance Library`.
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`               | Server on :4748 using the gitignored `./dev-library`, plus the Vite dev server on http://127.0.0.1:5173                    |
 | `npm start`                 | Builds the client, then runs the production server on http://localhost:4747 (real library)                                 |
+| `npm run start:built`       | The same server without building first                                                                                     |
 | `npm run check:fast`        | typecheck + lint + design + format + unit tests + traceability (~15 s; the pre-commit hook runs it)                        |
 | `npm run verify`            | **Before asking for "merge".** Fast checks + privacy + integration + E2E (~3 min)                                          |
 | `npm test`                  | Unit + integration tests (Vitest)                                                                                          |
@@ -51,6 +52,7 @@ login. The real library is `~/Movies/Dance Library`.
 | `npm run check:release`     | The app changed → higher version and a changelog section (CI runs it on PRs)                                               |
 | `npm run check:pr -- <N>`   | Open, CI green and reviewed at its head: ready for "merge" (the merge guard runs it)                                       |
 | `npm run health`            | Read-only report on the running app: login item, version, backups, disk, tools, log errors                                 |
+| `npm run audit:drift`       | Read-only report: guides, specs and code that stopped matching, long files (`/dl-maintenance` runs it monthly)             |
 | `npm run deploy`            | Main checkout only, after "merge": preflight, DB copy, install, health checks, tag (`/dl-deploy`)                          |
 | `npm run rollback`          | Main checkout only: back to the previous tag, asking about the database (`/dl-rollback`)                                   |
 | `npm run format`            | Prettier write                                                                                                             |

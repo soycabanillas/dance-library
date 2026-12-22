@@ -46,6 +46,7 @@ asks one question if it needs to and starts the right skill.
 | sync your Instagram saved collections                     | `/dl-sync-instagram-collections`         | stops at any Instagram check      |
 | update npm packages and Playwright                        | `/dl-update-dependencies`                | merge gate                        |
 | a health check now (it also runs on the 1st of the month) | `/dl-maintenance`                        | reports only                      |
+| to know whether the guides and specs still match the app  | `/dl-maintenance`                        | reports only                      |
 | tidy old worktrees, branches and mockup pages             | `/dl-cleanup`                            | asks which to remove              |
 | not sure                                                  | `/dl-help`                               | —                                 |
 

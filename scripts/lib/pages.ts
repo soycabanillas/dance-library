@@ -1,7 +1,8 @@
 // The private Claude pages made from this repository (docs/process.md § 10): the guide and the spec-gate mockups.
 // Their addresses never reach the repository: they're kept in <git common dir>/info/artifact-pages.json, which every
-// worktree shares. scripts/render-guide.ts and scripts/mockup.ts use it.
+// worktree shares. scripts/render-guide.ts, scripts/mockup.ts and scripts/audit-drift.ts use it.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -17,6 +18,16 @@ export type PageRecords = Record<string, PageRecord>;
 
 /** A mockup's key: one page per branch, so the link stays the same while the spec and its IDs change. */
 export const mockupKey = (branch: string) => `mockup:${branch}`;
+
+/** The user's guide, and everything its page is made from: a change to the renderer changes the page too. */
+export const GUIDE = 'docs/working-with-claude.md';
+const GUIDE_SOURCES = [GUIDE, 'scripts/render-guide.ts', 'scripts/lib/markdown.ts'];
+
+/** The hash of what the guide's page is made from; the page is stale when its record has another one. */
+export const guideHash = (root: string) =>
+  createHash('sha256')
+    .update(GUIDE_SOURCES.map((f) => readFileSync(join(root, f), 'utf8')).join('\0'))
+    .digest('hex');
 
 export function pagesFile(root: string): string {
   const common = execFileSync('git', ['-C', root, 'rev-parse', '--git-common-dir'], {

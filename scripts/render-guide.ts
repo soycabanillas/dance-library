@@ -4,23 +4,14 @@
 //   node scripts/render-guide.ts --out <file.html>   writes the page; prints the source hash and whether the
 //                                                     published page is stale (its sources changed since)
 //   node scripts/render-guide.ts --record <slug>      records the slug and the current hash after publishing
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { escapeHtml, markdownToHtml } from './lib/markdown.ts';
-import { pagesFile, readPages, recordPage } from './lib/pages.ts';
+import { GUIDE, guideHash, pagesFile, readPages, recordPage } from './lib/pages.ts';
 
 const root = join(import.meta.dirname, '..');
-const SOURCE = 'docs/working-with-claude.md';
-const md = readFileSync(join(root, SOURCE), 'utf8');
-// A change to the renderer or the converter changes the page too, so it makes the page stale as well.
-const sourceHash = createHash('sha256')
-  .update(
-    [SOURCE, 'scripts/render-guide.ts', 'scripts/lib/markdown.ts']
-      .map((f) => readFileSync(join(root, f), 'utf8'))
-      .join('\0'),
-  )
-  .digest('hex');
+const md = readFileSync(join(root, GUIDE), 'utf8');
+const sourceHash = guideHash(root);
 
 const recordFile = pagesFile(root);
 

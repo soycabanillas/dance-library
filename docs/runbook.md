@@ -179,6 +179,10 @@ also ask for it any time.
 - It runs `npm run health` (app, login item, version, backup age, disk, download tools, failed jobs, log errors),
   `npm run test:live` (real YouTube, a few MB), refreshes the private privacy list (`npm run privacy:refresh`), checks
   for dependency updates and, if there are any, prepares them as a PR, and lists clean-up candidates.
+- It looks for **drift**: places where the guides, the specs and the code no longer say the same. `npm run audit:drift`
+  finds what a script can see (a guide that names a file or command that's gone, a page without a screenshot, an old
+  private page), and a fresh reviewer compares the specs with the code that changed in the last month. It also lists
+  the long files, only so you know.
 - It **reports only**: it never merges, deploys, restarts the app or changes your library. The report ends with
   "Needs you": for example "say merge on PR #8", "plug in the backup drive".
 - Change its day or pause it in Claude Desktop › Scheduled. The tests with your own accounts
@@ -272,5 +276,5 @@ ones, renames renamed ones and marks deleted ones as gone, without deleting anyt
   `CHANGELOG.md`. Each release is a git tag `vX.Y.Z` on GitHub.
 - **What's checked where:** git hooks before each commit and push, Claude Code hooks before each command Claude runs,
   CI on each PR, the deploy script before each release (`docs/process.md` § 11).
-- **Commands you might type yourself:** `npm run health` (read-only report), `npm run deploy`, `npm run rollback`,
-  `npm run verify`.
+- **Commands you might type yourself:** `npm run health` and `npm run audit:drift` (read-only reports), `npm run
+deploy`, `npm run rollback`, `npm run verify`.
