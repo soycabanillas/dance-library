@@ -255,8 +255,25 @@ const shownText = (html: string) =>
       .replace(TAG, ''),
   );
 
-/** A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown. */
-const readings = (html: string) => [html, decodeEntities(html), shownText(html)];
+/**
+ * A text with its `%XX` decoded as UTF-8, as a browser reads an address; then again while there are more, for an
+ * address inside another one (`%25C3`). A `%` that isn't one stays, and bytes that aren't text don't hide the rest.
+ */
+function percentDecoded(text: string): string[] {
+  const decoded = text.replace(/(?:%[0-9a-f]{2})+/gi, (bytes) =>
+    new TextDecoder().decode(Buffer.from(bytes.replaceAll('%', ''), 'hex')),
+  );
+  return decoded === text ? [] : [decoded, ...percentDecoded(decoded)];
+}
+
+/**
+ * A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown; the last two also
+ * with their `%XX` decoded (a link's address).
+ */
+const readings = (html: string) => {
+  const read = [decodeEntities(html), shownText(html)];
+  return [html, ...read, ...read.flatMap(percentDecoded)];
+};
 
 /** The same readings of a whole page on one line: a browser reads a line break as a space. */
 const onOneLine = (html: string) =>

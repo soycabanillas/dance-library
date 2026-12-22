@@ -40,6 +40,6 @@ Markdown on GitHub is readable in the GitHub app; a page in Claude is one tap fr
   into addresses on `main`, made from `origin` (`scripts/lib/repo-links.ts`); a link to a file that isn't in the
   repository stops it, and a test checks the guide's links on every PR.
 - **A narrow exception:** `check:privacy -- --guide` lets through this repository's address only as a link's target, to
-  a file or folder of `main`. `--file` (mockups), the commit hook and the whole-tree check have no exception.
+  a file or folder of `main`, on a page with only the markup the template and the converter write. `--file` (mockups), the commit hook and the whole-tree check have no exception.
 - **Rejected:** a copy of each document as a page beside the guide (about 25 more documents on Claude's servers);
   taking the name off the privacy list (it would then pass everywhere).
