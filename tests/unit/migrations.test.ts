@@ -55,6 +55,29 @@ describe('database migrations', () => {
     db.close();
   });
 
+  it('BAK-6.4: videos deleted before the list of deletions existed are on it when another table still names them', () => {
+    const db = new Db(join(tmp(), 'p.sqlite'));
+    migrate(db, { upTo: 5 });
+    db.run(
+      "INSERT INTO videos (id, kind, status, title, created_at, updated_at) VALUES ('aaaaaaaaaaaa', 'local', 'ready', 'Kept', '2025-01-01', '2025-01-01')",
+    );
+    for (const id of ['aaaaaaaaaaaa', 'bbbbbbbbbbbb', null])
+      db.run(
+        "INSERT INTO originals (path, file_name, size, hash, video_id, created_at) VALUES ('p', 'f', 1, 'h', ?, '2025-01-01')",
+        id,
+      );
+    db.run(
+      "INSERT INTO uploads (id, file_name, size, quick_hash, status, video_id, created_at, updated_at) VALUES ('u', 'f', 1, 'h', 'imported', 'cccccccccccc', '2025-01-01', '2025-01-01')",
+    );
+    migrate(db);
+    const purged = () =>
+      db.all<{ video_id: string }>('SELECT video_id FROM purged_videos').map((r) => r.video_id);
+    expect(purged().sort()).toEqual(['bbbbbbbbbbbb', 'cccccccccccc']);
+    db.run("DELETE FROM videos WHERE id = 'aaaaaaaaaaaa'");
+    expect(purged().sort()).toEqual(['aaaaaaaaaaaa', 'bbbbbbbbbbbb', 'cccccccccccc']);
+    db.close();
+  });
+
   it('refuses to run when an applied migration was changed', () => {
     const dir = tmp();
     cpSync(MIGRATIONS_DIR, join(dir, 'migrations'), { recursive: true });

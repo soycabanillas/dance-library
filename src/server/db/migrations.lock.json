@@ -3,5 +3,6 @@
   "0002_seed_categories.sql": "3d5bce5f85934b0fcf099e7fc6c46b374e6ebece34744a286dde0c10663f3870",
   "0003_collections.sql": "d1f253774dbe02b5bb11b72941295e71eda2df5535feb950d0e47bf3dee52a21",
   "0004_instagram_sync.sql": "2c3fbbbf59b88bad5523a35bc09eccd0a3c42ec41c380b3dd7aa376034487ef3",
-  "0005_phones.sql": "5ba134e04763dfcd0e64f6c84c964ad7d940db511f68b5c679e7f91a2a929cf9"
+  "0005_phones.sql": "5ba134e04763dfcd0e64f6c84c964ad7d940db511f68b5c679e7f91a2a929cf9",
+  "0006_purged_videos.sql": "a4dbd9961a75e13cafbb3d6df123fcca71d1d9a0432f2c43de1e5ada5689559d"
 }

@@ -112,8 +112,9 @@ doing a service's work by other means, a context under another name).
 | `jobs`               | Background work: queue (`network`/`process`), type, payload, status, progress, attempts, error.                                                                                                                                      |
 | `originals`          | Inbox files moved to `Originals/` (hash, size, video, duplicate-of, removed-at). Permanent record of imported hashes (ADD-7).                                                                                                        |
 | `trash_items`        | App trash entries: a whole video, or just a file (LNK-5 "keep as link only").                                                                                                                                                        |
-| `settings`           | Key → JSON value (quality, language, inbox folder, backup drive, download spacing, …).                                                                                                                                               |
+| `settings`           | Key → JSON value (quality, language, inbox folder, backup drive, download spacing, the library's ID, …).                                                                                                                             |
 | `backup_runs`        | History of backups (BAK-5, diagnostics).                                                                                                                                                                                             |
+| `purged_videos`      | IDs of the videos deleted for good, filled by a trigger; a backup removes only their folders (BAK-6.4, ADR 0016).                                                                                                                    |
 | `schema_migrations`  | Applied migrations with checksums.                                                                                                                                                                                                   |
 | `collections`        | Phase 2: one row per list you browse (Liked videos, Watch later, Saved, a playlist, channel, account or saved collection): site, kind, URL, name, refresh status, visits, remembered pre-fill, hidden, gone from Instagram (COL-12). |
 | `collection_items`   | Phase 2: what the last listing showed, keyed by source key (`youtube:<id>`, `instagram:<shortcode>`), with title, author, account, thumbnail URL, first seen and removed.                                                            |
@@ -161,8 +162,10 @@ A/B loop by time checks). Markers and loops are saved through the API.
 copy metadata and shifted markers → original goes to app trash; practice list position replaced by clips.
 
 **Backup (BAK):** drive watcher notices the chosen drive → backup copies new/changed video folders, rewrites
-sidecars, snapshots the DB with `VACUUM INTO`, removes folders only for videos purged from the app trash.
-Restore copies back and reopens the database (or rebuilds it from sidecars).
+sidecars, snapshots the DB with `VACUUM INTO`, removes folders only for videos purged from the app trash (their IDs are
+in `purged_videos`). Before anything is written, `backupRefusal` (`domain/backup.ts`) compares the library's ID with
+the one in the backup's manifest and refuses another library's backup. Restore copies back and reopens the database (or
+rebuilds it from sidecars), and gives the library a new ID that may go on with that backup. See ADR 0016.
 
 **Collections (COL, phase 2):** opening a collection records a visit and lists it if it was never listed. A
 `collection-refresh` job (network queue) asks the sign-in service for cookies (one Keychain prompt per session, then
