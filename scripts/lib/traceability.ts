@@ -135,7 +135,7 @@ export function deferredIds(planMd: string): Map<string, string> {
 /** Why a criterion may have no test yet (docs/process.md § 5): checked by hand, a later issue, or a known bug. */
 export const CRITERION_DEFERRAL = /^(?:By hand: \S|Later: #\d+\b|Bug #\d+:|In progress\b)/i;
 
-/** Unit and integration tests cite criteria once their spec file numbers them; E2E journeys may keep bare IDs. */
+/** Unit and integration tests cite criteria, never the bare ID; E2E journeys may keep it. */
 export const citesCriteria = (testFile: string) => /^tests\/(?:unit|integration)\//.test(testFile);
 
 export interface TraceResult {

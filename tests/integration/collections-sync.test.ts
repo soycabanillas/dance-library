@@ -247,6 +247,7 @@ describe('Sync your Instagram saved collections (COL-12)', () => {
       }));
     await sync({ complete: true, collections: many(501) }, 400);
     await sync({ complete: true, collections: [{ ...LINDY, name: '' }] }, 400);
+    await sync({ complete: true, collections: [{ ...LINDY, name: 'x'.repeat(201) }] }, 400);
     expect(await savedCollections()).toEqual([]);
     expect((await sync({ complete: true, collections: many(500) })).added).toHaveLength(500);
     // An empty list is fine when it isn't the whole page.

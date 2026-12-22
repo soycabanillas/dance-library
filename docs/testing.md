@@ -173,8 +173,8 @@ pre-commit hook runs them.
 ## Adding a feature
 
 1. Add or modify the requirement (`docs/requirements.md`) and its acceptance criteria (`docs/specs/<area>.md`).
-2. Write the failing test(s), titled with the ID, or with its criteria where the spec file numbers them
-   (`docs/process.md` § 5); then `npm run trace:report`.
+2. Write the failing test(s), titled with the criteria they check (`docs/process.md` § 5); then
+   `npm run trace:report`.
 3. Implement, following the layer rules and the matching recipe in `docs/architecture.md`. Keep logic pure in
    `domain/` when possible.
 4. `npm run verify`, then commit. The whole procedure, with its two gates, is `/dl-new-feature` (`docs/runbook.md`).

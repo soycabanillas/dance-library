@@ -213,7 +213,7 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | COL-1.9   | Later: #53: the "Forget sign-in now" button in Settings (forgetting is tested)                                                                                  |
 | COL-1.15  | Later: #53: the four statuses in words on the Collections page (the API is tested)                                                                              |
 | COL-1.18  | Later: #53: the message shown on the collection's page (its text is tested)                                                                                     |
-| COL-1.19  | Bug #52: only a refresh shows this message, not Find my playlists or a link; By hand: the 2-minute wait                                                         |
+| COL-1.19  | Bug #52: only a refresh shows this message, not Find my playlists or a link; By hand: the 2-minute wait, in COL-1.5's live test (leave the prompt open)         |
 | COL-1.21  | Later: #53: the checkbox in Settings (the setting and its default are tested)                                                                                   |
 | COL-2.1   | Later: #53: the "Find my playlists" button (the listing is tested)                                                                                              |
 | COL-2.2   | Bug #52: Liked videos and Watch later can be removed, and stay away until their link is pasted                                                                  |
@@ -238,8 +238,8 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | COL-12.2  | By hand: when you run the skill (its SKILL.md › Steps, 1)                                                                                                       |
 | COL-12.3  | By hand: when you run the skill (its SKILL.md › Steps, 2)                                                                                                       |
 | COL-12.4  | By hand: when you run the skill (its SKILL.md › Steps, 3)                                                                                                       |
-| COL-12.13 | By hand: that the skill stops after a second mismatch (naming and reading slices again are tested)                                                              |
-| COL-12.16 | By hand: that the skill sends nothing and tells you (the script stopping is tested)                                                                             |
+| COL-12.13 | By hand: when you run the skill (its SKILL.md › Steps, 5), that it stops after a second mismatch (naming the slices is tested)                                  |
+| COL-12.16 | By hand: when you run the skill (its SKILL.md › Rules), that it sends nothing and tells you (the script stopping is tested)                                     |
 | COL-12.17 | By hand: when you run the skill (its SKILL.md › Steps, 5 to 8; clearing the result is tested)                                                                   |
 | LNG-1.1   | Later: #47: the Automatic option in Settings (choosing English or Español is tested)                                                                            |
 | LNG-1.3   | By hand: with Automatic on, change the Mac's first language and reload (tests never read the Mac's settings)                                                    |

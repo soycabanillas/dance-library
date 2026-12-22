@@ -170,7 +170,7 @@ describe('sign-in from the browser (COL-1)', () => {
     }
   });
 
-  it('COL-1.22, COL-1.23, COL-2.8: only private, age-restricted or members-only YouTube videos use the sign-in, on a retry', async () => {
+  it('COL-1.22, COL-1.23: only private, age-restricted or members-only YouTube videos use the sign-in, on a retry', async () => {
     const priv = (await collection('Liked videos')).id;
     await refresh(priv);
     await act(priv, {
@@ -338,6 +338,22 @@ describe('YouTube collections (COL-2, COL-9)', () => {
     await find();
     expect(await h.api<CollectionDetail>('GET', `/api/collections/${id}`)).toEqual(before);
     expect(await items(id)).toEqual(listed);
+  });
+
+  it('COL-1.20, COL-2.8: pasted playlists and channels are listed with the sign-in, private ones too', async () => {
+    const privateList = 'https://www.youtube.com/playlist?list=PLfakeprivatepractice0000000000';
+    const channel = `https://www.youtube.com/${FAKE_CHANNEL.handle}`;
+    await h.api('POST', '/api/collections', { url: privateList });
+    await h.api('POST', '/api/collections', { url: channel });
+    await h.drain();
+    expect(h.lister.calls).toEqual([
+      { url: privateList, signedIn: true },
+      { url: `${channel}/videos`, signedIn: true },
+      { url: `${channel}/shorts`, signedIn: true },
+    ]);
+    // Your own private video is in the list.
+    const { id } = await collection('Private practice');
+    expect((await items(id)).items.map((i) => i.key)).toContain('youtube:privvideo01');
   });
 
   it('COL-2.4, COL-2.5, COL-2.6, COL-2.7, COL-9.5: a pasted playlist or channel is listed right away; pasting it again finds the same one', async () => {
