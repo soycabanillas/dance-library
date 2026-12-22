@@ -155,6 +155,7 @@ const ENTITIES = new Map(
     QUOT: '"',
     apos: "'",
     commat: '@',
+    percnt: '%',
     period: '.',
     lowbar: '_',
     hyphen: '\u2010',
@@ -245,6 +246,22 @@ export function decodeEntities(html: string): string {
 }
 
 /**
+ * `%XX` in an address as the character it stands for: UTF-8, or one byte of an older site's encoding. Anything else
+ * stays as written.
+ */
+const decodePercents = (text: string) =>
+  text.replace(
+    /%(?:[cd][\da-f]%[89ab][\da-f]|e[\da-f](?:%[89ab][\da-f]){2}|f[0-7](?:%[89ab][\da-f]){3}|[\da-f]{2})/gi,
+    (m) => {
+      try {
+        return decodeURIComponent(m);
+      } catch {
+        return m.length === 3 ? (numberedCharacter(Number.parseInt(m.slice(1), 16)) ?? m) : m;
+      }
+    },
+  );
+
+/**
  * HTML as the browser shows it: tags removed and references decoded. A mark keeps blocks (cells, paragraphs) apart, so
  * the end of one and the start of the next don't make a term; a line break and a button sit in a line of text.
  */
@@ -255,8 +272,14 @@ const shownText = (html: string) =>
       .replace(TAG, ''),
   );
 
-/** A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown. */
-const readings = (html: string) => [html, decodeEntities(html), shownText(html)];
+/**
+ * A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown; then the last two
+ * with the `%XX` of their addresses decoded (a link's target, and an address in the text).
+ */
+const readings = (html: string) => {
+  const read = [decodeEntities(html), shownText(html)];
+  return [html, ...read, ...read.map(decodePercents)];
+};
 
 /** The same readings of a whole page on one line: a browser reads a line break as a space. */
 const onOneLine = (html: string) =>
@@ -264,8 +287,8 @@ const onOneLine = (html: string) =>
 
 /**
  * Scans a rendered HTML page (`check:privacy --file`) as written, decoded, and as the browser shows it, so a term
- * split by escaping (`&amp;`, `&#39;`), also in an attribute, or by inline markup (`<strong>`) is still found; then
- * the whole page on one line, for a term wrapped over two. Those are reported at the line they end on.
+ * split by escaping (`&amp;`, `&#39;`), also in an attribute, by inline markup (`<strong>`) or by `%XX` in an address is
+ * still found; then the whole page on one line, for a term wrapped over two. Those are reported at the line they end on.
  */
 export function scanPage(file: string, html: string, denylist: readonly string[] = []): Finding[] {
   const lines = html.split('\n');

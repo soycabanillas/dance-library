@@ -121,7 +121,29 @@ describe('privacy patterns', () => {
     expect(found('<p>Lindy &amp;<br>\nFriends</p>', 'lindy & friends')).toBe(1);
   });
 
-  // Nine runs of the script, slow on a busy Mac: time to spare.
+  it('reads %XX in an address as a browser does, on any site', () => {
+    const found = (html: string, term: string) => scanPage('page.html', html, [term]).length;
+    for (const address of [
+      'https://example.test/Canci%C3%B3n%20Club',
+      'https://example.test/canci%c3%b3n%20club?x=1',
+      'https://example.test/?q=Cancio%CC%81n%20Club',
+      'https://example.test/#Canci&#37;C3&percnt;B3n%20Club',
+      // Not UTF-8, as older sites write it; and beside a % that isn't one.
+      'https://example.test/Canci%F3n%20Club',
+      'https://example.test/100%/%FF%zz/Canci%C3%B3n%20Club',
+    ]) {
+      expect(found(`<a href="${address}">x</a>`, 'canción club'), address).toBe(1);
+      expect(found(`<a href='${address}'>x</a>`, 'canción club'), address).toBe(1);
+      expect(found(`<img src=${address}>`, 'canción club'), address).toBe(1);
+      expect(found(`<p>${address}</p>`, 'canción club'), address).toBe(1);
+    }
+    expect(found('<p>https://example.test/Lindy%20<b>Club</b></p>', 'lindy club')).toBe(1);
+    expect(scanPage('p', '<a href="mailto:someone.real%40gmail.com">x</a>')).toHaveLength(1);
+    expect(found('<a href="https://example.test/Canci%C3%B3n">x</a>', 'canción club')).toBe(0);
+    expect(scanPage('p', '<p style="width:50%">100% of 3%, %C3 %zz %E0%A4</p>')).toEqual([]);
+  });
+
+  // Ten runs of the script, slow on a busy Mac: time to spare.
   it('--file checks files outside the repository, and fails on a finding', () => {
     const d = mkdtempSync(join(tmpdir(), 'dl-privacy-'));
     try {
@@ -136,6 +158,7 @@ describe('privacy patterns', () => {
           .status;
       // Made-up words, so this Mac's private list (read when it exists) can't hold them.
       expect(run('clean.html', '<p>Qzx vlorp 7310.</p>\n')).toBe(0);
+      expect(run('link.html', '<a href="mailto:someone.real%40gmail.com">x</a>\n')).toBe(1);
       expect(run('mail.html', '<p>mail someone.real&#64;gmail.com</p>\n')).toBe(1);
       // `--file=<f>` checks that file; an option it doesn't know stops it instead of checking something else.
       expect(withArgs(`--file=${join(d, 'mail.html')}`)).toBe(1);

@@ -55,10 +55,11 @@ changed since it was made, or an earlier update failed. This never blocks or und
 
 1. `node scripts/render-guide.ts --out <scratchpad>/working-with-claude.html`; it prints the source hash, the
    recorded page (`slug`) and `stale`. With `"stale":false`, stop here: the page is up to date. If it stops on an
-   HTML comment in the guide or a link to a file that isn't in the repository, report what it
-   names; the page stays as it was.
+   HTML comment in the guide, or a link to a file that isn't in the repository or that `--guide` would refuse, report
+   what it names; the page stays as it was.
 2. `npm run check:privacy -- --guide <scratchpad>/working-with-claude.html` must pass; otherwise don't publish.
-   `--guide` lets the page's links point to this repository on GitHub, nothing else (`docs/process.md` § 10).
+   `--guide` lets the page's links point to this repository's files on GitHub, nothing else, and refuses HTML the page
+   is never made of (`docs/process.md` § 10).
 3. Publish with `publish_files` (as `index.html`). When a page is recorded: `get_artifact` for its `base_version`
    and `list_files` first (the tool asks for it before changing an existing page), then `publish_files` with `slug`
    and `base_version`. Otherwise a new private page titled "Working with Claude on Dance Library", icon `guide`.

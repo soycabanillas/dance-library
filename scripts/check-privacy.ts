@@ -4,12 +4,13 @@
 //   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
 //   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
 //                                         also as a browser shows them (tags removed, `&amp;` decoded, a line
-//                                         break read as a space);
+//                                         break read as a space), and with the `%XX` of its addresses decoded;
 //                                         `--file=<f>` works too. Another option, two modes, or a file name
 //                                         without --file stops it (exit 2).
 //   npm run check:privacy -- --guide <f>  the guide's private page: as --file, but a link may point to a file or folder
 //                                         of this repository on GitHub, whose address holds the account's name. Only
-//                                         there: the name anywhere else on the page is still a finding.
+//                                         there: the name anywhere else on the page is still a finding, and
+//                                         so is any HTML that page is never made of (a comment, `<xmp>`, a broken tag).
 //                                         `--guide=<f>` works too.
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
 import { execFileSync } from 'node:child_process';
@@ -23,7 +24,7 @@ import {
   scanText,
   type Finding,
 } from './lib/privacy.ts';
-import { repositoryUrl, withoutRepositoryLinks } from './lib/repo-links.ts';
+import { foreignMarkup, repositoryUrl, withoutRepositoryLinks } from './lib/repo-links.ts';
 
 const git = (args: string[]) =>
   execFileSync('git', args, {
@@ -117,6 +118,9 @@ if (mode === 'staged') {
   const tracked = git(['ls-files', '-z']).split('\0').filter(Boolean);
   const checked = repository ? withoutRepositoryLinks(html, repository, tracked) : html;
   findings = scanPage(page, checked, denylist);
+  const foreign = foreignMarkup(html);
+  if (foreign)
+    findings.unshift({ file: page, rule: "HTML the guide's page never has", ...foreign });
   scanned = page;
 } else {
   const files = git(['ls-files', '-z']).split('\0').filter(Boolean);

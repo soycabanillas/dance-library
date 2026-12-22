@@ -130,7 +130,7 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
    - the version is **tagged** (`v1.2.0`) and the issue closed.
 3. **The guide's private page:** if it's out of date (the guide or the scripts that make the page
    changed, or an earlier update failed), Claude checks the page for personal data and updates it. A problem there,
-   such as an HTML comment in the guide or a link to a document that isn't there, which the page refuses, is
+   such as an HTML comment in the guide or a link to a document that isn't there or that the check would refuse, is
    reported and never undoes the deploy.
 4. What you see: Claude reports the version now running, and the guide page's link when it was updated. On the
    phones, the new version arrives the next time you open the app; Diagnostics (in the menu) shows the version on each
