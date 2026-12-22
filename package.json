@@ -19,7 +19,7 @@
     "test": "vitest run --project unit --project integration",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "test:e2e": "vite build && playwright test",
+    "test:e2e": "node scripts/e2e.ts",
     "test:live": "DL_LIVE_TESTS=1 vitest run --project live",
     "test:visual": "node scripts/visual.ts",
     "trace": "node scripts/check-traceability.ts",
@@ -36,7 +36,7 @@
     "rollback": "node scripts/rollback.ts",
     "health": "node scripts/health-report.ts",
     "audit:drift": "node scripts/audit-drift.ts",
-    "verify": "npm run check:fast && npm run check:privacy && npm run test:integration && npm run test:e2e",
+    "verify": "DL_STARTED_BY=\"$(node scripts/started-by.ts $$)\" && export DL_STARTED_BY && npm run check:fast && npm run check:privacy && npm run test:integration && npm run test:e2e",
     "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
   },
   "dependencies": {

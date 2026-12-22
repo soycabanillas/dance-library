@@ -18,7 +18,11 @@ async function startEmptyApp(): Promise<string> {
   const port = nextPort;
   nextPort += 2; // 4799 is the Chrome project's server
   apps.push(
-    spawn(process.execPath, ['tests/e2e/server.ts', '--port', String(port)], { stdio: 'ignore' }),
+    spawn(
+      process.execPath,
+      ['tests/e2e/server.ts', '--port', String(port), '--run', String(process.pid)],
+      { stdio: 'ignore' },
+    ),
   );
   const url = `http://127.0.0.1:${port}`;
   await expect

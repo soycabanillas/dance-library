@@ -201,9 +201,12 @@ Keep `max` effort for something a `high` attempt couldn't solve.
   - 4798 and 4800 for the backup tests' second servers;
   - 4748 and 5173 for `npm run dev`.
 
-  A run started while another session's run holds the ports stops at once ("… is already used"); the session runs
-  it again once the other has finished. Parallel sessions are fine for writing code, specs and reviews, but their
-  browser-test runs go one after the other, so a session can be ready for "merge" later than you expect.
+  A run started while another session's run is going waits its turn and starts by itself when that one ends, also if
+  it crashed. While it waits it prints which session it waits for: its branch, its folder and since when. If its own
+  session ends while it waits, it stops waiting. Parallel sessions are fine for writing code, specs and reviews, but
+  their browser-test runs go one after the other, so a session can be ready for "merge" later than you expect. A
+  session whose branch is older than this lock, or that starts Playwright directly, takes no turn: a run that meets
+  it still stops at once ("… is already used"), and the session runs it again.
 
 - **A busy Mac slows every session.** Another project's tests or the iOS Simulator can load the Mac so much that the
   pre-commit hook's git checks time out. Close what you don't need before starting several sessions.

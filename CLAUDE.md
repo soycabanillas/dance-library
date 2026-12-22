@@ -39,7 +39,7 @@ login. The real library is `~/Movies/Dance Library`.
 | `npm run check:fast`        | typecheck + lint + design + format + unit tests + traceability (~15 s; the pre-commit hook runs it)                        |
 | `npm run verify`            | **Before asking for "merge".** Fast checks + privacy + integration + E2E (~3 min)                                          |
 | `npm test`                  | Unit + integration tests (Vitest)                                                                                          |
-| `npm run test:e2e`          | Builds the client, then Playwright: `chrome`, `webkit`, `iphone`, `pixel` projects, temp libraries                         |
+| `npm run test:e2e`          | Builds the client, then Playwright (`chrome`, `webkit`, `iphone`, `pixel`), temp libraries; sessions take turns            |
 | `npm run test:live`         | Opt-in network tests against real YouTube via yt-dlp. **Not** part of verify                                               |
 | `npm run test:visual`       | Screenshot tests (Linux only: CI's job "Screenshots (Linux)"; `docs/testing.md` › Screenshots)                             |
 | `npm run trace`             | Every active requirement ID (phases and § 12) has a spec entry and a test, or is deferred; so does each numbered criterion |
