@@ -121,6 +121,32 @@ describe('privacy patterns', () => {
     expect(found('<p>Lindy &amp;<br>\nFriends</p>', 'lindy & friends')).toBe(1);
   });
 
+  it('reads a percent-encoded address as a browser does (--file, --guide)', () => {
+    const found = (html: string) => scanPage('page.html', html, ['Canción', 'Lindy Friends']);
+    for (const path of [
+      'Canci%C3%B3n',
+      'canci%c3%b3n',
+      'Cancio%CC%81n',
+      'Canci&#37;C3%B3n',
+      '%43anci%C3%B3n%',
+      '%zz/%C3/%FFCanci%C3%B3n%F',
+      'Lindy%20Friends',
+      'Lindy%0AFriends',
+      // An address inside another one is encoded twice.
+      '?to=https%3A%2F%2Fexample.test%2FCanci%25C3%25B3n',
+    ])
+      expect(found(`<a href="https://example.test/${path}">x</a>`), path).toMatchObject([
+        { line: 1, rule: 'private denylist' },
+      ]);
+    expect(found('<p>Canci%C3%<strong>B3</strong>n</p>')).toHaveLength(1);
+    expect(found('<a href="mailto:me%40gmail.com">x</a>').map((f) => f.rule)).toEqual([
+      'email address',
+    ]);
+    // Each decoding is read, so a term that looks encoded isn't lost.
+    expect(scanPage('page.html', '<a href="/Lindy%252041">x</a>', ['Lindy%2041'])).toHaveLength(1);
+    expect(found('<p>100% %zz %C3 %E0%A4%A</p>')).toEqual([]);
+  });
+
   // Nine runs of the script, slow on a busy Mac: time to spare.
   it('--file checks files outside the repository, and fails on a finding', () => {
     const d = mkdtempSync(join(tmpdir(), 'dl-privacy-'));

@@ -2,7 +2,8 @@
 // (headings, paragraphs, nested lists, tables, fenced code, quotes, inline code, bold, `_italics_`, links). Anything
 // else comes out as plain text, never dropped. An HTML comment outside fenced code is refused (an error naming its
 // line): hiding one safely takes a full parser, and a note shown by mistake would be published. Everything is escaped
-// first, so a doc can't inject markup. Pure; tests in tests/unit/markdown.test.ts.
+// first, so a doc can't inject markup. A new element also goes in `GUIDE_MARKUP` (scripts/lib/repo-links.ts), or the
+// privacy check refuses the page's links. Pure; tests in tests/unit/markdown.test.ts.
 
 export function escapeHtml(s: string): string {
   return s
