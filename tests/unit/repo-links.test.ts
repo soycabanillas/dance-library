@@ -9,6 +9,7 @@ import { markdownToHtml } from '../../scripts/lib/markdown.ts';
 import { GUIDE } from '../../scripts/lib/pages.ts';
 import { scanPage } from '../../scripts/lib/privacy.ts';
 import {
+  onlyGuideMarkup,
   repositoryLink,
   repositoryUrl,
   withoutRepositoryLinks,
@@ -60,17 +61,26 @@ describe("the guide's links to GitHub", () => {
       'the guide names a document as code: write a link instead, [docs/x.md](x.md)',
     ).toBeNull();
     expect(md).not.toContain('github.com');
+    expect(onlyGuideMarkup(html), 'new markup? add it to GUIDE_MARKUP').toBe(true);
   });
 });
 
 describe("the privacy check of the guide's page", () => {
-  const FILES = [...TRACKED, 'a.md', '.claude/skills/a..b/x.md', 'docs/año.md', 'docs/Canción.md'];
-  const found = (html: string) =>
-    scanPage('page.html', withoutRepositoryLinks(html, REPO, FILES), [
-      'some-owner',
-      'Lindy Friends',
-      'Canción',
-    ]).length;
+  const FILES = [
+    ...TRACKED,
+    'a.md',
+    'Lindy Friends.md',
+    '.claude/skills/a..b/x.md',
+    'docs/año.md',
+    'docs/Canción.md',
+  ];
+  const TERMS = ['some-owner', 'Lindy Friends', 'Canción'];
+  /** The private terms found on a page. */
+  const terms = (html: string) =>
+    scanPage('page.html', withoutRepositoryLinks(html, REPO, FILES), TERMS).map(
+      (f) => TERMS[Number(f.hint.replace('term #', '')) - 1],
+    );
+  const found = (html: string) => terms(html).length;
 
   it("lets through a link to the repository's own files and folders", () => {
     expect(found(`<a href="${REPO}/blob/main/docs/process.md#a" rel="noreferrer">x</a>`)).toBe(0);
@@ -91,6 +101,7 @@ describe("the privacy check of the guide's page", () => {
       `<img src="${REPO}/blob/main/a.md">`,
       `<a href="${REPO}/blob/main/some-owner.md">x</a>`,
       `<a href="${REPO}/blob/main/a.md">Lindy <b>Friends</b></a>`,
+      `<a href="${REPO}/blob/main/a.md">Lindy <strong>Friends</strong></a>`,
       // Not a link, though it is written like one.
       `<!-- <a href="${REPO}/blob/main/a.md"> -->`,
       `<!-- <a href="${REPO}/blob/main/a.md">`,
@@ -107,10 +118,77 @@ describe("the privacy check of the guide's page", () => {
       markdownToHtml(`[x](${path})`, (href) => repositoryLink(REPO, GUIDE, href, [`docs/${path}`]))
         .html;
     expect(page('Canción.md')).toContain('Canci%C3%B3n.md');
-    expect(found(page('Canción.md'))).toBeGreaterThan(0);
+    expect(terms(page('Canción.md'))).toEqual(['Canción']);
     expect(found(page('año.md'))).toBe(0);
-    expect(found(`<a href="${REPO}/blob/main/Lindy%20Friends.md">x</a>`)).toBeGreaterThan(0);
-    expect(found(`<a href="${REPO}/blob/main/a.md#Lindy%20Friends">x</a>`)).toBeGreaterThan(0);
+    // The link itself is let through, so the only finding is the term in its path.
+    expect(terms(`<a href="${REPO}/blob/main/Lindy%20Friends.md">x</a>`)).toEqual([
+      'Lindy Friends',
+    ]);
+    // A heading is never written encoded, so the address is refused too.
+    expect(terms(`<a href="${REPO}/blob/main/a.md#Lindy%20Friends">x</a>`)).toEqual([
+      'some-owner',
+      'Lindy Friends',
+    ]);
+  });
+
+  it('makes no exception on a page with markup the guide never writes', () => {
+    const a = `<a href="${REPO}/blob/main/a.md">`;
+    for (const html of [
+      ...['xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'textarea', 'svg'].map(
+        (e) => `<${e}>${a}x</a></${e}>`,
+      ),
+      `<plaintext>${a}x</a>`,
+      `<p>x</p><PLAINTEXT>${a}x</a>`,
+      `<![CDATA[${a}]]>`,
+      `<svg><![CDATA[${a}]]></svg>`,
+      `<?x ${a}?>`,
+      `<!x ${a}>`,
+      `</ ${a}>`,
+      `<p title="${a}x</a>`,
+      `<p title='${a}x</a>`,
+      `<p title=">${a}x</a>`,
+      `<p title=x"${a}x</a>`,
+      `<p ${a}x</a>`,
+      `<p\u00a0title="x">${a}x</a>`,
+      `<title>${a}x</a></title>`,
+      `<script>${a}`,
+      `<style>${a}</style >`,
+      // One such element anywhere is enough.
+      `${a}x</a><xmp></xmp>`,
+    ])
+      expect(terms(html), html).toContain('some-owner');
+  });
+
+  it("keeps the exception for all the markup of the guide's page", () => {
+    const d = mkdtempSync(join(tmpdir(), 'dl-guide-page-'));
+    try {
+      const git = (...args: string[]) => execFileSync('git', ['-C', d, ...args]);
+      git('init', '-q');
+      git('remote', 'add', 'origin', `${REPO}.git`);
+      cpSync('scripts', join(d, 'scripts'), { recursive: true });
+      mkdirSync(join(d, 'docs'));
+      writeFileSync(join(d, 'a.md'), '');
+      writeFileSync(
+        join(d, GUIDE),
+        [
+          '# A <guide> & "more"',
+          '## 1. One [a](../a.md)',
+          '### Two\n\n#### Three',
+          'Text **bold** _italic_ `<code>` [a](../a.md#x) [s](https://example.test/) [h](#two), 1 < 2.',
+          '- one\n  - two\n\n3. three',
+          '> quote [a](../a.md)',
+          '```sh\necho "<p title=\'>"\n```',
+          '| A | B |\n| --- | --- |\n| [a](../a.md) | b |',
+        ].join('\n\n'),
+      );
+      git('add', 'a.md');
+      execFileSync(process.execPath, ['scripts/render-guide.ts', '--out', 'page.html'], { cwd: d });
+      const html = readFileSync(join(d, 'page.html'), 'utf8');
+      expect(html.split(`${REPO}/blob/main/a.md`)).toHaveLength(5); // four links
+      expect(withoutRepositoryLinks(html, REPO, ['a.md'])).not.toContain(REPO);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
   });
 
   it('refuses an address that is not exactly a file or folder of main', () => {

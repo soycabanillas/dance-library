@@ -3,13 +3,14 @@
 //   npm run check:privacy -- --staged     only the lines being committed (the pre-commit hook)
 //   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
 //   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
-//                                         also as a browser shows them (tags removed, `&amp;` decoded, a line
-//                                         break read as a space);
+//                                         also as a browser shows them (tags removed, `&amp;` and `%20`
+//                                         decoded, a line break read as a space);
 //                                         `--file=<f>` works too. Another option, two modes, or a file name
 //                                         without --file stops it (exit 2).
 //   npm run check:privacy -- --guide <f>  the guide's private page: as --file, but a link may point to a file or folder
 //                                         of this repository on GitHub, whose address holds the account's name. Only
-//                                         there: the name anywhere else on the page is still a finding.
+//                                         there: the name anywhere else on the page is still a finding, and
+//                                         so is every such link when the page has markup the guide never writes.
 //                                         `--guide=<f>` works too.
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
 import { execFileSync } from 'node:child_process';
@@ -23,7 +24,7 @@ import {
   scanText,
   type Finding,
 } from './lib/privacy.ts';
-import { repositoryUrl, withoutRepositoryLinks } from './lib/repo-links.ts';
+import { onlyGuideMarkup, repositoryUrl, withoutRepositoryLinks } from './lib/repo-links.ts';
 
 const git = (args: string[]) =>
   execFileSync('git', args, {
@@ -118,6 +119,10 @@ if (mode === 'staged') {
   const checked = repository ? withoutRepositoryLinks(html, repository, tracked) : html;
   findings = scanPage(page, checked, denylist);
   scanned = page;
+  if (findings.length && !onlyGuideMarkup(html))
+    console.error(
+      "The page has markup the guide never writes (GUIDE_MARKUP in scripts/lib/repo-links.ts), so its links to the repository aren't let through.",
+    );
 } else {
   const files = git(['ls-files', '-z']).split('\0').filter(Boolean);
   for (const f of files) {
