@@ -4,7 +4,7 @@ _v2 · approved 16 Dec 2026 · plus section 3.12 (Linked videos, LNK-_) added 16
 
 > Source of truth for what the app does. Change this file (and the matching `docs/specs/*.md`) **before** changing code.
 
-A personal app for collecting, organizing and practicing with swing dance videos from YouTube, Instagram and your phones. It runs on your Mac and you use it in the Mac's browser. Videos are shrunk to save space, and everything (videos and their details) is backed up to an external drive. Phones come later.
+A personal app for collecting, organizing and practicing with swing dance videos from YouTube, Instagram and your phones. It runs on your Mac; you use it in the Mac's browser and on your phones. Videos are shrunk to save space, and everything (videos and their details) is backed up to an external drive.
 
 ---
 

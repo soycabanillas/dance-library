@@ -65,7 +65,7 @@ earlier update failed. This never blocks or undoes a deploy: if any step fails, 
 ## 4. Report
 
 - Success: tell the user the version and commit now running, the issue closed, and that phones pick it up the next
-  time they open the app (Settings › Diagnostics shows the version on each device). Offer `/dl-cleanup` for the
+  time they open the app (Diagnostics, in the menu, shows the version on each device). Offer `/dl-cleanup` for the
   finished worktree.
 - **Health checks failed:** nothing was tagged. Show the user what failed and offer `/dl-rollback`; it asks before
   touching the database.

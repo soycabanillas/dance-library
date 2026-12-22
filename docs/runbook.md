@@ -132,7 +132,7 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
    changed, or an earlier update failed), Claude checks the page for personal data and updates it. A problem there,
    such as an HTML comment in the guide, which the page refuses, is reported and never undoes the deploy.
 4. What you see: Claude reports the version now running, and the guide page's link when it was updated. On the
-   phones, the new version arrives the next time you open the app; Settings › Diagnostics shows the version on each
+   phones, the new version arrives the next time you open the app; Diagnostics (in the menu) shows the version on each
    device.
 5. If a health check fails, nothing is tagged and Claude offers to roll back. If the preflight fails (CI red, a
    change not on GitHub), Claude fixes the cause; it never skips a check.
@@ -181,8 +181,8 @@ also ask for it any time.
   for dependency updates and, if there are any, prepares them as a PR, and lists clean-up candidates.
 - It looks for **drift**: places where the guides, the specs and the code no longer say the same. `npm run audit:drift`
   finds what a script can see (a guide that names a file or command that's gone, a page without a screenshot, an old
-  private page), and a fresh reviewer compares the specs with the code that changed in the last month. It also lists
-  the long files, only so you know.
+  private page), and a fresh reviewer compares the specs with the code that changed in the last month: the five that
+  changed most; the report names any others, and you can ask for them. It also lists the long files, only so you know.
 - It **reports only**: it never merges, deploys, restarts the app or changes your library. The report ends with
   "Needs you": for example "say merge on PR #8", "plug in the backup drive".
 - Change its day or pause it in Claude Desktop › Scheduled. The tests with your own accounts
@@ -206,8 +206,8 @@ Skill: `/dl-fix-downloads`. YouTube or Instagram downloads, links or collection 
 1. Claude reads the Jobs errors, `npm run health` and the log, and runs `npm run test:live`.
 2. An Instagram stop (a verification check, "try again later") is on purpose: you answer it on Instagram in Chrome,
    then resume in Collections. Claude never retries in a loop.
-3. Usually the fix is updating the tools (Diagnostics › Update tools, or `brew upgrade yt-dlp gallery-dl`). If the
-   tool's output changed and the app misreads it, it becomes a bug fix.
+3. Usually the fix is updating the tools: Diagnostics › Update download tools now, or
+   `brew upgrade yt-dlp gallery-dl`. If the tool's output changed and the app misreads it, it becomes a bug fix.
 
 ## 4. Operate
 
@@ -243,7 +243,7 @@ Skill: `/dl-troubleshoot`. Claude looks first and asks before restarting anythin
   Claude never changes your Tailscale settings.
 - **A new phone:** install Tailscale, sign in with the same account, open the address, add it to the home screen
   (README › Phones).
-- **A phone shows an older version:** Settings › Diagnostics on the phone › Reload.
+- **A phone shows an older version:** Diagnostics on the phone › Reload.
 - **The Chrome Keychain prompt:** the app asks once per session when it needs your Chrome sign-in. Press **Allow**,
   not "Always Allow". The sign-in stays in memory for 60 minutes; Collections › "Forget sign-in now" drops it.
 
@@ -272,7 +272,7 @@ ones, renames renamed ones and marks deleted ones as gone, without deleting anyt
   release tag after a rollback); the library in `~/Movies/Dance Library` (videos, `library.sqlite`, `logs/` with the
   app's own `app.log`, `.deploy-backups/`); the login item `com.dancelibrary.app` in `~/Library/LaunchAgents`, and
   its own output (`service.out.log`, `service.err.log`) in `~/Library/Logs/Dance Library`.
-- **Versions:** Settings › Diagnostics, or `curl -s http://127.0.0.1:4747/api/version`. What changed in each version:
+- **Versions:** Diagnostics in the app, or `curl -s http://127.0.0.1:4747/api/version`. What changed in each version:
   `CHANGELOG.md`. Each release is a git tag `vX.Y.Z` on GitHub.
 - **What's checked where:** git hooks before each commit and push, Claude Code hooks before each command Claude runs,
   CI on each PR, the deploy script before each release (`docs/process.md` § 11).

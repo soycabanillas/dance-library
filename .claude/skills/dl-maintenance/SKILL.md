@@ -39,7 +39,8 @@ answers, don't trigger the Keychain prompt, and put everything that needs the us
    - When it lists specs to compare, start **one fresh reviewer** (Agent tool, `subagent_type: "general-purpose"`,
      description `Compare specs with code`). Its prompt is `.claude/skills/dl-maintenance/drift-brief.md` without its
      first comment and with the placeholders filled in: `{{CHECKOUT}}`, `{{HEAD}}`, `{{SINCE}}`, and `{{AREAS}}` (the
-     audit's list as printed). Add nothing else: your own idea of the code would only be confirmed.
+     audit's list as printed, **the first five specs at most**: three cost about 290,000 tokens). Add nothing else:
+     your own idea of the code would only be confirmed. The report names the specs left out; the user can ask for them.
    - Check each difference it reports against the spec and the code yourself, and drop what isn't one. Fix nothing and
      create no issue: they go under "Needs you", each with its skill: `/dl-fix-bug` (the spec is right),
      `/dl-change-requirement` (the spec should change), `/dl-small-change` (a guide or a command).

@@ -8,7 +8,8 @@ write either, and you get nothing from the session that asks: judge only from th
 
 - The repository at `{{CHECKOUT}}`, commit `{{HEAD}}`. **Read only:** don't edit, create or delete files there, don't
   commit, don't switch branches, don't install, build or run anything of the app, and never open the real library
-  (`~/Movies/Dance Library`). Reading files, `git log`, `git show`, `git diff` and `grep` are fine.
+  (`~/Movies/Dance Library`). Reading files, `git log`, `git show`, `git diff` and `grep` are fine; so is trying a
+  tool such as ffmpeg on a file you generate in a temporary folder of your own, which you remove afterwards.
 - What changed since {{SINCE}}, the specs with most changed files first. Each line names a spec file and the changed
   source files that cite one of its IDs:
 
@@ -35,7 +36,7 @@ refactoring, no wishes. If you can't do every spec, keep the order and say which
 
 ## How to answer
 
-Your final message is the answer; post nothing on GitHub and write no file. First a line with the specs you compared
+Your final message is the answer; post nothing on GitHub and leave no file behind. First a line with the specs you compared
 and the ones you left out. Then one line per difference, the ones the user would notice first:
 
 `<kind> <criterion or document>: <what it says> / <what the code does> (<file>:<line>)`

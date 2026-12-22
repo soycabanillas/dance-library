@@ -206,7 +206,7 @@ tailscale serve on the Mac ──► http://127.0.0.1:4747 (same server; adds Ta
 ## Releases (from 1.1.0)
 
 - **Version (MAC-3):** `vite.config.ts` writes `dist/client/build-info.json` (package version, 7-character commit,
-  build time; `scripts/lib/build-info.ts`) and defines the same values in the client bundle. The server's
+  build time; `scripts/lib/build-info.ts`) and defines the version and commit in the client bundle. The server's
   `GET /api/version` reads `package.json` and that file; Diagnostics compares it with the bundle the device runs.
 - **Deploy and rollback (ADR 0013):** `scripts/deploy.ts` and `scripts/rollback.ts` drive the main checkout and the
   login item; their rules (versions, changelog, database copies, log errors, migrations added) are pure functions in

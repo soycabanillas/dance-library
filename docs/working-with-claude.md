@@ -61,7 +61,7 @@ Claude does better with a few facts than with a long story. Include:
 - **Where:** the screen (Library, a video, Practice, Collections, Settings › …) and the steps to get there.
 - **Which device and browser:** the Mac in Safari or Chrome, the iPhone, the Android phone; installed app or browser
   tab.
-- **How often:** every time, sometimes, since a version (Settings › Diagnostics shows it).
+- **How often:** every time, sometimes, since a version (Diagnostics, in the menu, shows it).
 - **Nothing personal:** describe collections, accounts and videos ("a saved collection with 40 posts") instead of
   pasting names, links or screenshots that show them.
 
@@ -155,7 +155,7 @@ GitHub refuses it if a commit was pushed after the check.
 ### After "merge"
 
 Claude merges, deploys, tags the version, checks the app's health and closes the issue, then tells you the version
-now running. Phones pick it up the next time you open the app (Settings › Diagnostics shows the version on each
+now running. Phones pick it up the next time you open the app (Diagnostics, in the menu, shows the version on each
 device). If something is wrong, `/dl-rollback`.
 
 ## 5. Reviewing a PR from the phone
