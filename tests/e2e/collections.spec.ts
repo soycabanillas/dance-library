@@ -24,7 +24,7 @@ async function collectionId(page: Page): Promise<number> {
   return Number(await page.getByTestId('collection-page').getAttribute('data-id'));
 }
 
-test('COL-2, COL-4, COL-6, COL-9, COL-11: open Liked videos, filter to Not in library, download some and add others as links', async ({
+test('COL-2.2, COL-4.5, COL-4.6, COL-6.1, COL-6.4, COL-9.5, COL-11.1, COL-11.4, COL-11.5, COL-11.9, COL-11.10: open Liked videos, filter to Not in library, download some and add others as links', async ({
   page,
   request,
 }) => {
@@ -78,7 +78,7 @@ test('COL-2, COL-4, COL-6, COL-9, COL-11: open Liked videos, filter to Not in li
   await expect(page.getByTestId('player')).toBeVisible();
 });
 
-test('COL-7: tag and categories are pre-filled on new videos and remembered for the collection', async ({
+test('COL-2.4, COL-2.7, COL-6.1, COL-7.1, COL-7.2, COL-7.5: tag and categories are pre-filled on new videos and remembered for the collection', async ({
   page,
   request,
 }) => {
@@ -125,7 +125,7 @@ test('COL-7: tag and categories are pre-filled on new videos and remembered for 
   await expect(page.getByTestId('collection-page')).toHaveAttribute('data-id', String(id));
 });
 
-test('COL-8: link a channel to a teacher; existing and new videos from it get the teacher', async ({
+test('COL-8.1, COL-8.2, COL-8.3, COL-8.4, COL-8.10: link a channel to a teacher; existing and new videos from it get the teacher', async ({
   page,
   request,
 }) => {
@@ -164,7 +164,7 @@ test('COL-8: link a channel to a teacher; existing and new videos from it get th
   await expect(page.getByTestId('account-links')).toContainText('Swing Teacher One → Teacher E2E');
 });
 
-test('COL-3, COL-5: Instagram Saved lists each video of a post on its own; posts open on Instagram', async ({
+test('COL-3.1, COL-3.10, COL-3.12, COL-3.14, COL-4.4, COL-5.2: Instagram Saved lists each video of a post on its own; posts open on Instagram', async ({
   page,
 }) => {
   await openCollection(page, 'saved');
@@ -185,7 +185,7 @@ test('COL-3, COL-5: Instagram Saved lists each video of a post on its own; posts
   );
 });
 
-test('COL-10: a verification challenge stops all Instagram work, with a banner on Collections and Queue', async ({
+test('COL-9.7, COL-10.5, COL-10.10, COL-10.11, COL-10.12, COL-10.14: a verification challenge stops all Instagram work, with a banner on Collections and Queue', async ({
   page,
   request,
 }) => {
@@ -216,7 +216,7 @@ test('COL-10: a verification challenge stops all Instagram work, with a banner o
   await waitForQueue(request);
 });
 
-test('COL-4, COL-5: phone width: collection pages fit; a YouTube preview plays in the app', async ({
+test('COL-4, COL-5.1: phone width: collection pages fit; a YouTube preview plays in the app', async ({
   page,
 }) => {
   await page.route('https://www.youtube-nocookie.com/**', (route) =>

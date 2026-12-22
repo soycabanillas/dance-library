@@ -135,7 +135,7 @@ export function deferredIds(planMd: string): Map<string, string> {
 /** Why a criterion may have no test yet (docs/process.md § 5): checked by hand, a later issue, or a known bug. */
 export const CRITERION_DEFERRAL = /^(?:By hand: \S|Later: #\d+\b|Bug #\d+:|In progress\b)/i;
 
-/** Unit and integration tests cite criteria once their spec file numbers them; E2E journeys may keep bare IDs. */
+/** Unit and integration tests cite criteria, never the bare ID; E2E journeys may keep it. */
 export const citesCriteria = (testFile: string) => /^tests\/(?:unit|integration)\//.test(testFile);
 
 export interface TraceResult {
@@ -168,8 +168,8 @@ export function evaluate(input: {
   const specCovered = new Set(input.specs.flatMap((s) => specIds(s.content)));
   const matrix = new Map<string, string[]>(traced.map((id) => [id, []]));
 
-  // Numbered criteria (docs/process.md § 5): the requirements of the spec files that opted in are checked per
-  // criterion.
+  // Numbered criteria (docs/process.md § 5): the requirements of the spec files that number them are checked per
+  // criterion. scripts/check-traceability.ts refuses a file that doesn't.
   const parsed = input.specs.map((s) => parseCriteria(s.file, s.content));
   const numbered = new Set(parsed.filter((p) => p.optedIn).flatMap((p) => p.requirements));
   const criteria = new Map<string, Criterion>();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCriteria } from '../../scripts/lib/criteria.ts';
+import { parseCriteria, unnumberedSpecs } from '../../scripts/lib/criteria.ts';
 import { titlesOnly } from '../../scripts/lib/titles-only.ts';
 import { evaluate, testTitleRefs } from '../../scripts/lib/traceability.ts';
 
@@ -60,6 +60,23 @@ describe('numbered criteria in a spec file', () => {
   it('checks nothing in a file that has not opted in', () => {
     const r = parseCriteria('a.md', md('### ABC-1 — x', '', '- a bullet', 'some text'));
     expect(r).toMatchObject({ optedIn: false, requirements: ['ABC-1'], criteria: [], errors: [] });
+  });
+
+  it('refuses a spec file with requirements that does not number its criteria', () => {
+    const plain = md('### ABC-1 — x', '', '- a bullet');
+    const marked = md('<!-- criteria -->', '', '### ABC-1 — x', '', '- `ABC-1.1` a bullet');
+    expect(
+      unnumberedSpecs([
+        { file: 'docs/specs/plain.md', content: plain },
+        { file: 'docs/specs/marked.md', content: marked },
+        // The line has to stand on its own, as written; a file without requirements needs none.
+        { file: 'docs/specs/inline.md', content: `See <!-- criteria -->\n${plain}` },
+        { file: 'docs/specs/words.md', content: '# Words\n\n- a definition' },
+      ]).map((e) => e.replace(/ line: .*/, '')),
+    ).toEqual([
+      'docs/specs/plain.md: has no <!-- criteria -->',
+      'docs/specs/inline.md: has no <!-- criteria -->',
+    ]);
   });
 
   it('refuses a bullet that is none of the three, and text that is not a bullet', () => {

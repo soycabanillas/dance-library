@@ -60,7 +60,7 @@ describe('reading the browser sign-in', () => {
     for (const d of temp) rmSync(d, { recursive: true, force: true });
   });
 
-  it('COL-1: decrypts Chromium cookie values, with and without the host hash of newer databases', () => {
+  it('COL-1.2: decrypts Chromium cookie values, with and without the host hash of newer databases', () => {
     const key = chromiumKey(PASSWORD);
     expect(decryptChromiumValue(encrypt('abc123', '.youtube.com', 24), key, 24)).toBe('abc123');
     expect(decryptChromiumValue(encrypt('old-style', '.youtube.com', 23), key, 23)).toBe(
@@ -72,7 +72,7 @@ describe('reading the browser sign-in', () => {
     expect(decryptChromiumValue(Buffer.from('v10'), key, 24)).toBeNull();
   });
 
-  it('COL-1: keeps only YouTube, Google and Instagram cookies and skips values that cannot be decrypted', () => {
+  it('COL-1.7: keeps only YouTube, Google and Instagram cookies and skips values that cannot be decrypted', () => {
     const rows = [
       row('.youtube.com', 'SAPISID', encrypt('yt-value', '.youtube.com', 24), {
         expires_utc: '13416451200123456', // larger than a JS safe integer in microseconds: read as text
@@ -105,7 +105,7 @@ describe('reading the browser sign-in', () => {
     expect(domainMatches('youtube.com.evil.example', ['youtube.com'])).toBe(false);
   });
 
-  it('COL-1: writes a Netscape cookie file for the tools and drops values with tabs or line breaks', () => {
+  it('COL-1.11: writes a Netscape cookie file for the tools and drops values with tabs or line breaks', () => {
     const text = toNetscape([
       {
         domain: '.youtube.com',
@@ -148,7 +148,7 @@ describe('reading the browser sign-in', () => {
     ]);
   });
 
-  it('COL-1: signed in means the site session cookies are there', () => {
+  it('COL-1.16, COL-1.17: signed in means the site session cookies are there', () => {
     expect(isSignedIn('youtube', FAKE_COOKIES)).toBe(true);
     expect(isSignedIn('instagram', FAKE_COOKIES)).toBe(true);
     const noIg = FAKE_COOKIES.filter((c) => !c.domain.includes('instagram'));
@@ -157,7 +157,7 @@ describe('reading the browser sign-in', () => {
     expect(isSignedIn('youtube', noLogin)).toBe(false);
   });
 
-  it('COL-1: finds the cookie database in a profile (Network/Cookies in newer browsers)', () => {
+  it('COL-1.2: finds the cookie database in a profile (Network/Cookies in newer browsers)', () => {
     const home = mkdtempSync(join(tmpdir(), 'dl-home-'));
     temp.push(home);
     const profile = join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'Default');
@@ -169,13 +169,13 @@ describe('reading the browser sign-in', () => {
     expect(cookieDbPath('chrome', 'Default', home)).toBe(join(profile, 'Cookies'));
   });
 
-  it('COL-1: the real reader never runs in tests (no Keychain prompt, no real browser data)', async () => {
+  it('sign-in: the real reader never runs in tests (no Keychain prompt, no real browser data)', async () => {
     await expect(
       new ChromiumSignInReader().read('chrome', 'Default', ['youtube.com']),
     ).rejects.toBeInstanceOf(SignInError);
   });
 
-  it('COL-1: the signed-out message is not mistaken for an Instagram stop', () => {
+  it('COL-1.18, COL-10.7: the signed-out message is not mistaken for an Instagram stop', () => {
     expect(classifyToolError(new SignedOutError('instagram', 'Chrome').message)).toBe('other');
     expect(classifyToolError(new SignedOutError('youtube', 'Chrome').message)).toBe('other');
   });

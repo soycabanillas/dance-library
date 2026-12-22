@@ -51,7 +51,7 @@ const jobs = () =>
   }>("SELECT id, type, status, error, json_extract(payload, '$.url') AS url FROM jobs ORDER BY id");
 
 describe('Instagram collections (COL-3, COL-5)', () => {
-  it('COL-3, COL-5: Saved is listed with the sign-in and the request wait; each video of a post is its own item', async () => {
+  it('COL-1.20, COL-3.10, COL-3.12, COL-3.13, COL-4.3, COL-4.4, COL-5.2, COL-10.1: Saved is listed with the sign-in and the request wait; each video of a post is its own item', async () => {
     const id = await saved();
     expect(h.lister.calls).toEqual([
       { url: INSTAGRAM_SAVED_URL, signedIn: true, sleepRequest: [8, 15] },
@@ -92,7 +92,7 @@ describe('Instagram collections (COL-3, COL-5)', () => {
     expect(h.images.fetched).toEqual(['https://scontent.example.invalid/IgReelAAA01.jpg']);
   });
 
-  it('COL-3: a pasted saved collection is named from its link; an account lists its newest 300 posts', async () => {
+  it('COL-3.2, COL-3.3, COL-3.7, COL-3.8: a pasted saved collection is named from its link; an account lists its newest 300 posts', async () => {
     const c = await h.api<{ id: number }>('POST', '/api/collections', { url: COLLECTION_LINK });
     await h.drain();
     const detail = await h.api<CollectionDetail>('GET', `/api/collections/${c.id}`);
@@ -125,7 +125,7 @@ describe('Instagram collections (COL-3, COL-5)', () => {
     );
   });
 
-  it('COL-3, COL-11: one video of a multi-video post is downloaded on its own, with the caption as title', async () => {
+  it('COL-1.21, COL-3.11, COL-3.14, COL-10.3, COL-11.3: one video of a multi-video post is downloaded on its own, with the caption as title', async () => {
     const id = await saved();
     const k = await keyed(id);
     await act(id, { mode: 'download', itemIds: [k.IgSlideCAR3!.id], prefill: NO_PREFILL });
@@ -153,7 +153,7 @@ describe('Instagram collections (COL-3, COL-5)', () => {
 });
 
 describe('careful with Instagram (COL-10)', () => {
-  it('COL-10: Instagram jobs start at least the set number of seconds apart', async () => {
+  it('COL-10.3: Instagram jobs start at least the set number of seconds apart', async () => {
     const id = await saved();
     h.ctx.services.settings.set('instagram.spacingSeconds', 1);
     const all = (await items(id)).items;
@@ -166,7 +166,7 @@ describe('careful with Instagram (COL-10)', () => {
     expect(gap).toBeLessThan(3000);
   });
 
-  it('COL-10: gallery-dl waits between requests as set in Settings, never less than 3 s, with retries off', async () => {
+  it('COL-10.1, COL-10.2: gallery-dl waits between requests as set in Settings, never less than 3 s, with retries off', async () => {
     await h.api('PATCH', '/api/settings', {
       collections: { instagramSleepMin: 10, instagramSleepMax: 20 },
     });
@@ -178,7 +178,7 @@ describe('careful with Instagram (COL-10)', () => {
     expect(h.lister.calls.at(-1)!.sleepRequest).toEqual([3, 3]);
   });
 
-  it('COL-10: a challenge stops all Instagram work: no retry, waiting jobs paused, refresh refused, YouTube goes on', async () => {
+  it('COL-10.5, COL-10.8, COL-10.9, COL-10.10, COL-10.12, COL-10.13, COL-10.14: a challenge stops all Instagram work: no retry, waiting jobs paused, refresh refused, YouTube goes on', async () => {
     const igId = await saved();
     const liked = (await byKind('liked')).id;
     await h.api('POST', `/api/collections/${liked}/refresh`);
@@ -238,7 +238,7 @@ describe('careful with Instagram (COL-10)', () => {
     expect((await items(sync.id)).items).toHaveLength(3);
   });
 
-  it('COL-10: a listing stopped by a challenge keeps what it read; rate limits and login redirects stop too', async () => {
+  it('COL-9.7, COL-10.5, COL-10.6, COL-10.7, COL-10.14: a listing stopped by a challenge keeps what it read; rate limits and login redirects stop too', async () => {
     const c = await h.api<{ id: number }>('POST', '/api/collections', {
       url: 'https://www.instagram.com/challenge_me/',
     });
@@ -275,7 +275,7 @@ describe('careful with Instagram (COL-10)', () => {
     );
   });
 
-  it('COL-10: other Instagram errors fail the job without stopping Instagram', async () => {
+  it('COL-10.5, COL-10.6, COL-10.7: other Instagram errors fail the job without stopping Instagram', async () => {
     const sid = (await byKind('saved')).id;
     h.lister.failNext(INSTAGRAM_SAVED_URL, '[instagram][error] Unable to parse response');
     await h.api('POST', `/api/collections/${sid}/refresh`);
@@ -286,7 +286,7 @@ describe('careful with Instagram (COL-10)', () => {
     expect((await overview()).instagramStop).toBeNull();
   });
 
-  it('COL-3, COL-10: Diagnostics show the gallery-dl version', async () => {
+  it('diagnostics: Diagnostics show the gallery-dl version', async () => {
     const d = await h.api<Diagnostics>('GET', '/api/diagnostics');
     expect(d.tools.find((t) => t.name === 'gallery-dl')).toEqual({
       name: 'gallery-dl',

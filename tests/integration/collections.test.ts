@@ -62,7 +62,7 @@ async function liked(): Promise<number> {
 }
 
 describe('sign-in from the browser (COL-1)', () => {
-  it('COL-1: one read of the browser sign-in serves many runs and is forgotten after the memory time', async () => {
+  it('COL-1.1, COL-1.4, COL-1.9, COL-1.10: one read of the browser sign-in serves many runs and is forgotten after the memory time', async () => {
     await h.api('POST', '/api/collections/discover-youtube');
     await h.drain();
     expect(h.signIn.reads).toBe(1);
@@ -95,7 +95,7 @@ describe('sign-in from the browser (COL-1)', () => {
     expect((await h.api<SignInStatus>('GET', '/api/signin')).inMemory).toBe(false);
   });
 
-  it('COL-1: each run gets a private cookie file with one site, deleted after the run, also when it fails', async () => {
+  it('COL-1.11, COL-1.12: each run gets a private cookie file with one site, deleted after the run, also when it fails', async () => {
     const seen: { path: string; mode: number; dirMode: number; text: string }[] = [];
     const original = h.lister.youtube.bind(h.lister);
     h.lister.youtube = async (url: string, opts: ListOptions) => {
@@ -140,7 +140,7 @@ describe('sign-in from the browser (COL-1)', () => {
     h = await createHarness({ startQueue: true }); // for afterEach
   });
 
-  it('COL-1: cookies never reach the database, job payloads, errors or logs', async () => {
+  it('COL-1.13: cookies never reach the database, job payloads, errors or logs', async () => {
     await h.api('POST', '/api/collections/discover-youtube');
     await h.drain();
     const id = await liked();
@@ -170,7 +170,7 @@ describe('sign-in from the browser (COL-1)', () => {
     }
   });
 
-  it('COL-1: only private, age-restricted or members-only YouTube videos use the sign-in, on a retry', async () => {
+  it('COL-1.22, COL-1.23: only private, age-restricted or members-only YouTube videos use the sign-in, on a retry', async () => {
     const priv = (await collection('Liked videos')).id;
     await refresh(priv);
     await act(priv, {
@@ -200,7 +200,7 @@ describe('sign-in from the browser (COL-1)', () => {
     expect((await statuses(pp.id)).privvideo01).toBe('downloaded');
   });
 
-  it('COL-1: signed out or not allowed stops the listing with a clear status', async () => {
+  it('COL-1.15, COL-1.18, COL-1.19: signed out or not allowed stops the listing with a clear status', async () => {
     const id = (await collection('Liked videos')).id;
     h.signIn.signOut('youtube');
     await refresh(id);
@@ -219,10 +219,75 @@ describe('sign-in from the browser (COL-1)', () => {
     expect((await h.api<SignInStatus>('GET', '/api/signin')).sites.youtube).toBe('not-allowed');
     expect(h.lister.calls).toHaveLength(0); // the tool never ran
   });
+
+  it('COL-1.9, COL-1.12: a restart forgets the sign-in and removes cookie files that a crash left behind', async () => {
+    await refresh((await collection('Liked videos')).id);
+    expect((await h.api<SignInStatus>('GET', '/api/signin')).inMemory).toBe(true);
+    // The app starts again on the same library while a file of a crashed run is still there.
+    const leftover = join(h.ctx.services.signIn.tempRoot(), 'run-crash', 'cookies.txt');
+    mkdirSync(dirname(leftover), { recursive: true });
+    writeFileSync(leftover, 'x');
+    const again = await createHarness({
+      clock,
+      startQueue: true,
+      libraryRoot: h.ctx.config.libraryRoot,
+    });
+    try {
+      expect(existsSync(leftover)).toBe(false);
+      expect(await again.api<SignInStatus>('GET', '/api/signin')).toMatchObject({
+        inMemory: false,
+        forgetAt: null,
+        sites: { youtube: 'unknown', instagram: 'unknown' },
+      });
+    } finally {
+      await again.close();
+    }
+  });
+
+  it('COL-1.19: a Keychain prompt that nobody answers stops the listing as not allowed', async () => {
+    const id = (await collection('Liked videos')).id;
+    h.signIn.mode = 'timeout';
+    await refresh(id);
+    expect((await h.api<CollectionDetail>('GET', `/api/collections/${id}`)).refreshStatus).toBe(
+      'not-allowed',
+    );
+    expect((await h.api<SignInStatus>('GET', '/api/signin')).sites).toEqual({
+      youtube: 'not-allowed',
+      instagram: 'not-allowed',
+    });
+    expect(h.lister.calls).toHaveLength(0);
+  });
+
+  it('COL-1.2, COL-1.3: the app reads Chrome, Brave, Edge, Chromium and Vivaldi; for Firefox and Safari the tool does', async () => {
+    const id = (await collection('Liked videos')).id;
+    const read: string[] = [];
+    const reader = h.signIn.read.bind(h.signIn);
+    h.signIn.read = (browser, profile, domains) => {
+      read.push(browser);
+      return reader(browser, profile, domains);
+    };
+    const given: unknown[] = [];
+    const list = h.lister.youtube.bind(h.lister);
+    h.lister.youtube = (url: string, opts: ListOptions) => {
+      given.push(opts.cookies?.kind === 'browser' ? opts.cookies : opts.cookies?.kind);
+      return list(url, opts);
+    };
+    const chromium = ['chrome', 'brave', 'edge', 'chromium', 'vivaldi'];
+    for (const signInBrowser of [...chromium, 'firefox', 'safari']) {
+      await h.api('PATCH', '/api/settings', { collections: { signInBrowser } });
+      await refresh(id);
+    }
+    expect(read).toEqual(chromium);
+    expect(given).toEqual([
+      ...chromium.map(() => 'file'),
+      { kind: 'browser', spec: 'firefox' },
+      { kind: 'browser', spec: 'safari' },
+    ]);
+  });
 });
 
 describe('YouTube collections (COL-2, COL-9)', () => {
-  it('COL-2: Liked, Watch later and Instagram Saved are there from the start; "Find my playlists" adds yours', async () => {
+  it('COL-2.1, COL-2.2, COL-3.1: Liked, Watch later and Instagram Saved are there from the start; "Find my playlists" adds yours', async () => {
     let names = (await overview()).collections.map((c) => [c.site, c.kind, c.name]);
     expect(names).toEqual([
       ['instagram', 'saved', 'Saved'],
@@ -247,7 +312,51 @@ describe('YouTube collections (COL-2, COL-9)', () => {
     });
   });
 
-  it('COL-2, COL-9: a pasted playlist or channel is listed right away; pasting it again finds the same one', async () => {
+  it('COL-2.3: "Find my playlists" again keeps the items, choices and visit times of the ones already there', async () => {
+    const find = async () => {
+      await h.api('POST', '/api/collections/discover-youtube');
+      await h.drain();
+    };
+    await find();
+    const id = (await collection('Lindy basics')).id;
+    await h.api('POST', `/api/collections/${id}/visit`);
+    await h.drain();
+    clock.advanceMs(2 * 60 * 60_000);
+    await h.api('POST', `/api/collections/${id}/visit`);
+    await h.api('PATCH', `/api/collections/${id}`, {
+      name: 'My basics',
+      prefill: { addTag: true, valueIds: [V.lindy], remember: true },
+    });
+    const before = await h.api<CollectionDetail>('GET', `/api/collections/${id}`);
+    expect(before).toMatchObject({
+      name: 'My basics',
+      itemCount: 3,
+      previousVisitAt: '2026-03-01T10:00:00.000Z',
+      prefill: { addTag: true, valueIds: [V.lindy], remember: true },
+    });
+    const listed = await items(id);
+    await find();
+    expect(await h.api<CollectionDetail>('GET', `/api/collections/${id}`)).toEqual(before);
+    expect(await items(id)).toEqual(listed);
+  });
+
+  it('COL-1.20, COL-2.8: pasted playlists and channels are listed with the sign-in, private ones too', async () => {
+    const privateList = 'https://www.youtube.com/playlist?list=PLfakeprivatepractice0000000000';
+    const channel = `https://www.youtube.com/${FAKE_CHANNEL.handle}`;
+    await h.api('POST', '/api/collections', { url: privateList });
+    await h.api('POST', '/api/collections', { url: channel });
+    await h.drain();
+    expect(h.lister.calls).toEqual([
+      { url: privateList, signedIn: true },
+      { url: `${channel}/videos`, signedIn: true },
+      { url: `${channel}/shorts`, signedIn: true },
+    ]);
+    // Your own private video is in the list.
+    const { id } = await collection('Private practice');
+    expect((await items(id)).items.map((i) => i.key)).toContain('youtube:privvideo01');
+  });
+
+  it('COL-2.4, COL-2.5, COL-2.6, COL-2.7, COL-9.5: a pasted playlist or channel is listed right away; pasting it again finds the same one', async () => {
     const a = await h.api<{ id: number; created: boolean }>('POST', '/api/collections', {
       url: LINDY_PLAYLIST,
     });
@@ -288,7 +397,7 @@ describe('YouTube collections (COL-2, COL-9)', () => {
     );
   });
 
-  it('COL-9: lists are stored; opening shows them without asking the site; Refresh picks up changes', async () => {
+  it('COL-4.2, COL-4.4, COL-4.11, COL-4.12, COL-4.13, COL-5.1, COL-9.1, COL-9.2, COL-9.3: lists are stored; opening shows them without asking the site; Refresh picks up changes', async () => {
     const id = await liked();
     const calls = h.lister.calls.length;
     const first = await items(id);
@@ -344,7 +453,31 @@ describe('YouTube collections (COL-2, COL-9)', () => {
     expect(after.items).toHaveLength(4);
   });
 
-  it('COL-9: a collection never listed is listed the first time it is opened', async () => {
+  it('COL-4.13: a refresh that stops part-way keeps the items it did not reach', async () => {
+    const page = `https://www.youtube.com/${FAKE_CHANNEL.handle}`;
+    const { id } = await h.api<{ id: number }>('POST', '/api/collections', { url: page });
+    await h.drain();
+    expect((await items(id)).items).toHaveLength(3);
+    // One video is gone from the Videos tab, and then the Shorts tab can't be read.
+    h.lister.removed.set(`${page}/videos`, new Set(['youtube:chanvideo02']));
+    h.lister.failNext(`${page}/shorts`, 'ERROR: network down');
+    await refresh(id);
+    const stopped = await items(id);
+    expect(stopped.refreshStatus).toBe('partial');
+    expect(stopped.items.map((i) => i.key).sort()).toEqual([
+      'youtube:chanshort01',
+      'youtube:chanvideo01',
+      'youtube:chanvideo02',
+    ]);
+    // A refresh that reads everything hides it.
+    await refresh(id);
+    expect((await items(id)).items.map((i) => i.key)).toEqual([
+      'youtube:chanvideo01',
+      'youtube:chanshort01',
+    ]);
+  });
+
+  it('COL-9.5: a collection never listed is listed the first time it is opened', async () => {
     const id = (await collection('Watch later')).id;
     expect((await collection('Watch later')).refreshStatus).toBe('never');
     const d = await h.api<CollectionDetail>('POST', `/api/collections/${id}/visit`);
@@ -359,7 +492,7 @@ describe('YouTube collections (COL-2, COL-9)', () => {
     expect(h.lister.calls.filter((c) => c.url.includes('list=WL'))).toHaveLength(1);
   });
 
-  it('COL-2: removing a pasted list deletes it; a list from your account is hidden', async () => {
+  it('COL-3.6: removing a pasted list deletes it; a list from your account is hidden', async () => {
     const a = await h.api<{ id: number }>('POST', '/api/collections', { url: LINDY_PLAYLIST });
     await h.drain();
     await h.api('DELETE', `/api/collections/${a.id}`);
@@ -375,7 +508,7 @@ describe('YouTube collections (COL-2, COL-9)', () => {
 });
 
 describe('items against the library (COL-4, COL-6, COL-11)', () => {
-  it('COL-4, COL-11: each item shows Downloaded, Linked, In queue or Not in library, and can be filtered', async () => {
+  it('COL-4.1, COL-4.5, COL-4.6, COL-11.3, COL-11.4, COL-11.5, COL-11.6, COL-11.7: each item shows Downloaded, Linked, In queue or Not in library, and can be filtered', async () => {
     const id = await liked();
     const page = await items(id);
     const [a, b] = page.items;
@@ -410,7 +543,7 @@ describe('items against the library (COL-4, COL-6, COL-11)', () => {
     expect((await collection('Liked videos')).notInLibraryCount).toBe(2);
   });
 
-  it('COL-4: items first seen after your previous visit are marked new', async () => {
+  it('COL-4.1, COL-4.7, COL-4.8, COL-4.9: items first seen after your previous visit are marked new', async () => {
     const id = await liked();
     await h.api('POST', `/api/collections/${id}/visit`);
     expect((await items(id)).counts.new).toBe(0); // first visit: nothing is new
@@ -447,7 +580,34 @@ describe('items against the library (COL-4, COL-6, COL-11)', () => {
     expect((await items(id)).counts.new).toBe(0);
   });
 
-  it('COL-6: download one, a selection, or all not in library; downloaded and queued items are skipped', async () => {
+  it('COL-4.10: an item that a Refresh finds during a visit is marked new', async () => {
+    const id = await liked();
+    await h.api('POST', `/api/collections/${id}/visit`);
+    clock.advanceMs(2 * 60 * 60_000);
+    await h.api('POST', `/api/collections/${id}/visit`);
+    expect((await items(id)).counts.new).toBe(0);
+    clock.advanceMs(5 * 60_000);
+    h.lister.extra.set('https://www.youtube.com/playlist?list=LL', [
+      {
+        key: 'youtube:wlatervid02',
+        url: 'https://www.youtube.com/watch?v=wlatervid02',
+        title: 'Shag footwork',
+        author: null,
+        accountId: null,
+        durationMs: null,
+        thumbnailUrl: null,
+        description: null,
+        part: null,
+        partCount: null,
+      },
+    ]);
+    await refresh(id);
+    expect((await items(id)).items.filter((i) => i.isNew).map((i) => i.key)).toEqual([
+      'youtube:wlatervid02',
+    ]);
+  });
+
+  it('COL-6.1, COL-6.2, COL-6.3, COL-6.5: download one, a selection, or all not in library; downloaded and queued items are skipped', async () => {
     const id = await liked();
     const all = (await items(id)).items;
     expect(await act(id, { mode: 'download', itemIds: [all[0]!.id], prefill: NO_PREFILL })).toEqual(
@@ -495,7 +655,7 @@ describe('items against the library (COL-4, COL-6, COL-11)', () => {
     );
   });
 
-  it('COL-11: "Add as link" keeps the metadata and turns YouTube chapters into markers', async () => {
+  it('COL-11.1, COL-11.2: "Add as link" keeps the metadata and turns YouTube chapters into markers', async () => {
     const id = await liked();
     expect(await act(id, { mode: 'link', all: true, prefill: NO_PREFILL })).toMatchObject({
       queued: 4,
@@ -518,7 +678,7 @@ describe('items against the library (COL-4, COL-6, COL-11)', () => {
     ]);
   });
 
-  it('COL-11: Download on a linked item upgrades the same video; nothing is duplicated', async () => {
+  it('COL-6.4, COL-11.9, COL-11.10: Download on a linked item upgrades the same video; nothing is duplicated', async () => {
     const id = await liked();
     const item = (await items(id)).items[3]!; // chaplikes01
     await act(id, { mode: 'link', itemIds: [item.id], prefill: NO_PREFILL });
@@ -545,7 +705,7 @@ describe('items against the library (COL-4, COL-6, COL-11)', () => {
     });
   });
 
-  it('COL-11: items whose video is in the app trash show Not in library; acting restores the video first', async () => {
+  it('COL-11.7, COL-11.11: items whose video is in the app trash show Not in library; acting restores the video first', async () => {
     const id = await liked();
     const item = (await items(id)).items[0]!;
     await act(id, { mode: 'link', itemIds: [item.id], prefill: NO_PREFILL });
@@ -565,7 +725,7 @@ describe('items against the library (COL-4, COL-6, COL-11)', () => {
     expect((await statuses(id)).likedvid001).toBe('downloaded');
   });
 
-  it('COL-11: a failed download shows its error and stays Not in library; Add as link keeps it as a link', async () => {
+  it('COL-11.8: a failed download shows its error and stays Not in library; Add as link keeps it as a link', async () => {
     const id = await liked();
     const item = (await items(id)).items[0]!;
     h.downloader.failNextDownload('https://www.youtube.com/watch?v=likedvid001');
@@ -584,7 +744,7 @@ describe('items against the library (COL-4, COL-6, COL-11)', () => {
 });
 
 describe('pre-fill and teachers (COL-7, COL-8)', () => {
-  it('COL-7: the collection tag and chosen values go to created and upgraded videos, not to skipped ones', async () => {
+  it('COL-7.1, COL-7.2, COL-7.3, COL-7.4: the collection tag and chosen values go to created and upgraded videos, not to skipped ones', async () => {
     const id = await liked();
     const [a, b, c] = (await items(id)).items;
     await act(id, { mode: 'link', itemIds: [a!.id], prefill: NO_PREFILL });
@@ -616,7 +776,7 @@ describe('pre-fill and teachers (COL-7, COL-8)', () => {
     );
   });
 
-  it('COL-7: "Remember for this collection" keeps the choices; unticking it forgets them', async () => {
+  it('COL-7.5, COL-7.6: "Remember for this collection" keeps the choices; unticking it forgets them', async () => {
     const id = await liked();
     const [a, b] = (await items(id)).items;
     const prefill: Prefill = { addTag: true, valueIds: [V.balboa], remember: true };
@@ -638,7 +798,7 @@ describe('pre-fill and teachers (COL-7, COL-8)', () => {
     });
   });
 
-  it('COL-8: a channel linked to a teacher tags its new videos from any route, and optionally existing ones', async () => {
+  it('COL-8.1, COL-8.2, COL-8.3, COL-8.4, COL-8.5, COL-8.6, COL-8.7, COL-8.10: a channel linked to a teacher tags its new videos from any route, and optionally existing ones', async () => {
     const id = await liked();
     // One existing video from the teacher's channel, added before the link (Add page).
     await h.api('POST', '/api/add', {
@@ -707,7 +867,41 @@ describe('pre-fill and teachers (COL-7, COL-8)', () => {
     expect(await teacherOf('Lindy basics 2')).toEqual(['Teacher One']);
   });
 
-  it('COL-8: an account can be linked to an existing teacher, not to other kinds of values', async () => {
+  it('COL-8.5: older videos without a stored account match by the same site and account name', async () => {
+    const add = async (url: string) => {
+      await h.api('POST', '/api/add', { text: url, mode: 'link' });
+      await h.drain();
+      return h.ctx.db.get<{ id: string }>('SELECT id FROM videos WHERE source_url = ?', url)!.id;
+    };
+    const older = await add('https://www.instagram.com/reel/IgReelAAA01/');
+    const other = await add('https://www.instagram.com/reel/IgReelBBB02/');
+    const elsewhere = await add('https://www.youtube.com/watch?v=likedvid002');
+    // As before accounts were stored: only the site and the name.
+    h.ctx.db.run('UPDATE videos SET source_account = NULL');
+    h.ctx.services.videos.patch(older, { source_channel: 'Fake_Teacher' });
+    h.ctx.services.videos.patch(other, { source_channel: 'social_dancer' });
+    h.ctx.services.videos.patch(elsewhere, { source_channel: 'fake_teacher' });
+    const account = {
+      accountKey: 'instagram:fake_teacher',
+      site: 'instagram',
+      accountName: '@fake_teacher',
+    };
+    expect(
+      await h.api('GET', `/api/accounts/matching?${new URLSearchParams(account).toString()}`),
+    ).toEqual({ count: 1 });
+    const r = await h.api<{ valueId: number; applied: number }>('POST', '/api/accounts', {
+      ...account,
+      newTeacher: 'Teacher One',
+      applyExisting: true,
+    });
+    expect(r.applied).toBe(1);
+    const teachers = async (id: string) => (await detail(id)).categories.map((c) => c.valueId);
+    expect(await teachers(older)).toEqual([r.valueId]);
+    expect(await teachers(other)).toEqual([]);
+    expect(await teachers(elsewhere)).toEqual([]);
+  });
+
+  it('COL-8.2: an account can be linked to an existing teacher, not to other kinds of values', async () => {
     const teacher = h.ctx.services.categories.createValue(G.teacher, 'Existing Teacher');
     const key = `youtube:channel:${FAKE_OTHER_CHANNEL.id}`;
     const base = {
@@ -727,7 +921,7 @@ describe('pre-fill and teachers (COL-7, COL-8)', () => {
 });
 
 describe('settings (COL-1, COL-10)', () => {
-  it('COL-1, COL-10: browser, profile, memory and Instagram pacing are settings, with safe limits', async () => {
+  it('COL-1.1, COL-10.2: browser, profile, memory and Instagram pacing are settings, with safe limits', async () => {
     const s = await h.api<{ collections: object }>('PATCH', '/api/settings', {
       collections: { signInBrowser: 'brave', instagramSleepMin: 10, instagramSleepMax: 20 },
     });

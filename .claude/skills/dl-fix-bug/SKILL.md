@@ -18,7 +18,7 @@ Runbook: docs/runbook.md › A bug fix. Rules: `docs/process.md`. A bug is the a
 
 ## 1. Reproduce
 
-1. Write a test that shows the bug, titled with the ID it breaks, or the criterion where the spec file numbers them
+1. Write a test that shows the bug, titled with the criterion it breaks
    (`it('PHN-2.10: resumes after …')`). Run it: it must fail the way the user saw. A `Bug #<issue>:` row for that
    criterion in `docs/plan.md` goes away in the same PR (`npm run trace:report` afterwards).
 2. If you can't reproduce it, say what you tried and ask the user before changing code.

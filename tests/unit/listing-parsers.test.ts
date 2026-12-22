@@ -21,7 +21,7 @@ const fixture = (name: string) =>
   readFileSync(join(import.meta.dirname, '../fixtures/listings', name), 'utf8');
 
 describe('YouTube listings (yt-dlp --flat-playlist)', () => {
-  it('COL-2: lists the videos of a playlist and skips private, deleted, duplicate and non-video entries', () => {
+  it('COL-2.9: lists the videos of a playlist and skips private, deleted, duplicate and non-video entries', () => {
     const r = parseYtListing(JSON.parse(fixture('youtube-liked.json')) as YtJson);
     expect(r.title).toBe('Liked videos');
     expect(r.items.map((i) => i.key)).toEqual(['youtube:fakeLiked01', 'youtube:fakeShort01']);
@@ -47,7 +47,7 @@ describe('YouTube listings (yt-dlp --flat-playlist)', () => {
     });
   });
 
-  it('COL-2: "Find my playlists" reads your playlists and leaves out Liked, Watch later and videos', () => {
+  it('COL-2.1, COL-2.2: "Find my playlists" reads your playlists and leaves out Liked, Watch later and videos', () => {
     const r = parseYtPlaylists(JSON.parse(fixture('youtube-playlists.json')) as YtJson);
     expect(r).toEqual([
       { id: 'PLfakelindybasics000000000000000', title: 'Lindy basics', owner: 'Fake Me' },
@@ -55,7 +55,7 @@ describe('YouTube listings (yt-dlp --flat-playlist)', () => {
     ]);
   });
 
-  it('COL-2: an empty or odd listing gives no items', () => {
+  it('COL-2.1, COL-2.9: an empty or odd listing gives no items', () => {
     expect(parseYtListing({})).toEqual({ title: null, items: [] });
     expect(parseYtPlaylists({ entries: [null] })).toEqual([]);
   });
@@ -65,7 +65,7 @@ describe('Instagram listings (gallery-dl -N)', () => {
   const lines = fixture('gallery-dl-saved.txt').split('\n');
   const items = lines.map(parseGalleryDlLine).filter((i): i is ListedItem => i !== null);
 
-  it('COL-3: one item per video; photos, log lines and broken lines are skipped', () => {
+  it('COL-3.9, COL-3.10: one item per video; photos, log lines and broken lines are skipped', () => {
     expect(items.map((i) => i.key)).toEqual([
       'instagram:FakeReel0001',
       'instagram:FakeSlide001',
@@ -74,7 +74,7 @@ describe('Instagram listings (gallery-dl -N)', () => {
     ]);
   });
 
-  it('COL-3: a reel keeps caption, account, duration and thumbnail', () => {
+  it('COL-3.13, COL-4.2, COL-4.4: a reel keeps caption, account, duration and thumbnail', () => {
     expect(items[0]).toEqual({
       key: 'instagram:FakeReel0001',
       url: 'https://www.instagram.com/reel/FakeReel0001/',
@@ -89,7 +89,7 @@ describe('Instagram listings (gallery-dl -N)', () => {
     } satisfies ListedItem);
   });
 
-  it('COL-3: each video of a multi-video post is its own item, with its slide number and link', () => {
+  it('COL-3.10, COL-3.11, COL-3.12: each video of a multi-video post is its own item, with its slide number and link', () => {
     expect(items[1]).toMatchObject({
       key: 'instagram:FakeSlide001',
       url: 'https://www.instagram.com/p/FakePostCAR1/?img_index=1',
@@ -107,7 +107,7 @@ describe('Instagram listings (gallery-dl -N)', () => {
     });
   });
 
-  it('COL-3: a video without caption is called "Video by @user"; an unknown duration stays empty', () => {
+  it('COL-4.2, COL-4.4: a video without caption is called "Video by @user"; an unknown duration stays empty', () => {
     expect(items[3]).toMatchObject({
       title: 'Video by @social_dancer',
       durationMs: null,
@@ -120,7 +120,7 @@ describe('Instagram listings (gallery-dl -N)', () => {
     expect(isoDurationMs('P1D')).toBeNull();
   });
 
-  it('COL-3, COL-10: gallery-dl runs with retries off, the request wait, the post cap and the sign-in file', () => {
+  it('COL-3.8, COL-10.1, COL-10.4: gallery-dl runs with retries off, the request wait, the post cap and the sign-in file', () => {
     const args = galleryDlArgs('https://www.instagram.com/fake_teacher/posts/', {
       cookies: { kind: 'file', path: '/tmp/x/cookies.txt' },
       sleepRequest: [8, 15],
@@ -144,7 +144,7 @@ describe('Instagram listings (gallery-dl -N)', () => {
     expect(GALLERY_DL_TEMPLATE.split('\t')).toHaveLength(13);
   });
 
-  it('COL-1: Firefox and Safari pass the browser to the tool instead of a cookie file', () => {
+  it('COL-1.3: Firefox and Safari pass the browser to the tool instead of a cookie file', () => {
     expect(cookieArgs({ kind: 'browser', spec: 'firefox' })).toEqual([
       '--cookies-from-browser',
       'firefox',
