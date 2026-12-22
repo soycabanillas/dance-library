@@ -261,13 +261,21 @@ names, emails) and against a private list of your own terms kept outside the rep
 
 **Private Claude pages** (artifacts) are another copy outside the Mac: the guide `docs/working-with-claude.md`, and
 the spec gate's mockups (`docs/mockups.md`). They follow the same rules. Before a page is created or updated, its
-rendered HTML passes `npm run check:privacy -- --file <page.html>`, which reads it as written and as the browser shows
-it (tags removed, `&amp;` decoded, a term wrapped over two lines found); `scripts/mockup.ts` runs that check itself
+rendered HTML passes `npm run check:privacy -- --file <page.html>` (`--guide` for the guide,
+below), which reads it as written and as the browser shows it (tags removed, `&amp;` decoded, a term wrapped over two lines found); `scripts/mockup.ts` runs that check itself
 and leaves no file when it fails. A mockup shows sample data only, also when the idea came from an issue. Pages stay
 private to you (Claude can't share them; you can, from claude.ai). Their addresses aren't committed: they are kept in
 `.git/info/artifact-pages.json`, the guide's with the hash of what it was made from, so `/dl-deploy` can tell when
 it's out of date. If Claude's page tools aren't available, the page is skipped and reported; it never blocks a gate or
 a deploy.
+
+**One exception, on the guide's page only:** its links open the documents in this repository on GitHub, and that
+address holds the account's name. You asked for them (2026-12-22): the repository is private, and the page is only
+opened from places that already know the account. `npm run check:privacy -- --guide <page.html>` lets through exactly
+this repository's address, as the target of a link to a file or folder of `main` (its path is still checked); the name
+anywhere else on the page is still a finding. Mockups, the repository, commits, issues and PRs have no exception: the
+guide's source keeps relative links (`[docs/process.md](process.md)`), and `scripts/render-guide.ts` makes the address
+from `origin`.
 
 **Your GitHub account.** The repository is `dance-library` under your personal GitHub account. `gh` on this Mac may
 have another account active, so:

@@ -95,7 +95,9 @@ from the repository or the PR into the comment. Then answer with the same text.
 - A command written on purpose to get past the guard is a known limit (note 5 › Limits lists them), not a finding.
   A refusal of an ordinary command, or an opening an honest slip could hit, is a finding.
 - Private Claude pages (`docs/process.md` § 10, ADR 0014) are made from the repository's Markdown
-  (`scripts/render-guide.ts`), pass `npm run check:privacy -- --file <page>` before every publish, and their ids stay
+  (`scripts/render-guide.ts`), pass `npm run check:privacy -- --file <page>` before every publish (the guide
+  `--guide`, which lets only its links to this repository's files on GitHub hold the account's name: never the
+  repository, a mockup or the page's text; `scripts/lib/repo-links.ts`), and their ids stay
   in `.git/info/artifact-pages.json`: never in the repository, a PR or an issue. The spec gate's mockups
   (`docs/mockups.md`, ADR 0015) are such pages: a feature or requirement change that shows on a screen has one, made
   by `scripts/mockup.ts` from a drawing that isn't committed. The criteria are what was agreed: a look the

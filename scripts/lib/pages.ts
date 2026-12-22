@@ -21,7 +21,12 @@ export const mockupKey = (branch: string) => `mockup:${branch}`;
 
 /** The user's guide, and everything its page is made from: a change to the renderer changes the page too. */
 export const GUIDE = 'docs/working-with-claude.md';
-const GUIDE_SOURCES = [GUIDE, 'scripts/render-guide.ts', 'scripts/lib/markdown.ts'];
+const GUIDE_SOURCES = [
+  GUIDE,
+  'scripts/render-guide.ts',
+  'scripts/lib/markdown.ts',
+  'scripts/lib/repo-links.ts',
+];
 
 /** The hash of what the guide's page is made from; the page is stale when its record has another one. */
 export const guideHash = (root: string) =>

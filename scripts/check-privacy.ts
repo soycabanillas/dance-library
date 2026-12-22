@@ -7,6 +7,10 @@
 //                                         break read as a space);
 //                                         `--file=<f>` works too. Another option, two modes, or a file name
 //                                         without --file stops it (exit 2).
+//   npm run check:privacy -- --guide <f>  the guide's private page: as --file, but a link may point to a file or folder
+//                                         of this repository on GitHub, whose address holds the account's name. Only
+//                                         there: the name anywhere else on the page is still a finding.
+//                                         `--guide=<f>` works too.
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -19,6 +23,7 @@ import {
   scanText,
   type Finding,
 } from './lib/privacy.ts';
+import { repositoryUrl, withoutRepositoryLinks } from './lib/repo-links.ts';
 
 const git = (args: string[]) =>
   execFileSync('git', args, {
@@ -27,12 +32,15 @@ const git = (args: string[]) =>
     stdio: ['ignore', 'pipe', 'inherit'],
   });
 
-const OPTIONS = ['--staged', '--history', '--file'];
-// `--file=<f>` is `--file <f>`. An option it doesn't know stops it, rather than checking something else and passing.
-const args = process.argv
-  .slice(2)
-  .flatMap((a) => (a.startsWith('--file=') ? ['--file', a.slice('--file='.length)] : [a]));
-const USAGE = 'Use: npm run check:privacy [-- --staged | --history [<ref>…] | --file <f>…]';
+const OPTIONS = ['--staged', '--history', '--file', '--guide'];
+// `--file=<f>` is `--file <f>`, and so for `--guide`.
+// An option it doesn't know stops it, rather than checking something else and passing.
+const args = process.argv.slice(2).flatMap((a) => {
+  const [, option, file] = /^(--file|--guide)=(.*)$/s.exec(a) ?? [];
+  return option ? [option, file!] : [a];
+});
+const USAGE =
+  'Use: npm run check:privacy [-- --staged | --history [<ref>…] | --file <f>… | --guide <f>]';
 const refuse = (why: string) => {
   console.error(`${why}. ${USAGE}`);
   process.exit(2);
@@ -48,8 +56,11 @@ const mode =
       ? 'history'
       : given[0] === '--file'
         ? 'file'
-        : 'tree';
+        : given[0] === '--guide'
+          ? 'guide'
+          : 'tree';
 const refs = args.filter((a) => !a.startsWith('--'));
+if (refs.includes('')) refuse('A file name is empty');
 // A file name without --file would otherwise be ignored while the tracked files pass.
 if (refs.length && (mode === 'tree' || mode === 'staged'))
   refuse(`${refs.join(' ')}: file names go after --file`);
@@ -98,6 +109,15 @@ if (mode === 'staged') {
   for (const f of refs)
     findings.push(...scanPage(f, readFileSync(resolve(from, f), 'utf8'), denylist));
   scanned = refs.join(', ');
+} else if (mode === 'guide') {
+  if (refs.length !== 1) refuse('Give the one page of the guide');
+  const page = refs[0]!;
+  const html = readFileSync(resolve(process.env.INIT_CWD ?? process.cwd(), page), 'utf8');
+  const repository = repositoryUrl(git(['remote', 'get-url', 'origin']));
+  const tracked = git(['ls-files', '-z']).split('\0').filter(Boolean);
+  const checked = repository ? withoutRepositoryLinks(html, repository, tracked) : html;
+  findings = scanPage(page, checked, denylist);
+  scanned = page;
 } else {
   const files = git(['ls-files', '-z']).split('\0').filter(Boolean);
   for (const f of files) {

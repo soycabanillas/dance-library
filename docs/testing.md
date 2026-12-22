@@ -171,7 +171,9 @@ browser blocks so that nothing cached changes a picture.
 These cover the protocol's own scripts and carry no requirement ID: `guards.test.ts` (git and Claude Code hooks,
 including the hooks run on a temp repository), `pr-ready.test.ts` (whether a PR may be merged: CI, the independent
 review of its head, and GitHub failing or timing out, which refuses the merge), `privacy.test.ts` (also `--file` on a
-rendered page), `markdown.test.ts` (the converter behind the guide's private page), `mockup.test.ts` (the spec gate's
+rendered page), `markdown.test.ts` (the converter behind the guide's private page), `repo-links.test.ts` (that
+page's links to GitHub, that the guide names every document with a link, never as code, and what
+`check:privacy --guide` lets through), `mockup.test.ts` (the spec gate's
 mockup: what a drawing may hold, the two frames' styles, the example drawing against the app's menu and classes, and no
 file left when it holds personal data; `tests/e2e/mockup.spec.ts` clicks through the page in Chrome and WebKit),
 `boundaries.test.ts` (the layer rules and their lint rule), `design.test.ts` (`check:design`: colours, spacing,

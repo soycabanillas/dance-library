@@ -27,6 +27,15 @@ describe('Markdown for the private pages', () => {
     );
   });
 
+  it('gives relative links the whole address it is told, in every kind of block', () => {
+    const to = (href: string) => (href === 'a&b.md' ? 'https://example.test/a&b.md' : null);
+    const a = '<a href="https://example.test/a&amp;b.md" rel="noreferrer">x</a>';
+    const link = '[x](a&b.md)';
+    expect(inline(`${link} [y](c.md)`, to)).toBe(`${a} y (<code>c.md</code>)`);
+    const md = `## ${link}\n\n${link}\n\n- ${link}\n  - ${link}\n\n> ${link}\n\n| ${link} |\n| - |\n| ${link} |\n`;
+    expect(markdownToHtml(md, to).html.split(a)).toHaveLength(8);
+  });
+
   it('makes heading ids from the text as GitHub does, unique within the page', () => {
     expect(slugify('2. Which skill')).toBe('2-which-skill');
     expect(slugify('Qué ver, año 2')).toBe('qué-ver-año-2');

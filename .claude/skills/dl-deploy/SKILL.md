@@ -49,14 +49,16 @@ What `npm run deploy` does (it stops at the first problem, before changing anyth
 ## 3. The guide's private page
 
 After every merge, also one whose deploy ended at the preflight, check the page from the main checkout and update it
-when it's stale: the guide, `scripts/render-guide.ts` or `scripts/lib/markdown.ts` changed since it was made, or an
-earlier update failed. This never blocks or undoes a deploy: if any step fails, or Claude's page tools
+when it's stale: the guide, `scripts/render-guide.ts`, `scripts/lib/markdown.ts` or `scripts/lib/repo-links.ts`
+changed since it was made, or an earlier update failed. This never blocks or undoes a deploy: if any step fails, or Claude's page tools
 (`claude-artifacts`) aren't available, say so in the report and go on.
 
 1. `node scripts/render-guide.ts --out <scratchpad>/working-with-claude.html`; it prints the source hash, the
    recorded page (`slug`) and `stale`. With `"stale":false`, stop here: the page is up to date. If it stops on an
-   HTML comment in the guide, report the line it names; the page stays as it was.
-2. `npm run check:privacy -- --file <scratchpad>/working-with-claude.html` must pass; otherwise don't publish.
+   HTML comment in the guide or a link to a file that isn't in the repository, report what it
+   names; the page stays as it was.
+2. `npm run check:privacy -- --guide <scratchpad>/working-with-claude.html` must pass; otherwise don't publish.
+   `--guide` lets the page's links point to this repository on GitHub, nothing else (`docs/process.md` § 10).
 3. Publish with `publish_files` (as `index.html`). When a page is recorded: `get_artifact` for its `base_version`
    and `list_files` first (the tool asks for it before changing an existing page), then `publish_files` with `slug`
    and `base_version`. Otherwise a new private page titled "Working with Claude on Dance Library", icon `guide`.

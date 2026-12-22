@@ -1,6 +1,6 @@
 # 0014 — The user's guide in the repository and as a private Claude page
 
-- **Status:** accepted · 2026-12-17 (`docs/process.md` § 10, `docs/runbook.md` › Which skill)
+- **Status:** accepted · 2026-12-17, amended 2026-12-22: links to GitHub (`docs/process.md` § 10, `docs/runbook.md` › Which skill)
 
 ## Context
 
@@ -29,4 +29,17 @@ Markdown on GitHub is readable in the GitHub app; a page in Claude is one tap fr
 
 - Two places to read the guide, one to edit it. A stale page is possible between a merge and the next deploy run;
   the hash makes it visible.
-- The page can't link to repository files; it names them as code instead.
+- The page couldn't link to repository files at first; it named them as code. Since the amendment below, it links to them.
+
+## Amendment (2026-12-22): the page links to the documents on GitHub
+
+- **Why:** the user wants to open the documents the guide names from its page. A GitHub address holds the account's
+  name, which the privacy list refuses; the user accepts it there, because the repository is private and the page is
+  only opened from sessions that already know the account.
+- **The source keeps relative links**, which also work on GitHub and in an editor. `scripts/render-guide.ts` turns them
+  into addresses on `main`, made from `origin` (`scripts/lib/repo-links.ts`); a link to a file that isn't in the
+  repository stops it, and a test checks the guide's links on every PR.
+- **A narrow exception:** `check:privacy -- --guide` lets through this repository's address only as a link's target, to
+  a file or folder of `main`. `--file` (mockups), the commit hook and the whole-tree check have no exception.
+- **Rejected:** a copy of each document as a page beside the guide (about 25 more documents on Claude's servers);
+  taking the name off the privacy list (it would then pass everywhere).
