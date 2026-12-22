@@ -113,6 +113,9 @@ from the repository or the PR into the comment. Then answer with the same text.
   the clock and chance, and module loading by name in the adapters. An exception names one file and one import or
   `ctx` use, with a reason, and lint reports it once unused. What lint can't see (a context under another name, a
   route doing a service's work) is yours to check.
+- Browser tests start with `npm run test:e2e` (`scripts/e2e.ts`), which takes the lock every worktree shares
+  (`scripts/lib/browser-lock.ts`, `docs/testing.md` › Browser test runs take turns). A script, guide or skill that
+  starts them with `playwright test` instead is a finding, except the screenshot tests (CI only, their own port).
 - `npm run verify` starts with `npm run check:fast`; `tests/unit/checks-in-step.test.ts` makes CI run every check the
   two run. A new check goes in `check:fast` or `verify`, and in `.github/workflows/ci.yml`.
 - Every main screen has a picture at a desktop and a phone size (`tests/visual`, `docs/testing.md` › Screenshots),
