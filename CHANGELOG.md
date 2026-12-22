@@ -3,6 +3,14 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.3.2] - 2026-12-22
+
+### Fixed
+
+- On a computer or tablet, the menu at the top now shows all its links: "Diagnostics" was cut off, and the language
+  buttons could end up one above the other.
+- The text on the red badges (a video that failed, a list that was deleted) is now dark, so it can be read.
+
 ## [1.3.1] - 2026-12-22
 
 ### Fixed

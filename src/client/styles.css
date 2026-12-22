@@ -12,6 +12,7 @@
   --accent-ink: #1b1407;
   --accent-soft: rgb(245 185 66 / 0.3);
   --danger: #ff6b6b;
+  --danger-ink: #1f0606;
   --ok: #5fd39a;
   --ok-ink: #06210f;
   --link: #7cc4ff;
@@ -229,6 +230,8 @@ label {
 }
 .lang-switch {
   margin-left: auto;
+  flex: none;
+  flex-wrap: nowrap;
 }
 .app-nav a {
   color: var(--muted);
@@ -260,7 +263,14 @@ label {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Tablet and desktop: every menu link shows. The menu wraps instead of scrolling out of sight, and it only shares
+   the first row on a window wide enough for all of it in either language. */
 @media (min-width: 720px) {
+  .app-nav {
+    flex-wrap: wrap;
+  }
+}
+@media (min-width: 1600px) {
   .app-header {
     flex-wrap: nowrap;
   }
@@ -268,6 +278,8 @@ label {
     order: 0;
     flex: 1 1 auto;
   }
+}
+@media (min-width: 720px) {
   .backup-pill,
   .sync-pill {
     flex: 0 1 auto;
@@ -414,6 +426,7 @@ main {
 }
 .badge.error {
   background: var(--danger);
+  color: var(--danger-ink);
 }
 .duration {
   position: absolute;
@@ -729,6 +742,7 @@ main {
 }
 .badge.gone {
   background: var(--danger);
+  color: var(--danger-ink);
 }
 .badge.status-downloaded {
   background: var(--badge-downloaded);
