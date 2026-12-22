@@ -131,6 +131,10 @@ describe('privacy patterns', () => {
       // Not UTF-8, as older sites write it; and beside a % that isn't one.
       'https://example.test/Canci%F3n%20Club',
       'https://example.test/100%/%FF%zz/Canci%C3%B3n%20Club',
+      // An address inside another's query, encoded again; and a space as a search writes it.
+      'https://example.test/?u=https%3A%2F%2Fa.test%2FCanci%25C3%25B3n%2520Club',
+      'https://example.test/?q=Canci%C3%B3n+Club',
+      'https://example.test/?u=https%3A%2F%2Fa.test%2F%3Fq%3DCanci%25C3%25B3n%2BClub',
     ]) {
       expect(found(`<a href="${address}">x</a>`, 'canción club'), address).toBe(1);
       expect(found(`<a href='${address}'>x</a>`, 'canción club'), address).toBe(1);
@@ -138,6 +142,16 @@ describe('privacy patterns', () => {
       expect(found(`<p>${address}</p>`, 'canción club'), address).toBe(1);
     }
     expect(found('<p>https://example.test/Lindy%20<b>Club</b></p>', 'lindy club')).toBe(1);
+    // A browser drops a line break or a tab in a link's address, also one written by name.
+    for (const gap of ['\n', '\r\n', '\t', '&#10;', '&NewLine;', '&Tab;'])
+      for (const href of [`Lindy%2${gap}0Club`, `Lindy%20Cl${gap}ub`]) {
+        expect(found(`<a\nhref="https://example.test/${href}">x</a>`, 'lindy club'), href).toBe(1);
+        expect(found(`<img src = 'https://example.test/${href}'>`, 'lindy club'), href).toBe(1);
+      }
+    expect(scanPage('p', '<p>x</p>\n<a href="Lindy%20Cl\nub">x</a>\n', ['lindy club'])).toEqual([
+      { file: 'p', line: 3, rule: 'private denylist', hint: 'term #1' },
+    ]);
+    expect(found('<p>Lindy Cl\nub</p>', 'lindy club')).toBe(0);
     expect(scanPage('p', '<a href="mailto:someone.real%40gmail.com">x</a>')).toHaveLength(1);
     expect(found('<a href="https://example.test/Canci%C3%B3n">x</a>', 'canción club')).toBe(0);
     expect(scanPage('p', '<p style="width:50%">100% of 3%, %C3 %zz %E0%A4</p>')).toEqual([]);

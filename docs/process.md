@@ -263,9 +263,9 @@ names, emails) and against a private list of your own terms kept outside the rep
 the spec gate's mockups (`docs/mockups.md`). They follow the same rules. Before a page is created or updated, its
 rendered HTML passes `npm run check:privacy -- --file <page.html>` (`--guide` for the guide,
 below), which reads it as written and as the browser shows it (tags removed, `&amp;` decoded, a term wrapped over two
-lines found), and decodes the `%XX` of its addresses, whatever site they point to; `scripts/mockup.ts` runs that
-check itself and leaves no file when it fails. A mockup shows sample data only, also when the idea came from an
-issue. Pages stay
+lines found), and its addresses as a browser does (`%XX` and `+` decoded, line breaks dropped), whatever site they
+point to; `scripts/mockup.ts` runs that check itself and leaves no file when it fails. A mockup shows sample data
+only, also when the idea came from an issue. Pages stay
 private to you (Claude can't share them; you can, from claude.ai). Their addresses aren't committed: they are kept in
 `.git/info/artifact-pages.json`, the guide's with the hash of what it was made from, so `/dl-deploy` can tell when
 it's out of date. If Claude's page tools aren't available, the page is skipped and reported; it never blocks a gate or

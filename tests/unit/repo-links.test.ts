@@ -150,6 +150,51 @@ describe("the privacy check of the guide's page", () => {
       expect(found(html), html).toBeGreaterThan(0);
   });
 
+  it("refuses the address outside a link's target, also in HTML the guide's page has", () => {
+    const at = `${REPO}/blob/main/a.md`;
+    for (const html of [
+      `<p>${at}</p>`,
+      `<p title="${at}">x</p>`,
+      `<meta name="a" content="${at}">`,
+      `<a rel="noreferrer" href="${at}">x</a>`,
+      `<a href="${at}" rel="noreferrer" title="x">x</a>`,
+      `<a href="#a" title="${at}">x</a>`,
+      `<style>a{background:url(${at})}</style>`,
+      `<script>const a = '${at}'</script>`,
+      `<title>${at}</title>`,
+    ]) {
+      expect(foreignMarkup(html), html).toBeNull();
+      expect(terms(html), html).toEqual(['some-owner']);
+    }
+  });
+
+  it("knows every tag the guide's converter can write", () => {
+    const { html } = markdownToHtml(
+      [
+        '# A `b` & <c>\n## D\n### E\n#### F',
+        '**b** _i_ `c` <x> [s](https://example.test/a?b=1&c="d") [f](process.md) [g](/gone) [h](#d)',
+        '- a\n  - b\n\n3. c\n4. d',
+        '| a | b |\n| --- | --- |\n| `<c>` | "d" |',
+        '> quote\n> - in it',
+        '```html\n<!-- c --><xmp>\n```',
+      ].join('\n\n'),
+      link,
+    );
+    for (const tag of [
+      'h1',
+      'h4',
+      'ol start="3"',
+      'ul',
+      'em',
+      'strong',
+      'blockquote',
+      'table',
+      'pre',
+    ])
+      expect(html).toContain(`<${tag}`);
+    expect(foreignMarkup(html)).toBeNull();
+  });
+
   it('reads the path as a browser does: a private term it encodes is still found', () => {
     const page = (path: string) =>
       markdownToHtml(`[x](${path})`, (href) => repositoryLink(REPO, GUIDE, href, [`docs/${path}`]))

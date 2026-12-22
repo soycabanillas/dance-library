@@ -4,7 +4,7 @@
 //   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
 //   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
 //                                         also as a browser shows them (tags removed, `&amp;` decoded, a line
-//                                         break read as a space), and with the `%XX` of its addresses decoded;
+//                                         break read as a space), and with the `%XX` and `+` of its addresses decoded;
 //                                         `--file=<f>` works too. Another option, two modes, or a file name
 //                                         without --file stops it (exit 2).
 //   npm run check:privacy -- --guide <f>  the guide's private page: as --file, but a link may point to a file or folder

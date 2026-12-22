@@ -162,6 +162,8 @@ const ENTITIES = new Map(
     colon: ':',
     sol: '/',
     nbsp: ' ',
+    Tab: '\t',
+    NewLine: '\n',
     ensp: ' ',
     emsp: ' ',
     thinsp: ' ',
@@ -247,10 +249,10 @@ export function decodeEntities(html: string): string {
 
 /**
  * `%XX` in an address as the character it stands for: UTF-8, or one byte of an older site's encoding. Anything else
- * stays as written.
+ * stays as written. Again while it changes (each time it's shorter): an address inside another's query is encoded twice.
  */
-const decodePercents = (text: string) =>
-  text.replace(
+function decodePercents(text: string): string {
+  const decoded = text.replace(
     /%(?:[cd][\da-f]%[89ab][\da-f]|e[\da-f](?:%[89ab][\da-f]){2}|f[0-7](?:%[89ab][\da-f]){3}|[\da-f]{2})/gi,
     (m) => {
       try {
@@ -260,6 +262,8 @@ const decodePercents = (text: string) =>
       }
     },
   );
+  return decoded === text ? text : decodePercents(decoded);
+}
 
 /**
  * HTML as the browser shows it: tags removed and references decoded. A mark keeps blocks (cells, paragraphs) apart, so
@@ -274,16 +278,26 @@ const shownText = (html: string) =>
 
 /**
  * A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown; then the last two
- * with the `%XX` of their addresses decoded (a link's target, and an address in the text).
+ * with the `%XX` of their addresses decoded (a link's target, and an address in the text), and the same with each `+` as
+ * the space it is in a search.
  */
 const readings = (html: string) => {
   const read = [decodeEntities(html), shownText(html)];
-  return [html, ...read, ...read.map(decodePercents)];
+  const addresses = read.map(decodePercents);
+  return [html, ...read, ...addresses, ...addresses.map((text) => text.replace(/\+/g, ' '))];
 };
 
-/** The same readings of a whole page on one line: a browser reads a line break as a space. */
+/** A page with its links' addresses as a browser reads them: without line breaks or tabs. */
+const joinedAddresses = (html: string) =>
+  html.replace(/\b(?:href|src)\s*=\s*(?:"[^"]*"|'[^']*')/gi, (attribute) =>
+    decodeEntities(attribute).replace(/[\t\r\n]/g, ''),
+  );
+
+/** The same readings of a whole page on one line: a browser reads a line break as a space, or drops it in an address. */
 const onOneLine = (html: string) =>
-  readings(html).map((text) => ({ n: 1, text: text.replace(/\s+/g, ' ') }));
+  [html, joinedAddresses(html)]
+    .flatMap(readings)
+    .map((text) => ({ n: 1, text: text.replace(/\s+/g, ' ') }));
 
 /**
  * Scans a rendered HTML page (`check:privacy --file`) as written, decoded, and as the browser shows it, so a term
