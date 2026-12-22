@@ -264,7 +264,8 @@ Skill: `/dl-restore-library`. Claude asks before replacing anything, and copies 
 - **Undo a deploy's database changes:** `/dl-rollback` uses the copy made before the deploy.
 - **A new Mac:** Homebrew tools, `gh repo clone`, `sh scripts/setup-clone.sh`, `npm ci`, **restore the library first**,
   `sh scripts/launchd/install-login-item.sh`, then choose the backup drive in Settings › Backup. Then Tailscale and
-  `tailscale serve --bg 4747`, the phones open the new address, and the monthly task is created again.
+  `tailscale serve --bg 4747`, the phones open the new address, the monthly task is created again, and `gh repo clone` again for
+  the Notes pane's plug-in.
 
 ### Sync your Instagram collections
 

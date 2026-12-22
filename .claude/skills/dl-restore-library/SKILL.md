@@ -53,3 +53,5 @@ copy the chosen `.deploy-backups/<file>` over it, delete `library.sqlite-wal` an
    to the home screen again.
 6. The first collections refresh asks the Keychain once (Allow). `npm run privacy:refresh` rebuilds the private
    privacy list. Create the monthly health check again in Claude Desktop (docs/runbook.md › Monthly health check).
+7. The Notes pane of the Claude desktop app (docs/working-with-claude.md) is a plug-in with its own private
+   repository in the same account: `gh repo clone <account>/session-notes ~/.claude/skills/session-notes`.
