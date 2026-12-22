@@ -108,12 +108,14 @@ it on any PR (`/dl-review 12`).
    between behaviours you'd notice; and when the fourth round still finds something serious (keep fixing, take the
    unstable part out, or build it another way).
 5. What isn't fixed (older problems, small points of the last round) goes into a GitHub issue before the merge gate,
-   and the PR's "Left for later" names it. Only a false alarm, a finding that is wrong, is answered with its reason
-   alone; for a serious one, the rules reviewer checks that reason, and the finding stands if it reports it again.
+   and the PR's "Left for later" names it. Two kinds of finding end without a fix or an issue: one you were asked
+   about and said to leave as it is (the description records your answer), and a false alarm, a finding that is
+   wrong, which is answered with its reason. For a serious false alarm, the rules reviewer checks that reason, and
+   the finding stands if it reports it again.
 6. What you check at the merge gate: the counts (found, fixed, left in which issue), any serious finding Claude
    answered as a false alarm, and the reviewers' comments if you want them. Merging is refused while the review
-   doesn't cover the PR's last commit, CI isn't green or "Left for later" doesn't name its issues
-   (`npm run check:pr -- 12` shows why).
+   doesn't cover the PR's last commit, CI isn't green, "Left for later" doesn't name its issues or the merge would
+   close an issue (`npm run check:pr -- 12` shows why).
 
 ## 2. Ship
 

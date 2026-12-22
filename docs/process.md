@@ -64,7 +64,8 @@ skill has the prefix and is named in `docs/runbook.md`, and that the runbook nam
   are short enough to fill in on a phone.
 - `/dl-new-feature 12` or `/dl-fix-bug 15` starts from issue #12 or #15: Claude reads it with `gh issue view`.
 - The PR description says `Issue: #12` (not "Closes", so merging alone doesn't close it). The deploy closes the
-  issue with a comment naming the release.
+  issue with a comment naming the release. A PR that GitHub would close an issue for is refused at the merge (§ 11,
+  note 5): a closing word such as "fixes" before a number counts for GitHub even inside a quoted example.
 - An issue may contain personal details you typed on the phone. Claude never copies those into the repository or
   the PR (§ 10).
 - What a review leaves (§ 6 › What happens to the findings) goes into an issue before the merge gate: one per PR,
@@ -374,11 +375,15 @@ asks you to allow the merge.
 - **Docs-only** (the rules review alone) needs GitHub's file list and git to agree that only Markdown changed.
 - **"Left for later"** in the description says "Nothing", or is a list whose every entry names an issue
   (`- #12: what it holds`): § 6 › What happens to the findings. Without that section, with an entry that names
-  none, or with a line that isn't a list entry, the merge is refused. So is anything there that would close the
-  issue, a comment included: a line that starts with `Issue:`, which the deploy closes as released, and a closing
-  word before the number (`fixes #12`), which GitHub acts on at the merge. And every issue that the review section
-  leaves a finding in (`Later: #12`) must be named there. The check reads the words: it can't tell whether a number
-  is an issue or an open one, nor read a sub-entry apart from the entry above it.
+  none, or with a line that isn't a list entry, the merge is refused. Every issue that the review section leaves a
+  finding in (`Later: #12`, however it is marked or wrapped; text in backticks is not read) must be named there, and
+  a `Later:` that names no issue is refused. These issues stay open, so the deploy must not close them: a line that
+  starts with `Issue:` may not stand in that section, a comment included, nor name one of them anywhere in the
+  description. The check reads the words: it can't tell whether a number is an issue or an open one, nor read a
+  sub-entry apart from the entry above it.
+- **Merging closes no issue** (§ 4): the check asks GitHub which issues the merge would close, and refuses when
+  there is one. GitHub decides that from the description (a closing word before a number, in any form) and from the
+  issues linked to the PR by hand.
 - **The merge names the checked head** (`--match-head-commit <sha>`), so a commit pushed while you approve can't be
   merged. It goes through `scripts/gh.sh` of the folder the command runs in, the folder whose PR the check reads;
   the script ignores `GH_REPO`.

@@ -99,9 +99,10 @@ Then answer with the same text.
   the description's "Left for later" says "Nothing" or is a list whose every entry names an issue (`npm run check:pr`
   refuses anything else, `leftForLaterProblem` in `scripts/lib/pr-ready.ts`). So a finding ends in one of four ways:
   fixed, left as it is on the user's word, answered as a false alarm, or in an issue. The rules reviewer runs on a
-  model other than the building session's (the first of Fable, Opus and Sonnet that isn't its own). A guide, skill or
-  template that still describes the old rule (one more round, then the rest to the user; "fix each finding or say why
-  not") is a finding.
+  model other than the building session's (the first of Fable, Opus and Sonnet that isn't its own). Merging closes no
+  issue: the check refuses a PR for which GitHub lists one (`closingIssuesReferences`; `docs/process.md` § 4). A
+  guide, skill or template that still describes the old rule (one more round, then the rest to the user; "fix each
+  finding or say why not") is a finding.
 - Merging needs the review of the PR's exact head: `npm run check:pr -- <N>` (`scripts/lib/pr-ready.ts`), also run
   by the guard on `gh pr merge` (`docs/process.md` § 6 item 11, § 11, note 5). The merge goes through
   `sh scripts/gh.sh` and names the checked head with `--match-head-commit`; `-R/--repo`, `GH_REPO=`, merges through

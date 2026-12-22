@@ -1,5 +1,6 @@
 // Whether a pull request may be merged (docs/process.md § 6 item 11, § 11): open, not a draft, CI green on its head,
-// an independent review (/dl-review) recorded for exactly that head, and what the review left named by its issues.
+// an independent review (/dl-review) recorded for exactly that head, what the review left named by its issues, and
+// no issue that the merge would close.
 // Pure rules plus a lookup that takes the GitHub call and the git history as parameters, so the guard in
 // scripts/lib/guards.ts and scripts/check-pr-ready.ts share them and tests/unit/pr-ready.test.ts covers success,
 // failure and timeout without the network.
@@ -26,6 +27,8 @@ export interface PrFacts {
   files: string[];
   /** The branch the PR merges into, and its tip. */
   base: BaseRef;
+  /** The issues GitHub would close when the PR is merged: a closing word before them, or linked by hand. */
+  closes?: number[];
 }
 
 export interface BaseRef {
@@ -156,8 +159,64 @@ export function reviewSection(body: string): string | null {
 /** An issue's number as GitHub links it: `#12`, not the end of an address or the start of a colour. */
 const ISSUE = /(?<![\w#/.-])#\d+(?!\w)/;
 
-/** A closing word right before an issue (`fixes #12`, `Closes: #12`): GitHub closes that issue at the merge. */
-const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+(?:[\w.-]+\/[\w.-]+)?#\d+/i;
+/** Leading tabs as the columns Markdown gives them: each reaches the next multiple of four. */
+const untab = (line: string): string =>
+  line.replace(/^[ \t]+/, (space) => {
+    let column = 0;
+    for (const c of space) column = c === '\t' ? column + 4 - (column % 4) : column + 1;
+    return ' '.repeat(column);
+  });
+
+/**
+ * The text as one line of prose: without fenced code blocks and code spans (a quoted `Later: #12` is not an
+ * answer), without Markdown's marks, a link as its text.
+ */
+function prose(text: string): string {
+  const lines: string[] = [];
+  let fence: string | null = null;
+  for (const line of text.split('\n')) {
+    if (fence === null) {
+      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (open && !(open[1]![0] === '`' && open[2]!.includes('`'))) fence = open[1]!;
+      else lines.push(line);
+    } else {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
+    }
+  }
+  return (
+    lines
+      .join('\n')
+      // A code span: a run of backticks up to the next run of the same length, within one paragraph.
+      .replace(/(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\1(?!`)/g, ' ')
+      .replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+      .replace(/[*_]/g, '')
+      .replace(/\s+/g, ' ')
+  );
+}
+
+/**
+ * The issues that the review section's `Later:` answers name, however they are marked, wrapped or joined
+ * (`**Later:** #12`, `Later: #12, and #15`). `bare` is a `Later:` that names none, as written.
+ */
+function laterAnswers(review: string): { issues: string[]; bare: string | null } {
+  const text = prose(review);
+  const issues: string[] = [];
+  let bare: string | null = null;
+  for (const label of text.matchAll(/\blater ?: ?/gi)) {
+    let rest = text.slice(label.index + label[0].length);
+    let found = 0;
+    for (;;) {
+      const next = /^(?:issues? )?#(\d+)(?!\w) ?(?:[,;&] ?)?(?:and )?/i.exec(rest);
+      if (next === null) break;
+      issues.push(`#${next[1]}`);
+      rest = rest.slice(next[0].length);
+      found += 1;
+    }
+    if (found === 0) bare ??= `${label[0].trim()} ${rest.slice(0, 30).trim()}`.trim();
+  }
+  return { issues, bare };
+}
 
 /**
  * What a review leaves is in an issue (docs/process.md § 6 › What happens to the findings): the description's "Left
@@ -166,11 +225,12 @@ const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+(?:[\w.-]+\/[
  * entry's text, a sub-entry included, belongs to the entry above, as GitHub reads it; one indented less starts a
  * new entry or is refused, so a leftover can't sit in a sentence beside an entry.
  *
- * These issues are still open, so nothing in the section may close them, comments included: not a line the deploy
- * reads as released (`releasedIssues` in scripts/lib/release.ts: `Issue: #12`), nor a closing word before an issue,
- * which GitHub acts on at the merge. And every issue that the review section leaves a finding in (`Later: #12`) is
- * named here. Null when all is well, else the first problem. It reads the text only: it can't tell whether the
- * number is an issue, or an open one.
+ * Every issue that the review section leaves a finding in (`Later: #12`) is named here, and a `Later:` that names
+ * no issue is refused. These issues stay open, so the deploy must not close them: no line that it reads as
+ * released (`releasedIssues` in scripts/lib/release.ts: `Issue: #12`) is in this section, comments included, nor
+ * names one of them anywhere in the description. (What the merge itself would close, GitHub says:
+ * `evaluateReadiness`.) Null when all is well, else the first problem. It reads the text only: it can't tell
+ * whether the number is an issue, or an open one.
  */
 export function leftForLaterProblem(body: string): string | null {
   const how = 'write "Nothing." or one list entry per issue, such as "- #12: what it holds"';
@@ -179,19 +239,19 @@ export function leftForLaterProblem(body: string): string | null {
   if (section === null) return `The description has no "${LATER_HEADING}" section: ${how}.`;
   if (releasedIssues(section.raw).length > 0)
     return `A line of ${where} starts with "Issue:", and the deploy would close that issue as released: ${how}.`;
-  const closing = CLOSES.exec(section.raw)?.[0];
-  if (closing !== undefined)
-    return `"${closing}" in ${where} is a closing word before an issue, and GitHub would close that issue at the merge: ${how}.`;
   const text = section.text;
   if (text.trim() === '') return `${where[0]!.toUpperCase()}${where.slice(1)} is empty: ${how}.`;
   if (!/^nothing\.?$/i.test(text.trim())) {
-    const written = text.split('\n').filter((l) => l.trim() !== '');
-    const indent = Math.min(...written.map((l) => /^[ \t]*/.exec(l)![0].length));
+    const written = text
+      .split('\n')
+      .filter((l) => l.trim() !== '')
+      .map(untab);
+    const indent = Math.min(...written.map((l) => /^ */.exec(l)![0].length));
     // `inside`: the column where an entry's text starts. Lines at least that far in are part of the entry.
     const items: { text: string; entry: boolean; inside: number }[] = [];
     for (const line of written.map((l) => l.slice(indent))) {
       const last = items[items.length - 1];
-      if (last?.entry && /^[ \t]*/.exec(line)![0].length >= last.inside) {
+      if (last?.entry && /^ */.exec(line)![0].length >= last.inside) {
         last.text += ` ${line.trim()}`;
         continue;
       }
@@ -210,11 +270,16 @@ export function leftForLaterProblem(body: string): string | null {
     }
   }
   const named = new Set([...text.matchAll(new RegExp(ISSUE, 'g'))].map((m) => m[0]));
-  const review = descriptionSection(body, REVIEW_HEADING)?.text ?? '';
-  for (const later of review.matchAll(/\bLater:((?:[ \t]*(?:,|and\b)?[ \t]*#\d+)+)/gi))
-    for (const issue of later[1]!.match(/#\d+/g)!)
-      if (!named.has(issue))
-        return `The review section leaves a finding in ${issue}, and ${where} doesn't name it: ${how}.`;
+  const answers = laterAnswers(descriptionSection(body, REVIEW_HEADING)?.text ?? '');
+  if (answers.bare !== null)
+    return `"${answers.bare}" in the review section names no issue: write "Later: #12" for a finding left in an issue, and put a quoted example in backticks.`;
+  const unnamed = answers.issues.find((issue) => !named.has(issue));
+  if (unnamed !== undefined)
+    return `The review section leaves a finding in ${unnamed}, and ${where} doesn't name it: ${how}.`;
+  const left = new Set([...named, ...answers.issues]);
+  const released = releasedIssues(body.replace(/\r\n/g, '\n')).find((n) => left.has(`#${n}`));
+  if (released !== undefined)
+    return `#${released} is left for later, and an "Issue:" line of the description would have the deploy close it as released: leave what is left in an issue of its own.`;
   return null;
 }
 
@@ -315,6 +380,13 @@ export function evaluateReadiness(pr: PrFacts, history?: History): Readiness {
       );
   }
 
+  // docs/process.md § 4: the deploy closes issues (an `Issue:` line), so one that the merge would close is a slip,
+  // such as a closing word quoted before a number. GitHub says which, so no pattern here can miss a form of it.
+  if (pr.closes?.length)
+    problems.push(
+      `Merging would close ${pr.closes.map((n) => `#${n}`).join(' and ')}: GitHub found a closing word such as "fixes" before the number in the description, or the issue is linked to the PR. Reword it, or unlink the issue; the deploy closes the issues of an "Issue:" line.`,
+    );
+
   const later = leftForLaterProblem(pr.body);
   if (later) problems.push(later);
 
@@ -338,7 +410,7 @@ export function evaluateReadiness(pr: PrFacts, history?: History): Readiness {
 export type GhRunner = (args: string[], timeoutMs: number) => string;
 
 export const PR_FIELDS =
-  'number,state,isDraft,headRefOid,baseRefName,baseRefOid,body,statusCheckRollup,comments,files';
+  'number,state,isDraft,headRefOid,baseRefName,baseRefOid,body,statusCheckRollup,comments,files,closingIssuesReferences';
 
 interface GhCheck {
   __typename?: string;
@@ -395,6 +467,12 @@ export function parsePrJson(json: string): PrFacts {
     comments: listOr(p.comments, 'comments').map((c) => textOf(c, 'body')),
     files: listOr(p.files, 'files').map((f) => textOf(f, 'path')),
     base: { name: p.baseRefName, oid: p.baseRefOid },
+    closes: listOr(p.closingIssuesReferences, 'closing issues').map((c) => {
+      const n = (c as Record<string, unknown> | null)?.number;
+      if (typeof n !== 'number')
+        throw new Error('GitHub answered with an entry without its number');
+      return n;
+    }),
   };
 }
 
