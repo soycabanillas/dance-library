@@ -99,12 +99,12 @@ from the repository or the PR into the comment. Then answer with the same text.
   `--guide`, which lets the account's name through only in the exact address of a file or folder of this repository's
   `main`, with or without a `#heading` of letters, digits, `_` and `-`, as the target of a link written as the page
   writes them; path and heading are still checked, and a page with HTML the guide's page is never made of is refused:
-  `KNOWN` in `scripts/lib/repo-links.ts`. The name is never in the repository, a mockup or the page's text), and
-  their ids stay in `.git/info/artifact-pages.json`: never in the repository, a PR or an issue. The spec gate's
-  mockups
-  (`docs/mockups.md`, ADR 0015) are such pages: a feature or requirement change that shows on a screen has one, made
-  by `scripts/mockup.ts` from a drawing that isn't committed. The criteria are what was agreed: a look the
-  description says the mockup settled, with no criterion for it, is a finding. When the app's menu or the classes of
+  `GUIDE_MARKUP` in `scripts/lib/repo-links.ts`, where a new element in the template or the converter goes too. The
+  name is never in the repository, a mockup or the page's text; both modes also read addresses decoded, `%XX` and
+  `+`), and their ids stay in `.git/info/artifact-pages.json`: never in the repository, a PR or an issue. The spec
+  gate's mockups (`docs/mockups.md`, ADR 0015) are such pages: a feature or requirement change that shows on a screen
+  has one, made by `scripts/mockup.ts` from a drawing that isn't committed. The criteria are what was agreed: a look
+  the description says the mockup settled, with no criterion for it, is a finding. When the app's menu or the classes of
   the collection page change, `tests/fixtures/mockup/screens.html` (the drawing to copy) follows
   (`tests/unit/mockup.test.ts`); a drawing's own styles set none of the app's variables, and a colour the app
   doesn't have yet is a new variable there, named at the gate. `docs/working-with-claude.md` names every `dl-` skill

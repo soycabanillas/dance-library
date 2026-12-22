@@ -2,6 +2,8 @@
 // (docs/process.md § 10). Its relative links open the documents on GitHub: their address comes from `origin`, never from
 // the repository's files. The page's slug and the hash of what it was made from (the guide, this script and the
 // ones it uses) are kept outside the repository, in <git common dir>/info/artifact-pages.json, shared by every worktree.
+// A new element in the template also goes in `GUIDE_MARKUP` (scripts/lib/repo-links.ts), or the privacy check refuses
+// the page's links to GitHub.
 //   node scripts/render-guide.ts --out <file.html>   writes the page; prints the source hash and whether the
 //                                                     published page is stale (its sources changed since)
 //   node scripts/render-guide.ts --record <slug>      records the slug and the current hash after publishing

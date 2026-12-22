@@ -277,12 +277,12 @@ opened from places that already know the account. `npm run check:privacy -- --gu
 the exact address of a file or folder of this repository's `main`, with or without a `#heading` of letters, digits, `_`
 and `-`, as the target of a link written as the page writes them. The path and the heading are still checked, and the
 name anywhere else on the page is still a finding. It also refuses a page with any HTML the guide's page is never
-made of (a comment, `<xmp>`, `<noscript>`, `<iframe>`, CDATA, another declaration than its first line, a broken tag),
-where an address may not be a link. `scripts/lib/repo-links.ts` lists what the page is made of; a new tag in the page
-is added there. Mockups, the repository, commits, issues and PRs have no exception: the guide's source keeps relative
-links (`[docs/process.md](process.md)`), and `scripts/render-guide.ts` makes the address from `origin`. It stops,
-naming the link, on one that isn't in the repository or that `--guide` would refuse (a
-heading with a dot, an apostrophe in the path).
+made of (a comment, `<xmp>`, `<noscript>`, `<iframe>`, CDATA, another declaration, a broken tag), where an address
+may not be a link: `GUIDE_MARKUP` in `scripts/lib/repo-links.ts` lists what the page is made of, and a new element in
+its template or converter goes there too. Mockups, the repository, commits, issues and PRs have no exception: the
+guide's source keeps relative links (`[docs/process.md](process.md)`), and `scripts/render-guide.ts` makes the
+address from `origin`. It stops, naming the link, on one that isn't in the repository or that `--guide` would refuse
+(a heading with a dot, an apostrophe in the path).
 
 **Your GitHub account.** The repository is `dance-library` under your personal GitHub account. `gh` on this Mac may
 have another account active, so:

@@ -121,14 +121,40 @@ describe('privacy patterns', () => {
     expect(found('<p>Lindy &amp;<br>\nFriends</p>', 'lindy & friends')).toBe(1);
   });
 
-  it('reads %XX in an address as a browser does, on any site', () => {
+  it('reads a percent-encoded address as a browser does (--file, --guide)', () => {
+    const found = (html: string) => scanPage('page.html', html, ['Canción', 'Lindy Friends']);
+    for (const path of [
+      'Canci%C3%B3n',
+      'canci%c3%b3n',
+      'Cancio%CC%81n',
+      'Canci&#37;C3%B3n',
+      '%43anci%C3%B3n%',
+      '%zz/%C3/%FFCanci%C3%B3n%F',
+      'Lindy%20Friends',
+      'Lindy%0AFriends',
+      // An address inside another one is encoded twice.
+      '?to=https%3A%2F%2Fexample.test%2FCanci%25C3%25B3n',
+    ])
+      expect(found(`<a href="https://example.test/${path}">x</a>`), path).toMatchObject([
+        { line: 1, rule: 'private denylist' },
+      ]);
+    expect(found('<p>Canci%C3%<strong>B3</strong>n</p>')).toHaveLength(1);
+    expect(found('<a href="mailto:me%40gmail.com">x</a>').map((f) => f.rule)).toEqual([
+      'email address',
+    ]);
+    // Each decoding is read, so a term that looks encoded isn't lost.
+    expect(scanPage('page.html', '<a href="/Lindy%252041">x</a>', ['Lindy%2041'])).toHaveLength(1);
+    expect(found('<p>100% %zz %C3 %E0%A4%A</p>')).toEqual([]);
+  });
+
+  it('reads %XX, + and line breaks in an address as a browser does, wherever the address is', () => {
     const found = (html: string, term: string) => scanPage('page.html', html, [term]).length;
     for (const address of [
       'https://example.test/Canci%C3%B3n%20Club',
       'https://example.test/canci%c3%b3n%20club?x=1',
       'https://example.test/?q=Cancio%CC%81n%20Club',
       'https://example.test/#Canci&#37;C3&percnt;B3n%20Club',
-      // Not UTF-8, as older sites write it; and beside a % that isn't one.
+      // Not UTF-8, as older sites write it, also when it looks like it; and beside a % that isn't one.
       'https://example.test/Canci%F3n%20Club',
       'https://example.test/100%/%FF%zz/Canci%C3%B3n%20Club',
       // An address inside another's query, encoded again; and a space as a search writes it.
@@ -152,6 +178,7 @@ describe('privacy patterns', () => {
       { file: 'p', line: 3, rule: 'private denylist', hint: 'term #1' },
     ]);
     expect(found('<p>Lindy Cl\nub</p>', 'lindy club')).toBe(0);
+    expect(found('<a href="https://example.test/%C1%A1Lindy">x</a>', 'á¡lindy')).toBe(1);
     expect(scanPage('p', '<a href="mailto:someone.real%40gmail.com">x</a>')).toHaveLength(1);
     expect(found('<a href="https://example.test/Canci%C3%B3n">x</a>', 'canción club')).toBe(0);
     expect(scanPage('p', '<p style="width:50%">100% of 3%, %C3 %zz %E0%A4</p>')).toEqual([]);

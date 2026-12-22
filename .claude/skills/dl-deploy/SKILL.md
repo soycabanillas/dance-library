@@ -58,8 +58,8 @@ changed since it was made, or an earlier update failed. This never blocks or und
    HTML comment in the guide, or a link to a file that isn't in the repository or that `--guide` would refuse, report
    what it names; the page stays as it was.
 2. `npm run check:privacy -- --guide <scratchpad>/working-with-claude.html` must pass; otherwise don't publish.
-   `--guide` lets the page's links point to this repository's files on GitHub, nothing else, and refuses HTML the page
-   is never made of (`docs/process.md` § 10).
+   `--guide` lets the page's links point to this repository's files on GitHub, nothing else, and refuses a page with
+   any markup that isn't in `GUIDE_MARKUP` (`docs/process.md` § 10, `scripts/lib/repo-links.ts`).
 3. Publish with `publish_files` (as `index.html`). When a page is recorded: `get_artifact` for its `base_version`
    and `list_files` first (the tool asks for it before changing an existing page), then `publish_files` with `slug`
    and `base_version`. Otherwise a new private page titled "Working with Claude on Dance Library", icon `guide`.

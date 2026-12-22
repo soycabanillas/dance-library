@@ -248,24 +248,6 @@ export function decodeEntities(html: string): string {
 }
 
 /**
- * `%XX` in an address as the character it stands for: UTF-8, or one byte of an older site's encoding. Anything else
- * stays as written. Again while it changes (each time it's shorter): an address inside another's query is encoded twice.
- */
-function decodePercents(text: string): string {
-  const decoded = text.replace(
-    /%(?:[cd][\da-f]%[89ab][\da-f]|e[\da-f](?:%[89ab][\da-f]){2}|f[0-7](?:%[89ab][\da-f]){3}|[\da-f]{2})/gi,
-    (m) => {
-      try {
-        return decodeURIComponent(m);
-      } catch {
-        return m.length === 3 ? (numberedCharacter(Number.parseInt(m.slice(1), 16)) ?? m) : m;
-      }
-    },
-  );
-  return decoded === text ? text : decodePercents(decoded);
-}
-
-/**
  * HTML as the browser shows it: tags removed and references decoded. A mark keeps blocks (cells, paragraphs) apart, so
  * the end of one and the start of the next don't make a term; a line break and a button sit in a line of text.
  */
@@ -276,15 +258,37 @@ const shownText = (html: string) =>
       .replace(TAG, ''),
   );
 
+/** One character written `%XX` in UTF-8 (two to four of them outside plain letters), or any other single `%XX`. */
+const PERCENT =
+  /%[cd][\da-f]%[89ab][\da-f]|%e[\da-f](?:%[89ab][\da-f]){2}|%f[0-7](?:%[89ab][\da-f]){3}|%[\da-f]{2}/gi;
+
 /**
- * A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown; then the last two
- * with the `%XX` of their addresses decoded (a link's target, and an address in the text), and the same with each `+` as
- * the space it is in a search.
+ * A text with its `%XX` decoded, as a browser reads an address: UTF-8, or else single bytes, as an older site writes
+ * them. Then again while there are more, for an address inside another one (`%25C3`). A `%` that isn't one stays.
+ */
+function percentDecoded(text: string): string[] {
+  const byte = (xx: string) => numberedCharacter(Number.parseInt(xx.slice(1), 16)) ?? xx;
+  const once = (from: string) =>
+    from.replace(PERCENT, (character) => {
+      try {
+        return decodeURIComponent(character);
+      } catch {
+        return character.replace(/%../g, byte);
+      }
+    });
+  const steps: string[] = [];
+  for (let last = text, next = once(last); next !== last; last = next, next = once(last))
+    steps.push(next);
+  return steps;
+}
+
+/**
+ * A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown; the last two also
+ * with their `%XX` decoded (a link's address), and all of those with each `+` as the space it is in a search.
  */
 const readings = (html: string) => {
-  const read = [decodeEntities(html), shownText(html)];
-  const addresses = read.map(decodePercents);
-  return [html, ...read, ...addresses, ...addresses.map((text) => text.replace(/\+/g, ' '))];
+  const read = [decodeEntities(html), shownText(html)].flatMap((t) => [t, ...percentDecoded(t)]);
+  return [html, ...read, ...read.map((t) => t.replace(/\+/g, ' '))];
 };
 
 /** A page with its links' addresses as a browser reads them: without line breaks or tabs. */

@@ -18,6 +18,7 @@ import { GUIDE } from '../../scripts/lib/pages.ts';
 import { scanPage } from '../../scripts/lib/privacy.ts';
 import {
   foreignMarkup,
+  onlyGuideMarkup,
   repositoryLink,
   repositoryUrl,
   withoutRepositoryLinks,
@@ -99,6 +100,7 @@ describe("the guide's links to GitHub", () => {
       'the guide names a document as code: write a link instead, [docs/x.md](x.md)',
     ).toBeNull();
     expect(md).not.toContain('github.com');
+    expect(onlyGuideMarkup(html), 'new markup? add it to GUIDE_MARKUP').toBe(true);
   });
 });
 
@@ -112,10 +114,10 @@ describe("the privacy check of the guide's page", () => {
     'docs/Canción.md',
   ];
   const TERMS = ['some-owner', 'Lindy Friends', 'Canción'];
-  /** The private terms found on a page, in the order of the page. */
+  /** The private terms found on a page. */
   const terms = (html: string) =>
     scanPage('page.html', withoutRepositoryLinks(html, REPO, FILES), TERMS).map(
-      (f) => TERMS[Number(/\d+/.exec(f.hint)![0]) - 1],
+      (f) => TERMS[Number(f.hint.replace('term #', '')) - 1],
     );
   const found = (html: string) => terms(html).length;
 
@@ -150,6 +152,111 @@ describe("the privacy check of the guide's page", () => {
       expect(found(html), html).toBeGreaterThan(0);
   });
 
+  it('reads the path as a browser does: a private term it encodes is still found', () => {
+    const page = (path: string) =>
+      markdownToHtml(`[x](${path})`, (href) => repositoryLink(REPO, GUIDE, href, [`docs/${path}`]))
+        .html;
+    expect(page('Canción.md')).toContain('Canci%C3%B3n.md');
+    expect(terms(page('Canción.md'))).toEqual(['Canción']);
+    expect(found(page('año.md'))).toBe(0);
+    // The link itself is let through, so the only finding is the term in its path.
+    expect(terms(`<a href="${REPO}/blob/main/Lindy%20Friends.md">x</a>`)).toEqual([
+      'Lindy Friends',
+    ]);
+    // A heading is never written encoded, so the address is refused too.
+    expect(terms(`<a href="${REPO}/blob/main/a.md#Lindy%20Friends">x</a>`)).toEqual([
+      'some-owner',
+      'Lindy Friends',
+    ]);
+  });
+
+  it('makes no exception on a page with markup the guide never writes', () => {
+    const a = `<a href="${REPO}/blob/main/a.md">`;
+    for (const html of [
+      ...['xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'textarea', 'svg'].map(
+        (e) => `<${e}>${a}x</a></${e}>`,
+      ),
+      `<plaintext>${a}x</a>`,
+      `<p>x</p><PLAINTEXT>${a}x</a>`,
+      `<![CDATA[${a}]]>`,
+      `<svg><![CDATA[${a}]]></svg>`,
+      `<?x ${a}?>`,
+      `<!x ${a}>`,
+      `</ ${a}>`,
+      `<p title="${a}x</a>`,
+      `<p title='${a}x</a>`,
+      `<p title=">${a}x</a>`,
+      `<p title=x"${a}x</a>`,
+      `<p ${a}x</a>`,
+      `<p\u00a0title="x">${a}x</a>`,
+      `<title>${a}x</a></title>`,
+      `<script>${a}`,
+      `<style>${a}</style >`,
+      // One such element anywhere is enough.
+      `${a}x</a><xmp></xmp>`,
+    ])
+      expect(terms(html), html).toContain('some-owner');
+  });
+
+  it("keeps the exception for all the markup of the guide's page", () => {
+    const d = mkdtempSync(join(tmpdir(), 'dl-guide-page-'));
+    try {
+      const git = (...args: string[]) => execFileSync('git', ['-C', d, ...args]);
+      git('init', '-q');
+      git('remote', 'add', 'origin', `${REPO}.git`);
+      cpSync('scripts', join(d, 'scripts'), { recursive: true });
+      mkdirSync(join(d, 'docs'));
+      writeFileSync(join(d, 'a.md'), '');
+      writeFileSync(
+        join(d, GUIDE),
+        [
+          '# A <guide> & "more"',
+          '## 1. One [a](../a.md)',
+          '### Two\n\n#### Three',
+          'Text **bold** _italic_ `<code>` [a](../a.md#x) [s](https://example.test/) [h](#two), 1 < 2.',
+          '- one\n  - two\n\n3. three',
+          '> quote [a](../a.md)',
+          '```sh\necho "<p title=\'>"\n```',
+          '| A | B |\n| --- | --- |\n| [a](../a.md) | b |',
+        ].join('\n\n'),
+      );
+      git('add', 'a.md');
+      execFileSync(process.execPath, ['scripts/render-guide.ts', '--out', 'page.html'], { cwd: d });
+      const html = readFileSync(join(d, 'page.html'), 'utf8');
+      expect(html.split(`${REPO}/blob/main/a.md`)).toHaveLength(5); // four links
+      expect(withoutRepositoryLinks(html, REPO, ['a.md'])).not.toContain(REPO);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a page with such markup even when nothing private is on it, naming the line', () => {
+    const a = `<a href="${REPO}/blob/main/a.md">x</a>`;
+    for (const html of [
+      `<template>${a}</template>`,
+      `<!-- x -->${a}`,
+      `<!-->${a}-->`,
+      `<!ENTITY x '${a}'>`,
+      `<!DOCTYPE html><!DOCTYPE x "${a}">`,
+      `${a}<p`,
+      `1 < 2 ${a}`,
+      `<script><!--<script></script>${a}--></script>`,
+      `<script src="x">${a}</script>`,
+    ]) {
+      expect(foreignMarkup(html), html).not.toBeNull();
+      expect(terms(html), html).toContain('some-owner');
+    }
+    expect(foreignMarkup(`<!DOCTYPE html>\n<p id="a">x &lt; y</p>\n<xmp>`)).toEqual({
+      line: 3,
+      hint: '<xm…',
+    });
+    expect(
+      foreignMarkup(
+        `<!DOCTYPE html>\n<title>a</title><style>a>b{}</style>${a}<script>1>0</script>`,
+      ),
+    ).toBeNull();
+  });
+
   it("refuses the address outside a link's target, also in HTML the guide's page has", () => {
     const at = `${REPO}/blob/main/a.md`;
     for (const html of [
@@ -166,98 +273,6 @@ describe("the privacy check of the guide's page", () => {
       expect(foreignMarkup(html), html).toBeNull();
       expect(terms(html), html).toEqual(['some-owner']);
     }
-  });
-
-  it("knows every tag the guide's converter can write", () => {
-    const { html } = markdownToHtml(
-      [
-        '# A `b` & <c>\n## D\n### E\n#### F',
-        '**b** _i_ `c` <x> [s](https://example.test/a?b=1&c="d") [f](process.md) [g](/gone) [h](#d)',
-        '- a\n  - b\n\n3. c\n4. d',
-        '| a | b |\n| --- | --- |\n| `<c>` | "d" |',
-        '> quote\n> - in it',
-        '```html\n<!-- c --><xmp>\n```',
-      ].join('\n\n'),
-      link,
-    );
-    for (const tag of [
-      'h1',
-      'h4',
-      'ol start="3"',
-      'ul',
-      'em',
-      'strong',
-      'blockquote',
-      'table',
-      'pre',
-    ])
-      expect(html).toContain(`<${tag}`);
-    expect(foreignMarkup(html)).toBeNull();
-  });
-
-  it('reads the path as a browser does: a private term it encodes is still found', () => {
-    const page = (path: string) =>
-      markdownToHtml(`[x](${path})`, (href) => repositoryLink(REPO, GUIDE, href, [`docs/${path}`]))
-        .html;
-    expect(page('Canción.md')).toContain('Canci%C3%B3n.md');
-    // Only the term is found: the address itself is one the check lets through.
-    expect(terms(page('Canción.md'))).toEqual(['Canción']);
-    expect(terms(page('año.md'))).toEqual([]);
-    expect(terms(`<a href="${REPO}/blob/main/Lindy%20Friends.md">x</a>`)).toEqual([
-      'Lindy Friends',
-    ]);
-    expect(terms(`<a href="${REPO}/blob/main/a.md#Canción">x</a>`)).toEqual(['Canción']);
-    // A heading written with %XX isn't let through, and the term in it is found too.
-    expect(terms(`<a href="${REPO}/blob/main/a.md#Lindy%20Friends">x</a>`)).toEqual([
-      'some-owner',
-      'Lindy Friends',
-    ]);
-  });
-
-  it("refuses HTML the guide's page never has, where an address may not be a link", () => {
-    const a = `<a href="${REPO}/blob/main/a.md">x</a>`;
-    for (const html of [
-      `<xmp>${a}</xmp>`,
-      `<XMP>${a}</XMP>`,
-      `<noscript>${a}</noscript>`,
-      `<iframe>${a}</iframe>`,
-      `<noembed>${a}</noembed>`,
-      `<noframes>${a}</noframes>`,
-      `<plaintext>${a}`,
-      `<textarea>${a}</textarea>`,
-      `<template>${a}</template>`,
-      `<svg><![CDATA[${a}]]></svg>`,
-      `<![CDATA[${a}]]>`,
-      `<!-- x -->${a}`,
-      `<!-->${a}-->`,
-      `<!ENTITY x '${a}'>`,
-      `<!DOCTYPE html><!DOCTYPE x "${a}">`,
-      `<?x ${a}?>`,
-      `</ ${a}>`,
-      `<p ${a}`,
-      `<p title="${a}`,
-      `<p title='x${a}'>`,
-      `<p title=x"${a}">`,
-      `${a}<p`,
-      `1 < 2 ${a}`,
-      `<script>${a}</script>`,
-      `<script><!--<script></script>${a}--></script>`,
-      `<script src="x">${a}</script>`,
-      `<style>${a}</style>`,
-      `<title>${a}`,
-    ]) {
-      expect(foreignMarkup(html), html).not.toBeNull();
-      expect(terms(html), html).toContain('some-owner');
-    }
-    expect(foreignMarkup(`<!DOCTYPE html>\n<p id="a">x &lt; y</p>\n<xmp>`)).toEqual({
-      line: 3,
-      hint: '<xm…',
-    });
-    expect(
-      foreignMarkup(
-        `<!DOCTYPE html>\n<title>a</title><style>a>b{}</style>${a}<script>1>0</script>`,
-      ),
-    ).toBeNull();
   });
 
   it('refuses an address that is not exactly a file or folder of main', () => {
@@ -303,7 +318,7 @@ describe("the privacy check of the guide's page", () => {
           cwd: d,
           env: { ...process.env, INIT_CWD: d },
         }).status;
-      // Refused for its HTML alone, though nothing private is on it.
+      // Refused for its markup alone, though nothing private is on it.
       writeFileSync(join(d, 'foreign.html'), '<xmp>x</xmp>');
       expect(check('--guide', 'foreign.html')).toBe(1);
       expect(check('--file', 'foreign.html')).toBe(0);

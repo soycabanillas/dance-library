@@ -45,7 +45,7 @@ Markdown on GitHub is readable in the GitHub app; a page in Claude is one tap fr
   repository's `main`, with or without a `#heading` of letters, digits, `_` and `-`, as the target of a link written as
   the page writes them; its path and heading are still checked. It refuses a page with any HTML the guide's page is
   never made of (a comment, `<xmp>`, `<noscript>`, CDATA, a broken tag…), where an address may not be a link: a short
-  list of what the page has, instead of reading HTML as a browser does. `--file` (mockups), the commit hook and the
-  whole-tree check have no exception.
+  list of what the template and the converter write (`GUIDE_MARKUP`), instead of reading HTML as a browser does.
+  `--file` (mockups), the commit hook and the whole-tree check have no exception.
 - **Rejected:** a copy of each document as a page beside the guide (about 25 more documents on Claude's servers);
   taking the name off the privacy list (it would then pass everywhere).
