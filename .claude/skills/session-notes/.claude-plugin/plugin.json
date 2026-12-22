@@ -1,6 +1,0 @@
-{
-  "name": "session-notes",
-  "version": "0.3.0",
-  "description": "A notes pane for each session: write an idea down now, bring it to the chat later.",
-  "types": "./types/index.d.ts"
-}
