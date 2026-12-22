@@ -16,7 +16,7 @@ const release = await waitForLock(
     pid: process.pid,
     since: new Date().toISOString(),
   },
-  { say: (line) => console.log(line), gone: startersGone() },
+  { say: (line) => console.log(line), gone: startersGone(process.env.DL_STARTED_BY) },
 ).catch((e: unknown) => {
   if (!(e instanceof Abandoned)) throw e;
   console.error(e.message);

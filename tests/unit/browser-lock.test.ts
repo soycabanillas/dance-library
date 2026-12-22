@@ -126,36 +126,65 @@ describe('browser test lock', () => {
     next?.();
   });
 
-  // The session's shell is killed; the shell inside it (npm's place) lives on, so the waiting run's own parent does too.
-  it('notices that a process further up is gone, not only its parent', async () => {
-    const release = tryLock(dir, holder('one'));
-    const lib = join(import.meta.dirname, '../../scripts/lib/browser-lock.ts');
-    const script = join(dir, 'wait.mjs');
+  const scripts = join(import.meta.dirname, '../../scripts');
+
+  /** Two shells, one inside the other (npm's place), that run `inner`; `wait.mjs` in it waits for the lock. */
+  function startShells(inner: string) {
     writeFileSync(
-      script,
-      `const { startersGone, waitForLock } = await import(${JSON.stringify(lib)});
-       const gone = startersGone();
+      join(dir, 'wait.mjs'),
+      `const { startersGone, waitForLock } = await import(${JSON.stringify(join(scripts, 'lib/browser-lock.ts'))});
+       const gone = startersGone(process.env.DL_STARTED_BY);
        console.log('pid ' + process.pid);
        await waitForLock(${JSON.stringify(dir)}, ${JSON.stringify(holder('two'))}, {
          say: (line) => console.log(line), gone, pollMs: 50,
-       }).catch((e) => console.log(e.name));`,
+       }).then(() => console.log('Locked'), (e) => console.log(e.name));`,
     );
-    // The `; true` keeps each shell from replacing itself with its only command.
-    const inner = `"${process.execPath}" "${script}"; true`;
-    const shell = spawn('sh', ['-c', `sh -c '${inner}'; true`], {
+    writeFileSync(join(dir, 'inner.sh'), inner);
+    // The `; true` keeps the outer shell from replacing itself with its only command.
+    const shell = spawn('sh', ['-c', 'sh inner.sh; true'], {
+      cwd: dir,
+      env: { ...process.env, DL_STARTED_BY: '', NODE: process.execPath },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     child = shell;
-    let output = '';
-    shell.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
-    await expect.poll(() => output, { timeout: 10_000 }).toContain('Waiting:');
-    waiter = Number(/pid (\d+)/.exec(output)?.[1]);
+    const run = { shell, output: '' };
+    shell.stdout.on('data', (chunk: Buffer) => (run.output += chunk.toString()));
+    return run;
+  }
+
+  // The session's shell is killed; the shell inside it lives on, so the waiting run's own parent does too.
+  it('notices that a process further up is gone, not only its parent', async () => {
+    const release = tryLock(dir, holder('one'));
+    const run = startShells('"$NODE" wait.mjs; true');
+    await expect.poll(() => run.output, { timeout: 10_000 }).toContain('Waiting:');
+    waiter = Number(/pid (\d+)/.exec(run.output)?.[1]);
     await new Promise((r) => setTimeout(r, 300)); // several of its checks
     expect(running(waiter)).toBe(true);
-    shell.kill('SIGKILL');
-    await expect.poll(() => running(waiter), { timeout: 5000 }).toBe(false);
-    expect(output).toContain('Abandoned');
+    run.shell.kill('SIGKILL');
+    await expect.poll(() => run.output, { timeout: 5000 }).toContain('Abandoned');
     release?.();
+  });
+
+  // As in `verify`, whose other checks run first: what started it is recorded before them.
+  it.each([
+    { killed: true, ends: 'Abandoned' },
+    { killed: false, ends: 'Locked' },
+  ])('a session killed ($killed) before the browser tests: $ends', async ({ killed, ends }) => {
+    const run = startShells(
+      `export DL_STARTED_BY="$("$NODE" "${join(scripts, 'started-by.ts')}" $$)"
+       echo recorded
+       until [ -f go ]; do sleep 0.05; done
+       "$NODE" wait.mjs; true`,
+    );
+    await expect.poll(() => run.output, { timeout: 10_000 }).toContain('recorded');
+    if (killed) {
+      const exited = once(run.shell, 'exit');
+      run.shell.kill('SIGKILL');
+      await exited;
+    }
+    writeFileSync(join(dir, 'go'), '');
+    await expect.poll(() => run.output, { timeout: 10_000 }).toMatch(/Abandoned|Locked/);
+    expect(run.output).toContain(ends);
   });
 
   it('a holder whose record is missing is still described', () => {
@@ -169,5 +198,9 @@ describe('browser test lock', () => {
     ) as { scripts: Record<string, string> };
     expect(pkg.scripts['test:e2e']).toBe('node scripts/e2e.ts');
     expect(pkg.scripts.verify).toContain('npm run test:e2e');
+    // Before the first check: the session can end during any of them.
+    expect(pkg.scripts.verify).toMatch(
+      /^export DL_STARTED_BY="\$\(node scripts\/started-by\.ts \$\$\)" && npm run/,
+    );
   });
 });
