@@ -4,6 +4,7 @@
 // The lock itself is SQLite's exclusive lock on an empty database file: the operating system drops it when the
 // process that holds it ends, however it ends (a crash, `kill -9`), so there is never a stale lock to clean up. Who
 // holds it is a record in a second file, only for the message: a record left by a killed run locks nothing.
+import { spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -59,13 +60,48 @@ export function describeHolder(holder: Holder | null): string {
   return `the session on ${holder.branch} (${holder.folder}, process ${holder.pid}, since ${since})`;
 }
 
-/** Waits until the lock in `dir` is free and takes it, saying who holds it: at once, on a change, and now and then. */
+/** The processes above this one (its parent, the parent's parent, …); null when `ps` can't say. */
+function ancestors(): string | null {
+  const ps = spawnSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' });
+  if (ps.status !== 0) return null;
+  const parents = new Map<number, number>();
+  for (const line of ps.stdout.trim().split('\n')) {
+    const [pid = 0, ppid = 0] = line.trim().split(/\s+/).map(Number);
+    parents.set(pid, ppid);
+  }
+  const chain: number[] = [];
+  for (let pid = parents.get(process.pid); pid && pid > 1; pid = parents.get(pid)) chain.push(pid);
+  return chain.join(' ');
+}
+
+/**
+ * Tells whether any process that led to this run has ended since the call: the session, its shell or npm. The system
+ * gives the children of an ended process another parent, so the chain above this process changes, also when the
+ * direct parent (npm's shell) lives on.
+ */
+export function startersGone(): () => boolean {
+  const atStart = ancestors();
+  return () => {
+    const now = ancestors();
+    return atStart !== null && now !== null && now !== atStart;
+  };
+}
+
+/** The wait ended without the lock: whoever started the run is gone. */
+export class Abandoned extends Error {
+  override name = 'Abandoned';
+}
+
+/**
+ * Waits until the lock in `dir` is free and takes it, saying who holds it: at once, on a change, and now and then.
+ * Throws Abandoned when `gone` says that nobody waits for the result any more.
+ */
 export async function waitForLock(
   dir: string,
   me: Holder,
-  opts: { say: (line: string) => void; pollMs?: number; remindMs?: number },
+  opts: { say: (line: string) => void; gone?: () => boolean; pollMs?: number; remindMs?: number },
 ): Promise<() => void> {
-  const { say, pollMs = 1000, remindMs = 60_000 } = opts;
+  const { say, gone = () => false, pollMs = 1000, remindMs = 60_000 } = opts;
   let said = '';
   let saidAt = 0;
   for (;;) {
@@ -81,5 +117,6 @@ export async function waitForLock(
       saidAt = Date.now();
     }
     await sleep(pollMs);
+    if (gone()) throw new Abandoned('Stopped waiting: the session that started this run is gone.');
   }
 }

@@ -2,11 +2,12 @@
 // test runs take turns). Tooling, so no requirement ID.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  Abandoned,
   describeHolder,
   RECORD_FILE,
   tryLock,
@@ -21,14 +22,26 @@ const holder = (branch: string): Holder => ({
   since: '2026-01-02T10:00:00.000Z',
 });
 
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let dir = '';
 let child: ChildProcess | null = null;
+let waiter = 0;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'dl-lock-'));
 });
 afterEach(() => {
   child?.kill('SIGKILL');
   child = null;
+  if (waiter && running(waiter)) process.kill(waiter, 'SIGKILL');
+  waiter = 0;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -95,6 +108,53 @@ describe('browser test lock', () => {
     expect(existsSync(join(dir, RECORD_FILE))).toBe(true);
     const release = tryLock(dir, holder('next'));
     expect(release).not.toBeNull();
+    release?.();
+  });
+
+  it('stops waiting when its session is gone, and leaves the lock alone', async () => {
+    const release = tryLock(dir, holder('one'));
+    let gone = false;
+    const waiting = waitForLock(dir, holder('two'), {
+      say: () => (gone = true),
+      gone: () => gone,
+      pollMs: 5,
+    });
+    await expect(waiting).rejects.toThrow(Abandoned);
+    release?.();
+    const next = tryLock(dir, holder('three'));
+    expect(next).not.toBeNull();
+    next?.();
+  });
+
+  // The session's shell is killed; the shell inside it (npm's place) lives on, so the waiting run's own parent does too.
+  it('notices that a process further up is gone, not only its parent', async () => {
+    const release = tryLock(dir, holder('one'));
+    const lib = join(import.meta.dirname, '../../scripts/lib/browser-lock.ts');
+    const script = join(dir, 'wait.mjs');
+    writeFileSync(
+      script,
+      `const { startersGone, waitForLock } = await import(${JSON.stringify(lib)});
+       const gone = startersGone();
+       console.log('pid ' + process.pid);
+       await waitForLock(${JSON.stringify(dir)}, ${JSON.stringify(holder('two'))}, {
+         say: (line) => console.log(line), gone, pollMs: 50,
+       }).catch((e) => console.log(e.name));`,
+    );
+    // The `; true` keeps each shell from replacing itself with its only command.
+    const inner = `"${process.execPath}" "${script}"; true`;
+    const shell = spawn('sh', ['-c', `sh -c '${inner}'; true`], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    child = shell;
+    let output = '';
+    shell.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
+    await expect.poll(() => output, { timeout: 10_000 }).toContain('Waiting:');
+    waiter = Number(/pid (\d+)/.exec(output)?.[1]);
+    await new Promise((r) => setTimeout(r, 300)); // several of its checks
+    expect(running(waiter)).toBe(true);
+    shell.kill('SIGKILL');
+    await expect.poll(() => running(waiter), { timeout: 5000 }).toBe(false);
+    expect(output).toContain('Abandoned');
     release?.();
   });
 

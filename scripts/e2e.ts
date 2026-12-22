@@ -2,7 +2,7 @@
 // Their servers use fixed ports, so runs of parallel sessions take turns with one lock shared by every worktree
 // (scripts/lib/browser-lock.ts, docs/testing.md › Browser test runs take turns).
 import { spawnSync } from 'node:child_process';
-import { waitForLock } from './lib/browser-lock.ts';
+import { Abandoned, startersGone, waitForLock } from './lib/browser-lock.ts';
 import { git, ROOT } from './lib/ops.ts';
 
 const shared = git('rev-parse', '--path-format=absolute', '--git-common-dir');
@@ -16,8 +16,12 @@ const release = await waitForLock(
     pid: process.pid,
     since: new Date().toISOString(),
   },
-  { say: (line) => console.log(line) },
-);
+  { say: (line) => console.log(line), gone: startersGone() },
+).catch((e: unknown) => {
+  if (!(e instanceof Abandoned)) throw e;
+  console.error(e.message);
+  process.exit(1);
+});
 process.on('exit', release);
 
 const build = spawnSync('npx', ['vite', 'build'], { cwd: ROOT, stdio: 'inherit' });
