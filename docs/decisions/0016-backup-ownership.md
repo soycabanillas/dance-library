@@ -35,9 +35,10 @@ A backup made the drive look like the library: it removed every video folder the
 - **A first backup says whose it is before it copies anything** (1.4.0), in a manifest without a format, which can't be
   restored yet. Cut short, it would otherwise look like a backup of unknown date, and a restored library would refuse it.
 - **A missing file isn't a deleted one** (1.5.0): a restore skips the files that the drive can't read, so the library may
-  lack a file whose only copy is in the backup. A backup used to remove what the library's folder didn't have. Now only
-  keeping a video as a link gives up its file; any other missing file stays on every drive until the library has it again
-  (`filesToKeep`). The kind of the video says so, without a list of missing files to keep in step.
+  lack a file whose only copy is in the backup. A backup used to remove what the library's folder didn't have. Now a
+  file is given up only when a video was kept as a link and its file left the trash, which is recorded (`purged_files`),
+  like the deletions above. The kind of the video isn't enough: a collection's "Add as link", a rebuild or the Trash can
+  make a link of a video that only lost its file.
 - **A file fails alone only while the drive answers** (1.5.0): the manifest, read again after the failure, tells one bad
   file from an unplugged drive, whose restore fails as a whole.
 

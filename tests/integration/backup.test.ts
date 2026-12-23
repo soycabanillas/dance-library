@@ -289,9 +289,9 @@ describe('backup', () => {
     h.system.fat32 = new Error('no answer');
     expect((await backup(h)).result).toMatchObject({ copied: 1, removed: 0 });
 
-    // A file that left the library still counts, once: this video is a link only, so its file isn't just missing
-    // (BAK-6.14).
+    // A file that left the library still counts, once: one kept as a link only, which has left the trash (BAK-6.14).
     rmSync(file);
+    h.ctx.db.run("INSERT INTO purged_files (video_id, purged_at) VALUES (?, '2026-01-01')", id);
     writeFileSync(join(dir, '._video.mp4'), 'x');
     expect((await backup(h)).result).toMatchObject({ copied: 0, removed: 1 });
     expect(readdirSync(dir).sort()).toEqual(['thumb.jpg', 'video.json']);

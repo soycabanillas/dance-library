@@ -9,12 +9,14 @@ import {
   clampPreviewWindow,
   encodePlan,
   frameTimes,
+  PREVIEW_MIN_MS,
 } from '../domain/shrink.ts';
 import { badRequest, conflict } from '../errors.ts';
 import { newVideoId } from '../paths.ts';
 import type { ClipPart } from '../../shared/types.ts';
 import type { SourceSite } from '../../shared/source-url.ts';
 import type { JobControl, JobRow } from './queue.ts';
+import { nextVersion } from './video-rows.ts';
 
 export interface TranscodePayload {
   input: string;
@@ -42,14 +44,17 @@ export function createProcessingService(ctx: AppContext) {
   async function makeThumb(id: string, timeMs: number): Promise<void> {
     await media().extractFrame(ctx.paths.videoFile(id), timeMs, ctx.paths.thumb(id), THUMB_SIDE);
     const v = videos().require(id);
-    videos().patch(id, { thumb_version: v.thumb_version + 1, thumb_time_ms: Math.round(timeMs) });
+    videos().patch(id, {
+      thumb_version: nextVersion(v.thumb_version),
+      thumb_time_ms: Math.round(timeMs),
+    });
   }
 
   async function makePreview(id: string, startMs: number, durationMs: number): Promise<void> {
     await media().makePreview(ctx.paths.videoFile(id), ctx.paths.preview(id), startMs, durationMs);
     const v = videos().require(id);
     videos().patch(id, {
-      preview_version: v.preview_version + 1,
+      preview_version: nextVersion(v.preview_version),
       preview_start_ms: startMs,
       preview_duration_ms: durationMs,
     });
@@ -163,7 +168,7 @@ export function createProcessingService(ctx: AppContext) {
       mkdirSync(ctx.paths.videoDir(v.id), { recursive: true });
       await media().extractFrame(raw, 0, ctx.paths.thumb(v.id), LINK_THUMB_SIDE);
       const cur = videos().require(v.id);
-      videos().patch(v.id, { thumb_version: cur.thumb_version + 1 });
+      videos().patch(v.id, { thumb_version: nextVersion(cur.thumb_version) });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -176,7 +181,9 @@ export function createProcessingService(ctx: AppContext) {
     if (!v.has_file || !v.duration_ms) throw new Error('Video has no file');
     if (p.thumb) await makeThumb(v.id, v.thumb_time_ms ?? autoThumbTimeMs(v.duration_ms));
     if (p.preview === false) return;
-    const win = clampPreviewWindow(v.duration_ms, v.preview_start_ms ?? 0, v.preview_duration_ms);
+    // A video shorter than the shortest preview has one as long as itself.
+    const length = Math.max(PREVIEW_MIN_MS, v.preview_duration_ms);
+    const win = clampPreviewWindow(v.duration_ms, v.preview_start_ms ?? 0, length);
     await makePreview(v.id, win.startMs, win.durationMs);
   }
 

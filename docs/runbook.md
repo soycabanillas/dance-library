@@ -154,6 +154,8 @@ Skill: `/dl-rollback`. The new version misbehaves and you want the previous one 
 4. The app restarts on the older version and is health-checked. `main` doesn't change: the fix comes as a new
    version through `/dl-fix-bug`, and its deploy moves forward again. A version before 1.2.0 may not start after
    the next Mac restart (its login item writes into the library, MAC-1); `/dl-troubleshoot` brings it back.
+5. Before going back to a version before 1.5.0: if a restore listed files that the backup drive couldn't read, unplug that
+   drive first and keep it unplugged until 1.5.0 or later runs again. The older version's next backup would delete them.
 
 ### Clean up
 

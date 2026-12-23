@@ -81,12 +81,9 @@ describe('backup rules', () => {
   });
 
   it('BAK-6.14, BAK-6.3: only keeping a video as a link gives up its file and preview, once they left the trash', () => {
-    const kept = (linkOnly: boolean, fileInTrash: boolean) =>
-      [...filesToKeep(['video.json'], { linkOnly, fileInTrash })].sort();
-    const all = ['preview.mp4', 'thumb.jpg', 'video.json', 'video.mp4'];
-    expect(kept(false, false)).toEqual(all);
-    expect(kept(true, true)).toEqual(all);
-    expect(kept(true, false)).toEqual(['thumb.jpg', 'video.json']);
+    const kept = (givenUp: boolean) => [...filesToKeep(['video.json'], givenUp)].sort();
+    expect(kept(false)).toEqual(['preview.mp4', 'thumb.jpg', 'video.json', 'video.mp4']);
+    expect(kept(true)).toEqual(['thumb.jpg', 'video.json']);
   });
 
   it('BAK-5.2: warning after 7 days without a backup, or never backed up with videos', () => {

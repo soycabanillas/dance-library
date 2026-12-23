@@ -265,14 +265,12 @@ export function createBackupService(ctx: AppContext) {
   function syncVideos(root: string, fat32: boolean, result: BackupResult): void {
     const videosDir = join(root, 'videos');
     mkdirSync(videosDir, { recursive: true });
-    const videos = ctx.db.all<{ id: string; kind: string }>('SELECT id, kind FROM videos');
-    const known = new Set(videos.map((v) => v.id));
-    const fileInTrash = new Set(
-      ctx.db
-        .all<{ video_id: string }>("SELECT video_id FROM trash_items WHERE kind = 'file'")
-        .map((r) => r.video_id),
+    const ids = ctx.db.all<{ id: string }>('SELECT id FROM videos').map((r) => r.id);
+    const known = new Set(ids);
+    const givenUp = new Set(
+      ctx.db.all<{ video_id: string }>('SELECT video_id FROM purged_files').map((r) => r.video_id),
     );
-    for (const { id, kind } of videos) {
+    for (const id of ids) {
       if (!existsSync(ctx.paths.sidecar(id))) ctx.services.sidecars.write(id);
       const src = ctx.paths.videoDir(id);
       const dest = join(videosDir, id);
@@ -285,10 +283,7 @@ export function createBackupService(ctx: AppContext) {
         else copyIfChanged(s, join(dest, f), fat32, result);
       }
       // Files the library gave up leave the backup, not the ones it's only missing (BAK-6.3, BAK-6.14).
-      const keep = filesToKeep(files, {
-        linkOnly: kind === 'linked',
-        fileInTrash: fileInTrash.has(id),
-      });
+      const keep = filesToKeep(files, givenUp.has(id));
       for (const f of readdirSync(dest)) {
         if (keep.has(f)) continue;
         rmSync(join(dest, f), { recursive: true, force: true });
@@ -445,12 +440,21 @@ export function createBackupService(ctx: AppContext) {
     const missing = (file: string) =>
       new Set(notCopied.filter((f) => f.file === file).map((f) => f.id));
     const lost = missing('video.mp4');
-    const pictures = new Set([...missing('thumb.jpg'), ...missing('preview.mp4')]);
+    const noThumb = missing('thumb.jpg');
+    const noPreview = missing('preview.mp4');
+    // No picture, and a next version that no browser has kept from before the restore (`nextVersion`).
+    const none = -Math.floor(now().getTime() / 1000);
     for (const id of ids) {
+      let makePictures = noThumb.has(id) || noPreview.has(id);
       if (lost.has(id)) {
         ctx.db.run(
           "UPDATE videos SET status = 'error', error = ?, has_file = 0, file_size = NULL WHERE id = ? AND kind = 'local'",
           FILE_NOT_RESTORED,
+          id,
+        );
+        // This database may have given it up before the restore. Now it's only missing (BAK-6.14).
+        ctx.db.run(
+          "DELETE FROM purged_files WHERE video_id IN (SELECT id FROM videos WHERE id = ? AND kind = 'local')",
           id,
         );
       } else if (existsSync(ctx.paths.videoFile(id))) {
@@ -459,24 +463,28 @@ export function createBackupService(ctx: AppContext) {
           statSync(ctx.paths.videoFile(id)).size,
           id,
         ).changes;
-        if (back) pictures.add(id);
+        if (back) makePictures = true;
       }
-    }
-    for (const id of pictures) {
+      // A picture that's there shows, also one that an earlier restore couldn't read; one that couldn't be read doesn't.
       const thumb = existsSync(ctx.paths.thumb(id));
       const preview = existsSync(ctx.paths.preview(id));
-      ctx.db.run(
-        `UPDATE videos SET thumb_version = CASE WHEN ? THEN MAX(thumb_version, 1) ELSE 0 END,
-           preview_version = CASE WHEN ? THEN MAX(preview_version, 1) ELSE 0 END WHERE id = ?`,
-        thumb ? 1 : 0,
-        preview ? 1 : 0,
-        id,
-      );
+      if (thumb)
+        ctx.db.run('UPDATE videos SET thumb_version = MAX(ABS(thumb_version), 1) WHERE id = ?', id);
+      else if (noThumb.has(id))
+        ctx.db.run('UPDATE videos SET thumb_version = ? WHERE id = ?', none, id);
+      if (preview)
+        ctx.db.run(
+          'UPDATE videos SET preview_version = MAX(ABS(preview_version), 1) WHERE id = ?',
+          id,
+        );
+      else if (noPreview.has(id))
+        ctx.db.run('UPDATE videos SET preview_version = ? WHERE id = ?', none, id);
+      if (!makePictures || (thumb && preview)) continue;
       const canMake = ctx.db.get(
         "SELECT 1 FROM videos WHERE id = ? AND kind = 'local' AND has_file = 1 AND duration_ms IS NOT NULL",
         id,
       );
-      if (canMake && !(thumb && preview))
+      if (canMake)
         ctx.services.queue.enqueue('preview', id, {
           thumb: !thumb,
           preview: !preview,
@@ -587,8 +595,9 @@ export function createBackupService(ctx: AppContext) {
         if (!isFile) continue;
         adds(join(dest, f));
         const copied = copyFromDrive(s, join(dest, f), answers);
-        if (f === 'video.mp4' && copied) videoFiles++;
-        if (copied) continue;
+        if (f === 'video.mp4' && existsSync(join(dest, f))) videoFiles++;
+        // One that was already here, from before this library's database was lost, does as well.
+        if (copied || existsSync(join(dest, f))) continue;
         // Its details would be lost, and a later try may read them (BAK-4.12).
         if (f === 'video.json') throw new Error(`The drive can't read videos/${id}/video.json`);
         notCopied.push({ id, file: f });

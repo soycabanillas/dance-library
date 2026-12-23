@@ -43,6 +43,14 @@ export interface VideoRow {
   deleted_at: string | null;
 }
 
+/**
+ * The version of a new thumbnail or preview, which is part of its address: browsers keep each address for good. A
+ * negative one means that there's no picture now, and which number was used last.
+ */
+export function nextVersion(version: number): number {
+  return Math.abs(version) + 1;
+}
+
 export function mediaUrls(r: VideoRow): {
   thumbUrl: string | null;
   previewUrl: string | null;

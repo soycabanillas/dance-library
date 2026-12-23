@@ -116,21 +116,25 @@ export function VideoPage({ id, practice }: { id: string; practice: boolean }) {
                 {t('video.notReady', { status: t(`status.${video.status}`) })} {video.error}
               </p>
             )}
-            {video.status === 'error' && !video.videoUrl && video.sourceUrl && !offline && (
-              <button
-                type="button"
-                className="primary"
-                data-testid="download"
-                onClick={() =>
-                  void api
-                    .download(video.id)
-                    .then(() => reload())
-                    .catch((e: Error) => showToast(e.message))
-                }
-              >
-                {t('video.download')}
-              </button>
-            )}
+            {/* Not for a clip: its link is the whole original. */}
+            {video.error === FILE_NOT_RESTORED &&
+              video.sourceUrl &&
+              !video.parentId &&
+              !offline && (
+                <button
+                  type="button"
+                  className="primary"
+                  data-testid="download"
+                  onClick={() =>
+                    void api
+                      .download(video.id)
+                      .then(() => reload())
+                      .catch((e: Error) => showToast(e.message))
+                  }
+                >
+                  {t('video.download')}
+                </button>
+              )}
           </div>
         )}
         <Markers

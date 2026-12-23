@@ -5,7 +5,7 @@ import type { AppContext } from '../context.ts';
 import { daysLeft, isExpired } from '../domain/trash.ts';
 import { badRequest, notFound } from '../errors.ts';
 import type { TrashItem } from '../../shared/types.ts';
-import { mediaUrls, type VideoRow } from './video-rows.ts';
+import { mediaUrls, nextVersion, type VideoRow } from './video-rows.ts';
 
 interface TrashRow {
   id: number;
@@ -48,6 +48,12 @@ export function createTrashService(ctx: AppContext) {
       rmSync(ctx.paths.workDir(item.video_id), { recursive: true, force: true });
     } else {
       rmSync(ctx.paths.trashItemDir(item.id), { recursive: true, force: true });
+      // Now the file is given up, and the backups lose it too (BAK-6.3).
+      ctx.db.run(
+        'INSERT OR IGNORE INTO purged_files (video_id, purged_at) SELECT id, ? FROM videos WHERE id = ? AND has_file = 0',
+        now().toISOString(),
+        item.video_id,
+      );
     }
     ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
     ctx.log.info(
@@ -147,7 +153,7 @@ export function createTrashService(ctx: AppContext) {
           status: 'ready',
           has_file: 1,
           file_size: size,
-          preview_version: v.preview_version + 1,
+          preview_version: nextVersion(v.preview_version),
         });
       }
       rmSync(dir, { recursive: true, force: true });

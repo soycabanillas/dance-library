@@ -1,5 +1,13 @@
 // Copies a file of a backup into the library, and tells a file the drive can't read from any other problem (BAK-4.14).
-import { closeSync, copyFileSync, openSync, readSync, rmSync, writeSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  openSync,
+  readSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from 'node:fs';
 
 const PART = 1024 * 1024;
 
@@ -36,17 +44,24 @@ function copyInParts(src: string, dest: string): boolean {
 
 /**
  * Copies a file from the backup drive, in two tries. False when only this file can't be read: the drive still answers
- * after each try (`answers`). Throws when it doesn't, or when the copy can't be written. Leaves no half copy.
+ * after each try (`answers`). Throws when it doesn't, or when the copy can't be written. The copy takes its place in one
+ * step, so a file that was already there is replaced by a whole one or stays as it was.
  */
 export function copyFromDrive(src: string, dest: string, answers: () => boolean): boolean {
+  const tmp = `${dest}.partial`;
   try {
-    copyFileSync(src, dest);
+    try {
+      copyFileSync(src, tmp);
+    } catch (e) {
+      if (!answers()) throw e;
+      if (!copyInParts(src, tmp)) {
+        if (!answers()) throw e;
+        return false;
+      }
+    }
+    renameSync(tmp, dest);
     return true;
-  } catch (e) {
-    if (!answers()) throw e;
-    if (copyInParts(src, dest)) return true;
-    rmSync(dest, { force: true });
-    if (!answers()) throw e;
-    return false;
+  } finally {
+    rmSync(tmp, { force: true });
   }
 }

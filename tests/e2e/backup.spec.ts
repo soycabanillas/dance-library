@@ -246,6 +246,8 @@ test('BAK-4.15, BAK-4.16, BAK-4.12: Settings names the files that the drive coul
   await importIntoInbox(request, unique('whole'));
   await importIntoInbox(request, unique('left-out'));
   await importIntoInbox(request, lostTitle);
+  const clipTitle = unique('clip');
+  await importIntoInbox(request, clipTitle);
   const [vol] = (await (await request.get('/api/backup/volumes')).json()) as Volume[];
   await request.put('/api/backup/target', { data: { path: vol!.path } });
   expect((await request.post('/api/backup/run')).ok()).toBe(true);
@@ -256,21 +258,29 @@ test('BAK-4.15, BAK-4.16, BAK-4.12: Settings names the files that the drive coul
     recursive: true,
   });
   rmSync(join(drive, 'Dance Library Backup', 'library.sqlite'));
-  type Details = { title: string; source: { url: string | null; site: string | null } };
+  type Details = {
+    title: string;
+    parentId: string | null;
+    source: { url: string | null; site: string | null };
+  };
   const details = (id: string) =>
     JSON.parse(readFileSync(join(videos, id, 'video.json'), 'utf8')) as Details;
   const ids = readdirSync(videos);
   const lost = ids.find((id) => details(id).title === lostTitle)!;
   const damaged = ids.find((id) => details(id).title.startsWith('left-out'))!;
-  const linked = details(lost);
-  linked.source = {
-    ...linked.source,
-    url: 'https://www.youtube.com/watch?v=unreadable1',
-    site: 'youtube',
-  };
-  writeFileSync(join(videos, lost, 'video.json'), JSON.stringify(linked));
+  const clip = ids.find((id) => details(id).title === clipTitle)!;
+  for (const id of [lost, clip]) {
+    const d = details(id);
+    d.source = {
+      ...d.source,
+      url: 'https://www.youtube.com/watch?v=unreadable1',
+      site: 'youtube',
+    };
+    if (id === clip) d.parentId = lost;
+    writeFileSync(join(videos, id, 'video.json'), JSON.stringify(d));
+    chmodSync(join(videos, id, 'video.mp4'), 0o000);
+  }
   writeFileSync(join(videos, damaged, 'video.json'), '{');
-  chmodSync(join(videos, lost, 'video.mp4'), 0o000);
 
   const other = await startEmptyApp();
   try {
@@ -280,11 +290,13 @@ test('BAK-4.15, BAK-4.16, BAK-4.12: Settings names the files that the drive coul
     await page.getByTestId('restore-this').click();
     const notCopied = page.getByTestId('restore-not-copied');
     await expect(notCopied).toContainText(
-      "Files that the backup drive couldn't read: 1. Everything else was restored.",
+      "Files that the backup drive couldn't read: 2. Everything else was restored.",
     );
-    await expect(notCopied.getByRole('listitem')).toHaveText([
+    const items = notCopied.getByRole('listitem');
+    await expect(items).toHaveCount(2);
+    await expect(items.filter({ hasText: lostTitle })).toHaveText(
       `${lostTitle}: videos/${lost}/video.mp4`,
-    ]);
+    );
     await expect(notCopied).toContainText("They're still in the backup");
     await expect(notCopied).toContainText('open its page and download it again');
     await expect(page.getByTestId('restore-left-out')).toBeVisible();
@@ -297,7 +309,12 @@ test('BAK-4.15, BAK-4.16, BAK-4.12: Settings names the files that the drive coul
     await page.goto(`${other}/#/settings`);
     await expect(page.getByTestId('last-backup')).toBeVisible();
     await expect(notCopied).toHaveCount(0);
+    // A clip's link is the whole original, so it isn't offered.
+    await page.goto(`${other}/#/video/${clip}`);
+    await expect(page.getByTestId('not-restored')).toBeVisible();
+    await expect(page.getByTestId('download')).toHaveCount(0);
     await page.goto(`${other}/#/video/${lost}`);
+    await expect(page.getByTestId('video-title')).toHaveText(lostTitle);
     await expect(page.getByTestId('not-restored')).toContainText('The file is still in the backup');
     await page.getByTestId('download').click();
     await expect(page.getByTestId('video-page')).toHaveAttribute('data-status', 'ready', {
