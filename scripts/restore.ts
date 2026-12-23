@@ -42,6 +42,10 @@ try {
     console.log(
       `Left out, because their video.json is missing or damaged: ${r.leftOut.map((id) => `videos/${id}`).join(', ')}`,
     );
+  if (r.notCopied)
+    console.log(
+      `The drive couldn't read these files, still in the backup: ${r.notCopied.map((f) => `videos/${f.id}/${f.file} (${f.title})`).join(', ')}`,
+    );
 } finally {
   await ctx.close();
 }

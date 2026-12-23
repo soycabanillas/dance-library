@@ -21,6 +21,12 @@ export interface TranscodePayload {
   deleteInput: boolean;
 }
 
+/** Which pictures a `preview` job makes; without a payload, the preview only. */
+export interface PreviewPayload {
+  thumb: boolean;
+  preview: boolean;
+}
+
 export interface ClipPayload {
   parts: ClipPart[];
 }
@@ -163,9 +169,13 @@ export function createProcessingService(ctx: AppContext) {
     }
   }
 
-  async function previewJob(job: JobRow): Promise<void> {
+  /** Makes the preview again, or the pictures a restore couldn't read, at the moments they had (THM-2, BAK-4.17). */
+  async function previewJob(job: JobRow, ctl: JobControl): Promise<void> {
+    const p = ctl.payload<Partial<PreviewPayload>>();
     const v = videos().require(job.video_id!);
     if (!v.has_file || !v.duration_ms) throw new Error('Video has no file');
+    if (p.thumb) await makeThumb(v.id, v.thumb_time_ms ?? autoThumbTimeMs(v.duration_ms));
+    if (p.preview === false) return;
     const win = clampPreviewWindow(v.duration_ms, v.preview_start_ms ?? 0, v.preview_duration_ms);
     await makePreview(v.id, win.startMs, win.durationMs);
   }

@@ -71,6 +71,20 @@ export function isBackedUpFile(name: string): boolean {
   );
 }
 
+/**
+ * The files of a video that stay in the backup: the library's own (`files`), and the ones it should have but doesn't, such
+ * as one that a restore couldn't read (BAK-6.14). Only keeping a video as a link gives up its file and preview, once they
+ * have left the trash (BAK-6.3).
+ */
+export function filesToKeep(
+  files: readonly string[],
+  video: { linkOnly: boolean; fileInTrash: boolean },
+): Set<string> {
+  const keep = new Set([...files, 'thumb.jpg']);
+  if (!video.linkOnly || video.fileInTrash) keep.add('video.mp4').add('preview.mp4');
+  return keep;
+}
+
 /** What a backup's manifest says. A damaged one says nothing, and can't be restored (BAK-4.6). */
 export interface ManifestInfo {
   libraryId: string | null;
@@ -180,6 +194,12 @@ export function datesAfterRestore(
   return out;
 }
 
+/** An earlier version's backup of a library that was still empty: no ID, and nothing to lose (BAK-6.8). */
+export function isFreeBackup(existing: ExistingBackup): boolean {
+  const holdsNothing = existing.videoIds.length === 0 && existing.videoCount === 0;
+  return existing.libraryId === null && existing.restorable && holdsNothing;
+}
+
 /** Whether that backup has, or may have, what the one this library was restored from didn't (BAK-6.12). */
 function isNewer(existing: ExistingBackup, library: LibraryIdentity): boolean {
   const from = restoredFromDate(existing.libraryId, library);
@@ -215,9 +235,7 @@ export function backupRefusal(
   purged: ReadonlySet<string> = new Set(),
 ): BackupRefusal['reason'] | null {
   if (!existing) return null;
-  // The previous release's backup of a library that was still empty: no ID, and nothing to lose.
-  const holdsNothing = existing.videoIds.length === 0 && existing.videoCount === 0;
-  if (existing.libraryId === null && existing.restorable && holdsNothing) return null;
+  if (isFreeBackup(existing)) return null;
   const own = isOwn(existing, library, videos, purged);
   if (own && !isNewer(existing, library)) return null;
   if (videos.size > 0) return own ? 'newer-backup' : 'other-library';

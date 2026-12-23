@@ -265,8 +265,12 @@ Skill: `/dl-restore-library`. Claude asks before replacing anything, and copies 
   Restore, or `node scripts/restore.ts --from "<backup folder>" --to "<library>"` with the app stopped.
   The restored library is a new one that goes on with that backup; the old Mac can't use it any more. A restore doesn't choose the backup drive: if you hadn't chosen it, do it afterwards.
 - **A damaged backup:** without its database, the library is rebuilt from the `video.json` files. Settings lists the folders
-  of the videos whose file is missing or damaged. Put their `video.mp4` in the Inbox to add them again; their title, tags and
-  notes are lost. If the drive fails to read a file, the restore fails and the library stays empty: try again.
+  of the videos whose `video.json` is missing or damaged. Put their `video.mp4` in the Inbox to add them again; their
+  title, tags and notes are lost.
+- **A drive that can't read some files:** everything else is restored, and Settings lists the files. A video without its
+  file shows "Error": if it has a link, download it again from its page. The file stays in the backup, and a later restore
+  tries it again. If the drive was unplugged, or fails to read a `video.json` that is needed, the restore fails and the
+  library stays empty: try again.
 - **Undo a deploy's database changes:** `/dl-rollback` uses the copy made before the deploy.
 - **A new Mac:** Homebrew tools, `gh repo clone`, `sh scripts/setup-clone.sh`, `npm ci`, **restore the library first**,
   `sh scripts/launchd/install-login-item.sh`, then choose the backup drive in Settings › Backup. Then Tailscale and

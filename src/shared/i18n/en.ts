@@ -162,6 +162,8 @@ export const en = {
   'video.deleteConfirm': 'Move this video to the trash?',
   'video.cutClips': 'Cut clips',
   'video.notReady': 'This video is not ready yet ({status}).',
+  'video.fileNotRestored':
+    "The backup drive couldn't read this video's file when the library was restored. The file is still in the backup.",
   'video.linkedHelp':
     'This is a link only. Open it in the browser, or download it to practice here.',
   'video.size': 'File size',
@@ -310,6 +312,11 @@ export const en = {
   'settings.leftOutFolders': "They're still in the backup, in these folders:",
   'settings.leftOutHelp':
     'To add them again, put their video.mp4 files in the Inbox. Their details (title, tags, notes) are lost.',
+  'settings.notCopied':
+    "Files that the backup drive couldn't read: {count}. Everything else was restored.",
+  'settings.notCopiedFiles': "They're still in the backup:",
+  'settings.notCopiedHelp':
+    'If a video lost its file and has a link, open its page and download it again. Missing thumbnails and previews are made again from the video.',
 
   'header.backupWarning': 'No backup in 7 days',
 

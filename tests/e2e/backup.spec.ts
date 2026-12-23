@@ -1,5 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -227,5 +235,77 @@ test('BAK-4.12, BAK-6.13, BAK-6.10: Settings says which videos a restore left ou
     await expect(leftOut).toHaveCount(0);
   } finally {
     rmSync(drives, { recursive: true, force: true }); // made by this test
+  }
+});
+
+test('BAK-4.15, BAK-4.16, BAK-4.12: Settings names the files that the drive could not read, and such a video can be downloaded again', async ({
+  page,
+  request,
+}) => {
+  const lostTitle = unique('unread');
+  await importIntoInbox(request, unique('whole'));
+  await importIntoInbox(request, unique('left-out'));
+  await importIntoInbox(request, lostTitle);
+  const [vol] = (await (await request.get('/api/backup/volumes')).json()) as Volume[];
+  await request.put('/api/backup/target', { data: { path: vol!.path } });
+  expect((await request.post('/api/backup/run')).ok()).toBe(true);
+  // A copy of this library's backup without its database: one video.json is damaged, one video.mp4 can't be read.
+  const drive = mkdtempSync(join(tmpdir(), 'dl-e2e-drive-'));
+  const videos = join(drive, 'Dance Library Backup', 'videos');
+  cpSync(join(vol!.path, 'Dance Library Backup'), join(drive, 'Dance Library Backup'), {
+    recursive: true,
+  });
+  rmSync(join(drive, 'Dance Library Backup', 'library.sqlite'));
+  type Details = { title: string; source: { url: string | null; site: string | null } };
+  const details = (id: string) =>
+    JSON.parse(readFileSync(join(videos, id, 'video.json'), 'utf8')) as Details;
+  const ids = readdirSync(videos);
+  const lost = ids.find((id) => details(id).title === lostTitle)!;
+  const damaged = ids.find((id) => details(id).title.startsWith('left-out'))!;
+  const linked = details(lost);
+  linked.source = {
+    ...linked.source,
+    url: 'https://www.youtube.com/watch?v=unreadable1',
+    site: 'youtube',
+  };
+  writeFileSync(join(videos, lost, 'video.json'), JSON.stringify(linked));
+  writeFileSync(join(videos, damaged, 'video.json'), '{');
+  chmodSync(join(videos, lost, 'video.mp4'), 0o000);
+
+  const other = await startEmptyApp();
+  try {
+    await page.goto(`${other}/#/settings`);
+    await page.getByPlaceholder('Or a folder path').fill(drive);
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await page.getByTestId('restore-this').click();
+    const notCopied = page.getByTestId('restore-not-copied');
+    await expect(notCopied).toContainText(
+      "Files that the backup drive couldn't read: 1. Everything else was restored.",
+    );
+    await expect(notCopied.getByRole('listitem')).toHaveText([
+      `${lostTitle}: videos/${lost}/video.mp4`,
+    ]);
+    await expect(notCopied).toContainText("They're still in the backup");
+    await expect(notCopied).toContainText('open its page and download it again');
+    await expect(page.getByTestId('restore-left-out')).toBeVisible();
+    await expect(page.getByTestId('backup-refused')).toHaveCount(0);
+
+    // The library shows it as an error; its page says why and downloads it again.
+    await page.goto(`${other}/#/`);
+    const card = page.locator(`[data-testid="video-card"][data-id="${lost}"]`);
+    await expect(card).toContainText('Error');
+    await page.goto(`${other}/#/settings`);
+    await expect(page.getByTestId('last-backup')).toBeVisible();
+    await expect(notCopied).toHaveCount(0);
+    await page.goto(`${other}/#/video/${lost}`);
+    await expect(page.getByTestId('not-restored')).toContainText('The file is still in the backup');
+    await page.getByTestId('download').click();
+    await expect(page.getByTestId('video-page')).toHaveAttribute('data-status', 'ready', {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId('not-restored')).toHaveCount(0);
+    await expect(page.locator('video').first()).toBeVisible();
+  } finally {
+    rmSync(drive, { recursive: true, force: true }); // made by this test
   }
 });
