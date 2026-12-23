@@ -63,8 +63,32 @@
   Backup says, where the offer to restore was, how many were left out and in which folders of the backup they are, and
   that putting their `video.mp4` in the Inbox adds them again without their details. The message stays until I leave
   the page. Those folders stay in the backup (BAK-6.4), also when this library had deleted those videos for good before
-  the restore, and the app's log names them too. A file that the drive fails to read isn't a damaged one: the restore
-  fails (BAK-4.11).
+  the restore, and the app's log names them too. A `video.json` that the drive fails to read isn't a damaged one: the
+  restore fails (BAK-4.11), because a later try may still read the video's details.
+- `BAK-4.13` **Given** a backup where the drive fails to read a `video.mp4`, a `thumb.jpg` or a `preview.mp4`, **when** I
+  restore, from the database or from the `video.json` files, **then** everything else is restored: the other videos, and
+  that video with its details, categories, tags, markers, loops and place in the practice list. A file that fails is read
+  a second time before it's given up, and no half-copied file stays in the library.
+- `BAK-4.14` It only counts as a file that can't be read if the drive still answers right after it: the backup's
+  `backup-manifest.json` can be read and says the same as before. If it doesn't (the drive was unplugged), if the Mac
+  can't write the copy (its disk is full), or if not one `video.mp4` of the backup can be copied, the restore fails and
+  the library stays empty (BAK-4.11).
+- `BAK-4.15` Settings › Backup then says, where the offer to restore was, how many files the drive couldn't read and that
+  everything else was restored. It lists each one with its video's title and its place in the backup
+  (`videos/<id>/video.mp4`), and says that they stay in the backup and that a video with a link can be downloaded again
+  from its page. The message stays until I leave the page, next to the one of BAK-4.12 if there are both. The app's log
+  and `scripts/restore.ts` name the files too.
+- `BAK-4.16` A video whose `video.mp4` couldn't be copied is in the library with the status "Error", and with its
+  thumbnail if that one was copied. Its page says, where the video would play, that the backup drive couldn't read its
+  file and that it's still in the backup, with a "Download" button there if the video has a link; once downloaded, it
+  plays with the details, markers and loops it had.
+- `BAK-4.17` A thumbnail or a preview that couldn't be copied is made again from the video by itself, at the same moment
+  of the video as before. A video that is a link only, or whose `video.mp4` is missing too, shows no picture instead.
+- `BAK-4.18` A later restore from a backup of that library tries those files again: a video whose `video.mp4` can be read
+  this time has it back and plays.
+- `BAK-4.19` When the backup's database is usable, a `video.json` that the drive fails to read isn't needed: the restore
+  goes on without a word, and the app writes it again from the database, in the library and, with the next backup, on the
+  drive.
 
 ### BAK-5 — Last backup and warning
 
@@ -85,7 +109,7 @@
   the backup, like any other deletion.
 - `BAK-6.6` Every library has an ID from the start: made with the library, or at the first start of 1.3.0. Each backup
   writes it in `backup-manifest.json` (`libraryId`); the first one on a drive writes it before anything else, so that
-  one cut short is still known as this library's.
+  one cut short is still known as this library's. The first one over an empty backup without an ID (BAK-6.8) does too.
 - `BAK-6.7` **Given** a drive whose backup has another library's ID (not this one's, nor one it was restored from,
   BAK-4.7; BAK-6.8 has the one exception), **then** no backup runs, neither by itself nor with "Back up now", and
   nothing in that backup changes, however many videos either of them has.
@@ -103,12 +127,17 @@
 - `BAK-6.11` A connected drive that can't be read isn't refused, because it isn't known whose backup it has: Settings
   still opens, and a backup there changes nothing and counts as a failed run.
 - `BAK-6.12` **Given** a restored library and a drive with a backup that it could go on with (BAK-4.7, BAK-6.8), but
-  which is newer than the last backup of that library this one was restored from (for the IDs it had before the
-  restore: newer than the backup restored), or has no date, **then** no backup runs there, neither by itself nor with
-  "Back up now", and nothing in that backup changes. This also holds when that drive was already the chosen one
-  (BAK-4.8).
+  which is newer than the last backup of that library this one was restored from (for an ID it had before the restore:
+  newer than the backup restored, or than the older date it already had for that ID), or has no date, **then** no backup
+  runs there, neither by itself nor with "Back up now", and nothing in that backup changes. This also holds when that
+  drive was already the chosen one (BAK-4.8).
 - `BAK-6.13` Settings › Backup then says that the drive has a newer backup of this library, with its number of videos
   and its date (when known), and the date of the one this library was restored from; that nothing was backed up, so it
   stays as it is; and that I can choose another drive or folder, or restore the newer one into an empty library.
+- `BAK-6.14` A backup never removes a file that the library should have and doesn't: the `video.mp4` or the
+  `preview.mp4` of a video that isn't a link only, or the `thumb.jpg` of any video. So a file that a restore couldn't
+  read (BAK-4.13) stays as it is in the backup, on every drive, until the library has that file again (downloaded, or
+  made again); only then does the next backup put the new one in its place, like any changed file (BAK-2.1). What I
+  delete still leaves the backup as before (BAK-6.2, BAK-6.3).
 - Note: "newer" goes by the dates the Mac wrote in the backups, until they are numbered (#65). A library restored with
   1.3.0 or 1.3.1 doesn't know which backup it came from, so BAK-6.12 starts with the first restore after this change.
