@@ -348,6 +348,8 @@ export function createBackupService(ctx: AppContext) {
       if (!sc) throw new Error(`The copy of videos/${id}/video.json can't be read`);
       const hasFile = existsSync(join(dir, 'video.mp4'));
       db.tx(() => {
+        // This database may have given it up before the restore.
+        if (hasFile) db.run('DELETE FROM purged_files WHERE video_id = ?', id);
         db.run(
           `INSERT INTO videos (id, kind, status, title, notes, song_title, song_artist, source_url, source_site, source_key,
             source_title, source_channel, source_upload_date, source_description, recorded_at, duration_ms, width, height, fps,
@@ -442,8 +444,6 @@ export function createBackupService(ctx: AppContext) {
     const lost = missing('video.mp4');
     const noThumb = missing('thumb.jpg');
     const noPreview = missing('preview.mp4');
-    // No picture, and a next version that no browser has kept from before the restore (`nextVersion`).
-    const none = -Math.floor(now().getTime() / 1000);
     for (const id of ids) {
       let makePictures = noThumb.has(id) || noPreview.has(id);
       if (lost.has(id)) {
@@ -457,9 +457,18 @@ export function createBackupService(ctx: AppContext) {
           "DELETE FROM purged_files WHERE video_id IN (SELECT id FROM videos WHERE id = ? AND kind = 'local')",
           id,
         );
+        // Nor does an older file of it, kept in the trash of the library backed up, say anything about this one.
+        ctx.db.run(
+          "DELETE FROM trash_items WHERE kind = 'file' AND video_id IN (SELECT id FROM videos WHERE id = ? AND kind = 'local')",
+          id,
+        );
       } else if (existsSync(ctx.paths.videoFile(id))) {
+        // Also one that became a link while its file was missing, but not one I kept as a link.
         const back = ctx.db.run(
-          "UPDATE videos SET status = 'ready', error = NULL, has_file = 1, file_size = ? WHERE id = ? AND kind = 'local' AND has_file = 0 AND duration_ms IS NOT NULL",
+          `UPDATE videos SET kind = 'local', status = 'ready', error = NULL, has_file = 1, file_size = ?
+           WHERE id = ? AND has_file = 0 AND duration_ms IS NOT NULL AND (kind = 'local' OR (
+             id NOT IN (SELECT video_id FROM purged_files)
+             AND id NOT IN (SELECT video_id FROM trash_items WHERE kind = 'file')))`,
           statSync(ctx.paths.videoFile(id)).size,
           id,
         ).changes;
@@ -468,17 +477,15 @@ export function createBackupService(ctx: AppContext) {
       // A picture that's there shows, also one that an earlier restore couldn't read; one that couldn't be read doesn't.
       const thumb = existsSync(ctx.paths.thumb(id));
       const preview = existsSync(ctx.paths.preview(id));
-      if (thumb)
-        ctx.db.run('UPDATE videos SET thumb_version = MAX(ABS(thumb_version), 1) WHERE id = ?', id);
-      else if (noThumb.has(id))
-        ctx.db.run('UPDATE videos SET thumb_version = ? WHERE id = ?', none, id);
-      if (preview)
-        ctx.db.run(
-          'UPDATE videos SET preview_version = MAX(ABS(preview_version), 1) WHERE id = ?',
-          id,
-        );
-      else if (noPreview.has(id))
-        ctx.db.run('UPDATE videos SET preview_version = ? WHERE id = ?', none, id);
+      const v = ctx.services.videos.require(id);
+      const version = (old: number, there: boolean, unread: boolean) =>
+        there && old === 0 ? ctx.services.videos.nextPictureVersion(0) : unread ? 0 : old;
+      ctx.db.run(
+        'UPDATE videos SET thumb_version = ?, preview_version = ? WHERE id = ?',
+        version(v.thumb_version, thumb, noThumb.has(id)),
+        version(v.preview_version, preview, noPreview.has(id)),
+        id,
+      );
       if (!makePictures || (thumb && preview)) continue;
       const canMake = ctx.db.get(
         "SELECT 1 FROM videos WHERE id = ? AND kind = 'local' AND has_file = 1 AND duration_ms IS NOT NULL",
@@ -596,8 +603,17 @@ export function createBackupService(ctx: AppContext) {
         adds(join(dest, f));
         const copied = copyFromDrive(s, join(dest, f), answers);
         if (f === 'video.mp4' && existsSync(join(dest, f))) videoFiles++;
-        // One that was already here, from before this library's database was lost, does as well.
-        if (copied || existsSync(join(dest, f))) continue;
+        if (copied) continue;
+        // One that was already here, from before this library's database was lost, does as well. The next backup writes it
+        // to the drive again, where the bad one may have the same size and time.
+        if (existsSync(join(dest, f))) {
+          utimesSync(join(dest, f), now(), now());
+          ctx.log.warn(
+            { file: `videos/${id}/${f}` },
+            "restore: the drive can't read this file; the library already had it",
+          );
+          continue;
+        }
         // Its details would be lost, and a later try may read them (BAK-4.12).
         if (f === 'video.json') throw new Error(`The drive can't read videos/${id}/video.json`);
         notCopied.push({ id, file: f });

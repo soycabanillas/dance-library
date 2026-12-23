@@ -13,12 +13,16 @@ import {
 } from '../domain/shrink.ts';
 import { badRequest, conflict } from '../errors.ts';
 import { newVideoId } from '../paths.ts';
-import type { ClipPart } from '../../shared/types.ts';
+import { FILE_NOT_RESTORED, type ClipPart } from '../../shared/types.ts';
 import type { SourceSite } from '../../shared/source-url.ts';
 import type { JobControl, JobRow } from './queue.ts';
-import { nextVersion } from './video-rows.ts';
 
-export interface TranscodePayload {
+/** `notRestored`: a restore couldn't read the video's file, and it stays so until this work succeeds (BAK-4.16). */
+export interface DownloadPayload {
+  notRestored?: boolean;
+}
+
+export interface TranscodePayload extends DownloadPayload {
   input: string;
   deleteInput: boolean;
 }
@@ -45,7 +49,7 @@ export function createProcessingService(ctx: AppContext) {
     await media().extractFrame(ctx.paths.videoFile(id), timeMs, ctx.paths.thumb(id), THUMB_SIDE);
     const v = videos().require(id);
     videos().patch(id, {
-      thumb_version: nextVersion(v.thumb_version),
+      thumb_version: videos().nextPictureVersion(v.thumb_version),
       thumb_time_ms: Math.round(timeMs),
     });
   }
@@ -54,7 +58,7 @@ export function createProcessingService(ctx: AppContext) {
     await media().makePreview(ctx.paths.videoFile(id), ctx.paths.preview(id), startMs, durationMs);
     const v = videos().require(id);
     videos().patch(id, {
-      preview_version: nextVersion(v.preview_version),
+      preview_version: videos().nextPictureVersion(v.preview_version),
       preview_start_ms: startMs,
       preview_duration_ms: durationMs,
     });
@@ -64,8 +68,12 @@ export function createProcessingService(ctx: AppContext) {
     if (!job.video_id) return;
     const v = videos().get(job.video_id);
     if (!v) return;
-    // A linked video whose download failed stays a usable link.
-    if (job.type === 'download' && v.kind === 'linked') {
+    const { notRestored } = JSON.parse(job.payload) as DownloadPayload;
+    if (notRestored && v.kind === 'local' && !v.has_file) {
+      // Its page still says so and offers the download. The Queue says what went wrong.
+      videos().patch(v.id, { status: 'error', error: FILE_NOT_RESTORED });
+      // A linked video whose download failed stays a usable link.
+    } else if (job.type === 'download' && v.kind === 'linked') {
       videos().patch(v.id, { status: 'linked', error: message });
     } else if (job.type === 'preview' || job.type === 'link-thumb') {
       videos().patch(v.id, { error: message });
@@ -94,9 +102,11 @@ export function createProcessingService(ctx: AppContext) {
         ),
     );
     videos().patch(v.id, { status: 'processing' });
+    const { notRestored } = ctl.payload<DownloadPayload>();
     ctx.services.queue.enqueue('transcode', v.id, {
       input: file,
       deleteInput: true,
+      ...(notRestored ? { notRestored } : {}),
     } satisfies TranscodePayload);
     return file;
   }
@@ -168,7 +178,7 @@ export function createProcessingService(ctx: AppContext) {
       mkdirSync(ctx.paths.videoDir(v.id), { recursive: true });
       await media().extractFrame(raw, 0, ctx.paths.thumb(v.id), LINK_THUMB_SIDE);
       const cur = videos().require(v.id);
-      videos().patch(v.id, { thumb_version: nextVersion(cur.thumb_version) });
+      videos().patch(v.id, { thumb_version: videos().nextPictureVersion(cur.thumb_version) });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -375,7 +385,10 @@ export function createProcessingService(ctx: AppContext) {
       );
       if (pending) throw conflict('Download already queued');
       videos().patch(id, { status: 'pending', error: null });
-      return ctx.services.queue.enqueue('download', id);
+      const notRestored = v.error === FILE_NOT_RESTORED;
+      return ctx.services.queue.enqueue('download', id, {
+        ...(notRestored ? { notRestored } : {}),
+      } satisfies DownloadPayload);
     },
   };
   return service;

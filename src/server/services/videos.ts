@@ -14,7 +14,7 @@ import type {
   VideoPage,
   VideoQuery,
 } from '../../shared/types.ts';
-import { mediaUrls, toCard, type NewVideo, type VideoRow } from './video-rows.ts';
+import { mediaUrls, nextVersion, toCard, type NewVideo, type VideoRow } from './video-rows.ts';
 
 export interface DetailsPatch {
   title?: string;
@@ -81,6 +81,12 @@ export function createVideosService(ctx: AppContext) {
   }
 
   const service = {
+    /** The version of the next thumbnail or preview of a video that has this one (`nextVersion`). */
+    nextPictureVersion(version: number): number {
+      const restored = ctx.services.settings.get('library.restored');
+      return nextVersion(version, { restored, now: ctx.adapters.clock.now() });
+    },
+
     get(id: string): VideoRow | undefined {
       return ctx.db.get<VideoRow>('SELECT * FROM videos WHERE id = ?', id);
     },

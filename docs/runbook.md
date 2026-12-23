@@ -147,15 +147,15 @@ Skill: `/dl-rollback`. The new version misbehaves and you want the previous one 
 
 1. `npm run rollback -- --dry-run` shows the plan: from which version to which, and whether a database change
    (migration) came with the new version.
-2. No migration: Claude rolls back at once (`npm run rollback`). Nothing is lost.
-3. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
+2. Before going back to a version before 1.5.0: if a restore listed files that the backup drive couldn't read, unplug that
+   drive now and keep it unplugged until 1.5.0 or later runs again. The older version's next backup would delete them.
+3. No migration: Claude rolls back at once (`npm run rollback`). Nothing is lost.
+4. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
    before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current
    database keeps them.
-4. The app restarts on the older version and is health-checked. `main` doesn't change: the fix comes as a new
+5. The app restarts on the older version and is health-checked. `main` doesn't change: the fix comes as a new
    version through `/dl-fix-bug`, and its deploy moves forward again. A version before 1.2.0 may not start after
    the next Mac restart (its login item writes into the library, MAC-1); `/dl-troubleshoot` brings it back.
-5. Before going back to a version before 1.5.0: if a restore listed files that the backup drive couldn't read, unplug that
-   drive first and keep it unplugged until 1.5.0 or later runs again. The older version's next backup would delete them.
 
 ### Clean up
 

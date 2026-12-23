@@ -44,11 +44,12 @@ export interface VideoRow {
 }
 
 /**
- * The version of a new thumbnail or preview, which is part of its address: browsers keep each address for good. A
- * negative one means that there's no picture now, and which number was used last.
+ * The version of a new thumbnail or preview, which is part of its address: browsers keep each address for good. 0 means
+ * that there's no picture, and in a restored library not which numbers were used before, so its first one is the time.
  */
-export function nextVersion(version: number): number {
-  return Math.abs(version) + 1;
+export function nextVersion(version: number, library: { restored: boolean; now: Date }): number {
+  if (version > 0 || !library.restored) return version + 1;
+  return Math.floor(library.now.getTime() / 1000);
 }
 
 export function mediaUrls(r: VideoRow): {
