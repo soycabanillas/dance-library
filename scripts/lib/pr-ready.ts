@@ -201,7 +201,7 @@ export function leftForLaterProblem(body: string): string | null {
   if (section.again)
     return `The description has the "${LATER_HEADING}" heading more than once, and only the first section is read: keep one.`;
   if (releasedIssues(section.raw).length > 0)
-    return `A line of ${where} starts with "Issue:", and the deploy would close that issue as released: ${how}.`;
+    return `A line of ${where} starts with "Issue: #<number>", and the deploy would close that issue as released: ${how}.`;
   const text = section.text;
   if (text.trim() === '') return `${where[0]!.toUpperCase()}${where.slice(1)} is empty: ${how}.`;
   if (!/^nothing\.?$/i.test(text.trim())) {

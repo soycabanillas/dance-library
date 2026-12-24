@@ -65,9 +65,10 @@ skill has the prefix and is named in `docs/runbook.md`, and that the runbook nam
 - `/dl-new-feature 12` or `/dl-fix-bug 15` starts from issue #12 or #15: Claude reads it with `gh issue view`.
 - The PR description says `Issue: #12` (not "Closes", so merging alone doesn't close it). The deploy closes the
   issue with a comment naming the release. It reads only the numbers listed right after `Issue:` or `Issues:`
-  (`Issues: #12, #15`), not those in the text after them, and never closes a pull request. A PR whose description or linked issues would make GitHub close an issue
-  is refused at the merge: a closing word such as "fixes" before a number counts even inside a quoted example, so
-  write none, in the title either (§ 11, note 5 says what the check can't see).
+  (`Issues: #12, #15`), not those in the text after them, and never closes a pull request. A PR whose description
+  or linked issues would make GitHub close an issue is refused at the merge: a closing word such as "fixes" before a
+  number counts even inside a quoted example, so write none, in the title either (§ 11, note 5 says what the check
+  can't see).
 - An issue may contain personal details you typed on the phone. Claude never copies those into the repository or
   the PR (§ 10).
 - What a review leaves (§ 6 › What happens to the findings) goes into an issue before the merge gate: one per PR,
@@ -399,7 +400,7 @@ asks you to allow the merge.
 - **"Left for later"** in the description says "Nothing", or is a list whose every entry names an issue
   (`- #12: what it holds`): § 6 › What happens to the findings. Without that section, with its heading twice, with
   an entry that names none, or with a line that isn't a list entry, the merge is refused. These issues stay open, so
-  the deploy must not close them: a line that starts with `Issue:` may not stand in that section, a comment
+  the deploy must not close them: a line that starts with `Issue: #12` may not stand in that section, a comment
   included. The check reads that section's words and nothing else:
   - it can't tell whether a number is an issue or an open one, nor read a sub-entry apart from the entry above it;
   - it doesn't compare the section with the review section's `Later: #12` answers, nor with an `Issue:` line

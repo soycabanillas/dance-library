@@ -180,7 +180,7 @@ rules reviewer can check each "Not fixed" reason against the code.
     answer>** (for one they said to leave as it is). "No findings" when there were none.
 - Fill in `## Left for later`: "Nothing.", or a list with one entry per issue (`- #12: what it holds`). The merge
   check refuses an entry that names no issue, a line that isn't a list entry, a line of that section that starts
-  with `Issue:`, and a description with that heading twice. It reads that section only, so two things are yours to
+  with `Issue: #12`, and a description with that heading twice. It reads that section only, so two things are yours to
   check by reading the description once more:
   - every issue of a **Later: #…** answer above has its entry, and "Nothing." stands only when there is no such
     answer;

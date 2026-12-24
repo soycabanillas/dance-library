@@ -181,6 +181,18 @@ export function releasedIssues(messages: string): number[] {
   return [...found].sort((a, b) => a - b);
 }
 
+/** What `gh issue view --json state,url` answered; null when it failed or isn't that. */
+function issueView(json: string | null): { state: string; url: string } | null {
+  try {
+    const view = JSON.parse(json ?? 'null') as { state?: unknown; url?: unknown } | null;
+    return typeof view?.state === 'string' && typeof view.url === 'string'
+      ? { state: view.state, url: view.url }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Closes the open issues among `numbers` as released in `tag`, and says what it did. `gh` runs the GitHub CLI and
  * returns its output, or null when it fails. GitHub numbers issues and pull requests together and
@@ -193,12 +205,12 @@ export function closeReleasedIssues(
 ): string[] {
   const lines: string[] = [];
   for (const n of numbers) {
-    const json = gh('issue', 'view', String(n), '--json', 'state,url');
-    if (json === null) {
+    const view = issueView(gh('issue', 'view', String(n), '--json', 'state,url'));
+    if (view === null) {
       lines.push(`! could not read #${n}: not closed`);
       continue;
     }
-    const { state, url } = JSON.parse(json) as { state: string; url: string };
+    const { state, url } = view;
     if (!url.includes('/issues/')) lines.push(`! #${n} is a pull request: left as it is`);
     else if (state === 'OPEN') {
       const closed = gh('issue', 'close', String(n), '--comment', `Released in ${tag}.`);

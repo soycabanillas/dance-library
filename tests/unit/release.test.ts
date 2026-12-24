@@ -206,6 +206,14 @@ describe('deploy and rollback helpers', () => {
     ]);
   });
 
+  it('goes on to the next issue when gh answers with something that is not JSON', () => {
+    const lines = closeReleasedIssues([1, 2], 'v1.2.3', (...args) => {
+      if (args[1] !== 'view') return '';
+      return args[2] === '1' ? '' : '{"state":"OPEN","url":"https://github.com/o/r/issues/2"}';
+    });
+    expect(lines).toEqual(['! could not read #1: not closed', 'closed #2']);
+  });
+
   it('says so when an issue could not be closed', () => {
     const lines = closeReleasedIssues([1], 'v1.2.3', (...args) =>
       args[1] === 'view' ? '{"state":"OPEN","url":"https://github.com/o/r/issues/1"}' : null,
