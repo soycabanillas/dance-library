@@ -50,27 +50,32 @@ function isSafeEmail(local: string, domain: string): boolean {
   return false;
 }
 
+// Most start and end at anything that isn't a letter or a digit, not at a `\b`: for that a `_` is a letter too, and
+// `backup_tail…` would hide the name.
 export const RULES: readonly Rule[] = [
   {
     name: 'Tailscale name',
-    re: /\b[a-z0-9-]+\.([a-z0-9-]+)\.ts\.net\b/gi,
+    re: /(?<![a-z0-9])[a-z0-9-]+\.([a-z0-9-]+)\.ts\.net(?![a-z0-9])/gi,
     allow: (m) => PLACEHOLDER_TAILNETS.has(m[1]!.toLowerCase()),
   },
-  { name: 'Tailscale tailnet', re: /\btail[0-9a-f]{5,}\b/gi },
+  { name: 'Tailscale tailnet', re: /(?<![a-z0-9])tail[0-9a-f]{5,}(?![a-z0-9])/gi },
   {
     name: 'email address',
-    re: /\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b/g,
+    re: /\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![A-Za-z0-9])/g,
     allow: (m) => isSafeEmail(m[1]!, m[2]!),
   },
-  { name: 'GitHub token', re: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})/g },
-  { name: 'Anthropic key', re: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
-  { name: 'AWS key', re: /\bAKIA[0-9A-Z]{16}\b/g },
-  { name: 'Google key', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  { name: 'Slack token', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
+  {
+    name: 'GitHub token',
+    re: /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})/g,
+  },
+  { name: 'Anthropic key', re: /(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{20,}/g },
+  { name: 'AWS key', re: /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g },
+  { name: 'Google key', re: /(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9])/g },
+  { name: 'Slack token', re: /(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g },
   { name: 'private key', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: 'cookie value',
-    re: /\b(?:sessionid|ds_user_id|csrftoken|SAPISID|APISID|LOGIN_INFO|__Secure-[0-9A-Za-z]*PSID[A-Za-z]*)\b["']?\s*[=:\t,]\s*["']?[A-Za-z0-9%._:/+-]{20,}/g,
+    re: /(?<![A-Za-z0-9])(?:sessionid|ds_user_id|csrftoken|SAPISID|APISID|LOGIN_INFO|__Secure-[0-9A-Za-z]*PSID[A-Za-z]*)\b["']?\s*[=:\t,]\s*["']?[A-Za-z0-9%._:/+-]{20,}/g,
   },
   {
     name: 'cookie file line',
@@ -88,13 +93,22 @@ function mask(s: string): string {
   return s.length <= 4 ? '…' : `${s.slice(0, 3)}…(${s.length})`;
 }
 
-/** Reads the private denylist: one term per line, `#` comments, blank lines ignored, terms of 3+ characters. */
-export function parseDenylist(text: string): string[] {
-  return text
+/** Before a term of the private denylist that isn't looked for in files' names: an ordinary one of the repository has it. */
+export const TEXT_ONLY = 'text only: ';
+
+const denylistLines = (text: string) =>
+  text
     .split('\n')
     .map((l) => l.trim())
-    .filter((l) => l.length >= 3 && !l.startsWith('#'));
-}
+    .filter((l) => l.replace(TEXT_ONLY, '').length >= 3 && !l.startsWith('#'));
+
+/** Reads the private denylist: one term per line, `#` comments, blank lines ignored, terms of 3+ characters. */
+export const parseDenylist = (text: string): string[] =>
+  denylistLines(text).map((l) => (l.startsWith(TEXT_ONLY) ? l.slice(TEXT_ONLY.length).trim() : l));
+
+/** The same for files' names (`scanNames`): with '' for each `TEXT_ONLY` term, so the others keep their numbers. */
+export const parseNameDenylist = (text: string): string[] =>
+  denylistLines(text).map((l) => (l.startsWith(TEXT_ONLY) ? '' : l));
 
 /**
  * Text as it's compared: without the characters nobody sees (soft hyphens, zero-width spaces, direction marks, emoji
@@ -198,8 +212,9 @@ export function scanLines(
       }
     }
     const lower = comparable(text);
-    for (let i = 0; i < terms.length; i++)
-      if (lower.includes(terms[i]!)) add(n, 'private denylist', `${i}`, `term #${i + 1}`);
+    terms.forEach((term, i) => {
+      if (term && lower.includes(term)) add(n, 'private denylist', `${i}`, `term #${i + 1}`);
+    });
   }
   return findings;
 }
@@ -211,9 +226,20 @@ const lineReadings = (n: number, line: string) =>
 /** A term or a file's name with each run of spaces, `-` and `_` as one space: names often have those for a space. */
 const spaced = (text: string) => comparable(text).replace(/[ _-]+/g, ' ');
 
-/** What a file's name holds: the whole path, as line 0. The private terms are looked for as written and `spaced`. */
+/** The ends of ordinary files' names, which look like an address's with an `@` before them: `icon@2x.min.js`. */
+const FILE_ENDS =
+  /(?:\.(?:avif|css|d|gif|html|ico|jpe?g|js|json|map|md|min|mjs|mp4|pdf|png|spec|svg|test|ts|tsx|txt|webp|xml))+(?=\/|$)/gi;
+
+/**
+ * What a file's name holds: the whole path, as line 0. The private terms are looked for as written and `spaced`, and
+ * email addresses without the file's ending.
+ */
 function nameFindings(path: string, denylist: readonly string[]): Finding[] {
-  const found = scanLines(path, lineReadings(0, path), denylist);
+  if (SELF_FILES.includes(path)) return [];
+  const isEmail = (f: Finding) => f.rule === 'email address';
+  const scan = (text: string) => scanLines(path, lineReadings(0, text), denylist);
+  const hasEmail = scan(path.replace(FILE_ENDS, '')).some(isEmail);
+  const found = scan(path).filter((f) => hasEmail || !isEmail(f));
   const readings = addressReadings(path).map((text) => spaced(` ${text} `));
   denylist.forEach((term, i) => {
     const hint = `term #${i + 1}`;

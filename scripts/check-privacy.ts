@@ -21,6 +21,7 @@ import { join, resolve } from 'node:path';
 import {
   formatFindings,
   parseDenylist,
+  parseNameDenylist,
   scanDiff,
   scanNames,
   scanPage,
@@ -81,13 +82,15 @@ const denylistFile = join(
   'info',
   'privacy-denylist',
 );
-const denylist = existsSync(denylistFile) ? parseDenylist(readFileSync(denylistFile, 'utf8')) : [];
+const denylistText = existsSync(denylistFile) ? readFileSync(denylistFile, 'utf8') : '';
+const denylist = parseDenylist(denylistText);
+const nameDenylist = parseNameDenylist(denylistText);
 
 let findings: Finding[] = [];
 let scanned: string;
 if (mode === 'staged') {
   findings = [
-    ...scanNames(paths(git(['diff', '--cached', ...NEW_NAMES])), denylist),
+    ...scanNames(paths(git(['diff', '--cached', ...NEW_NAMES])), nameDenylist),
     ...scanDiff(git(['diff', '--cached', ...DIFF]), denylist),
   ];
   scanned = 'staged changes';
@@ -101,7 +104,7 @@ if (mode === 'staged') {
     const message = git(['log', '-1', '--format=%B', c]);
     findings.push(...scanText(`${short} (message)`, message, denylist));
     const names = paths(git(['show', '--format=', ...NEW_NAMES, c]));
-    findings.push(...scanNames(names, denylist, `${short}:`));
+    findings.push(...scanNames(names, nameDenylist, `${short}:`));
     const patch = git(['show', '--format=', ...DIFF, c]);
     findings.push(...scanDiff(patch, denylist, `${short}:`));
   }
@@ -137,7 +140,7 @@ if (mode === 'staged') {
     );
 } else {
   const files = paths(git(['ls-files', '-z']));
-  findings.push(...scanNames(files, denylist));
+  findings.push(...scanNames(files, nameDenylist));
   for (const f of files) {
     if (!existsSync(f)) continue;
     const buf = readFileSync(f);

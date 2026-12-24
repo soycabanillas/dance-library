@@ -13,12 +13,14 @@ import {
   formatFindings,
   mergeDenylist,
   parseDenylist,
+  parseNameDenylist,
   scanDiff,
   scanNames,
   scanPage,
   scanText,
   SELF_FILES,
   termsInNames,
+  TEXT_ONLY,
 } from '../../scripts/lib/privacy.ts';
 
 const rules = (text: string, denylist: string[] = []) =>
@@ -60,6 +62,42 @@ describe('privacy patterns', () => {
     );
     expect(rules('Instagram counts as signed in when `sessionid` is present.')).toEqual([]);
     expect(rules("name: 'sessionid', value: 'ig-value'")).toEqual([]);
+  });
+
+  it('finds a name or a token next to a low line, in a text and in the name of a file', () => {
+    const token = `ghp_${'a1B2'.repeat(9)}`;
+    for (const [text, rule] of [
+      ['status_tail9f3c2a.json', 'Tailscale tailnet'],
+      ['tail9f3c2a_status', 'Tailscale tailnet'],
+      ['my_studio-mac.cat-crocodile.ts.net_x', 'Tailscale name'],
+      [`token_${token}.txt`, 'GitHub token'],
+      [`x_sk-ant-api03-${'x'.repeat(30)}`, 'Anthropic key'],
+      [`x_AKIA${'A1'.repeat(8)}_y`, 'AWS key'],
+      [`x_AIza${'a1B2c'.repeat(7)}_y`, 'Google key'],
+      ['x_xoxb-1234567890ab', 'Slack token'],
+      ['x_sessionid=12345678%3AabcdefGHIJKLmnop', 'cookie value'],
+      ['someone.real@gmail.com_x', 'email address'],
+    ] as const) {
+      expect(rules(text), text).toEqual([rule]);
+      expect(
+        scanNames([`docs/${text}`]).map((f) => f.rule),
+        text,
+      ).toEqual([rule]);
+    }
+    expect(rules('my_mac.tail1234.ts.net_x, detail12345, x_git@github.com')).toEqual([
+      'email address',
+    ]);
+    // Other text around an address that is let through doesn't make it one.
+    expect(rules('...git@github.com, -noreply@anthropic.com')).toEqual([]);
+  });
+
+  it("doesn't take the name of a picture or a script with an @ for an email address", () => {
+    for (const path of ['public/icon@2x.png', 'a/home@pixel.png', 'a/icon@2x.min.js', 'a@b.d.ts'])
+      expect(scanNames([path]), path).toEqual([]);
+    for (const path of ['someone.real@gmail.com', 'someone.real@gmail.com.txt'])
+      expect(scanNames([`a/${path}`]), path).toMatchObject([
+        { file: `a/…(${path.length})`, rule: 'email address' },
+      ]);
   });
 
   it('matches private denylist terms case-insensitively, without printing them', () => {
@@ -473,6 +511,8 @@ describe('privacy patterns', () => {
       ['Lindy–Friends.md', 'Lindy Friends'],
     ] as const)
       expect(holds(path, term), `${path}: ${term}`).toBe(1);
+    // The files the check doesn't read, as they hold its patterns.
+    expect(holds(SELF_FILES[0]!, 'lib/privacy')).toBe(0);
     // A term of nothing but dashes isn't every name's.
     expect(holds('docs/a b.md', '---')).toBe(0);
     expect(names('docs/some.one@gmail.com.txt')).toEqual([
@@ -516,7 +556,10 @@ describe('privacy patterns', () => {
       // Settings of the user's git that change how a diff names its files.
       git('config', 'diff.mnemonicPrefix', 'true');
       mkdirSync(join(d, '.git/info'), { recursive: true });
-      writeFileSync(join(d, '.git/info/privacy-denylist'), 'Lindy Friends\nCanción\n');
+      writeFileSync(
+        join(d, '.git/info/privacy-denylist'),
+        `Lindy Friends\nCanción\n${TEXT_ONLY}a.md\n`,
+      );
       mkdirSync(join(d, 'docs'));
       writeFileSync(join(d, 'docs/a.md'), 'fine\nand more\n');
       git('add', '-A');
@@ -577,6 +620,18 @@ describe('refreshing the private denylist', () => {
       'studio-mac',
       'tail9f3c2a',
     ]);
+  });
+
+  it('looks for a term marked "text only" in texts and not in the names of files', () => {
+    const list = `Swing Drills\n${TEXT_ONLY}Test Media\nLindy Friends\n`;
+    const [terms, forNames] = [parseDenylist(list), parseNameDenylist(list)];
+    expect(terms).toEqual(['Swing Drills', 'Test Media', 'Lindy Friends']);
+    expect(scanText('a.md', 'my test media', terms)).toMatchObject([{ hint: 'term #2' }]);
+    // The others keep their numbers.
+    expect(scanNames(['src/test-media.ts', 'docs/lindy-friends.md'], forNames)).toMatchObject([
+      { file: 'docs/…(16)', hint: 'term #3' },
+    ]);
+    expect(scanText('a.md', 'fine', forNames)).toEqual([]);
   });
 
   it("finds the terms the repository's file names already hold, as the check reads them", () => {
