@@ -147,11 +147,13 @@ Skill: `/dl-rollback`. The new version misbehaves and you want the previous one 
 
 1. `npm run rollback -- --dry-run` shows the plan: from which version to which, and whether a database change
    (migration) came with the new version.
-2. No migration: Claude rolls back at once (`npm run rollback`). Nothing is lost.
-3. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
+2. Before going back to a version before 1.5.0: if a restore listed files that the backup drive couldn't read, unplug that
+   drive now and keep it unplugged until 1.5.0 or later runs again. The older version's next backup would delete them.
+3. No migration: Claude rolls back at once (`npm run rollback`). Nothing is lost.
+4. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
    before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current
    database keeps them.
-4. The app restarts on the older version and is health-checked. `main` doesn't change: the fix comes as a new
+5. The app restarts on the older version and is health-checked. `main` doesn't change: the fix comes as a new
    version through `/dl-fix-bug`, and its deploy moves forward again. A version before 1.2.0 may not start after
    the next Mac restart (its login item writes into the library, MAC-1); `/dl-troubleshoot` brings it back.
 
@@ -265,8 +267,12 @@ Skill: `/dl-restore-library`. Claude asks before replacing anything, and copies 
   Restore, or `node scripts/restore.ts --from "<backup folder>" --to "<library>"` with the app stopped.
   The restored library is a new one that goes on with that backup; the old Mac can't use it any more. A restore doesn't choose the backup drive: if you hadn't chosen it, do it afterwards.
 - **A damaged backup:** without its database, the library is rebuilt from the `video.json` files. Settings lists the folders
-  of the videos whose file is missing or damaged. Put their `video.mp4` in the Inbox to add them again; their title, tags and
-  notes are lost. If the drive fails to read a file, the restore fails and the library stays empty: try again.
+  of the videos whose `video.json` is missing or damaged. Put their `video.mp4` in the Inbox to add them again; their
+  title, tags and notes are lost.
+- **A drive that can't read some files:** everything else is restored, and Settings lists the files. A video without its
+  file shows "Error": if it has a link, download it again from its page. The file stays in the backup, and a later restore
+  tries it again. If the drive was unplugged, or fails to read a `video.json` that is needed, the restore fails and the
+  library stays empty: try again.
 - **Undo a deploy's database changes:** `/dl-rollback` uses the copy made before the deploy.
 - **A new Mac:** Homebrew tools, `gh repo clone`, `sh scripts/setup-clone.sh`, `npm ci`, **restore the library first**,
   `sh scripts/launchd/install-login-item.sh`, then choose the backup drive in Settings › Backup. Then Tailscale and

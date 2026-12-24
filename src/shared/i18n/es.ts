@@ -164,6 +164,8 @@ export const es: Record<MessageKey, string> = {
   'video.deleteConfirm': '¿Mover este vídeo a la papelera?',
   'video.cutClips': 'Cortar clips',
   'video.notReady': 'Este vídeo aún no está listo ({status}).',
+  'video.fileNotRestored':
+    'El disco de copia no pudo leer el archivo de este vídeo al restaurar la biblioteca. El archivo sigue en la copia.',
   'video.linkedHelp':
     'Esto es solo un enlace. Ábrelo en el navegador o descárgalo para practicar aquí.',
   'video.size': 'Tamaño del archivo',
@@ -316,6 +318,11 @@ export const es: Record<MessageKey, string> = {
   'settings.leftOutFolders': 'Siguen en la copia, en estas carpetas:',
   'settings.leftOutHelp':
     'Para añadirlos otra vez, pon sus archivos video.mp4 en la carpeta Bandeja. Sus datos (título, etiquetas, notas) se han perdido.',
+  'settings.notCopied':
+    'Archivos que el disco de copia no ha podido leer: {count}. Todo lo demás se ha restaurado.',
+  'settings.notCopiedFiles': 'Siguen en la copia:',
+  'settings.notCopiedHelp':
+    'Si un vídeo se ha quedado sin archivo y tiene enlace, abre su página y descárgalo otra vez. Las miniaturas y vistas previas que falten se vuelven a hacer a partir del vídeo.',
 
   'header.backupWarning': 'Sin copia desde hace 7 días',
 

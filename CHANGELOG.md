@@ -3,6 +3,24 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.5.0] - 2026-12-23
+
+### Changed
+
+- When the backup drive can't read one video, thumbnail or preview, a restore no longer fails as a whole: everything else
+  is restored, and Settings lists the files that are missing. A video without its file stays in the library with its
+  details; if it has a link, its page has a button to download it again. Missing thumbnails and previews are made again
+  (BAK-4).
+- A backup no longer removes a file only because the library is missing it, so a file that couldn't be read stays on the
+  drive (BAK-6).
+
+### Fixed
+
+- A library restored from a backup no longer gets stuck when its first backup to a drive with an old, empty backup is cut
+  short (BAK-6).
+- After a restore, the file of a video kept as a link only is in the Trash again: it can be put back, and once it's
+  deleted there it also leaves the library and the backup (BAK-6).
+
 ## [1.4.0] - 2026-12-22
 
 ### Added

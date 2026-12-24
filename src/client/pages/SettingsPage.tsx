@@ -3,6 +3,7 @@ import type {
   BackupRefusal,
   CollectionSettings,
   LanguageSetting,
+  NotCopiedFile,
   Quality,
   Settings,
   SignInBrowser,
@@ -28,6 +29,8 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
   const [restores, setRestores] = useState(0);
   /** The videos the last restore couldn't read, shown until the page is left (BAK-4.12). */
   const [leftOut, setLeftOut] = useState<string[]>([]);
+  /** The files that the drive couldn't read in the last restore, shown as long (BAK-4.15). */
+  const [notCopied, setNotCopied] = useState<NotCopiedFile[]>([]);
   useInterval(() => void backup.reload(), 2000, backup.data?.running ?? false);
 
   if (!settings.data || !backup.data) return <p className="muted">{t('common.loading')}</p>;
@@ -72,6 +75,7 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
       const r = await api.restoreBackup(from);
       showToast(t('settings.restoreDone', { count: r.count }));
       setLeftOut(r.leftOut ?? []);
+      setNotCopied(r.notCopied ?? []);
       // The restored library brings its own settings (BAK-4.1) and may back up to the chosen drive now (BAK-4.7).
       const next = await api.settings();
       settings.setData(next);
@@ -227,6 +231,7 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
           />
         )}
         {leftOut.length > 0 && <LeftOut ids={leftOut} />}
+        {notCopied.length > 0 && <NotCopied files={notCopied} />}
         {volumes.data && volumes.data.length === 0 && (
           <p className="muted">{t('settings.noDrives')}</p>
         )}
@@ -391,6 +396,28 @@ function LeftOut({ ids }: { ids: string[] }) {
         ))}
       </ul>
       <p>{t('settings.leftOutHelp')}</p>
+    </div>
+  );
+}
+
+/** The files that the drive couldn't read in a restore, and what to do about them (BAK-4.15). */
+function NotCopied({ files }: { files: NotCopiedFile[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="warning backup-notice" data-testid="restore-not-copied">
+      <strong>{t('settings.notCopied', { count: files.length })}</strong>
+      <p>{t('settings.notCopiedFiles')}</p>
+      <ul>
+        {files.map((f) => (
+          <li key={`${f.id}/${f.file}`}>
+            {f.title}:{' '}
+            <code>
+              videos/{f.id}/{f.file}
+            </code>
+          </li>
+        ))}
+      </ul>
+      <p>{t('settings.notCopiedHelp')}</p>
     </div>
   );
 }

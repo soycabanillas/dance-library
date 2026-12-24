@@ -1,6 +1,6 @@
 # 0016 — Whose backup it is, and which deletions reach it
 
-- **Status:** accepted · 2026-12-22 (BAK-4, BAK-6; issue #62); extended in 1.4.0 (BAK-6.12)
+- **Status:** accepted · 2026-12-22 (BAK-4, BAK-6; issue #62); extended in 1.4.0 (BAK-6.12) and 1.5.0 (BAK-6.14)
 
 ## Context
 
@@ -34,6 +34,15 @@ A backup made the drive look like the library: it removed every video folder the
   that drive keeps both.
 - **A first backup says whose it is before it copies anything** (1.4.0), in a manifest without a format, which can't be
   restored yet. Cut short, it would otherwise look like a backup of unknown date, and a restored library would refuse it.
+- **A missing file isn't a deleted one** (1.5.0): a restore skips the files that the drive can't read, so the library may
+  lack a file whose only copy is in the backup. A backup used to remove what the library's folder didn't have. Now a
+  file is given up only when a video was kept as a link and its file left the trash, which is recorded (`purged_files`),
+  like the deletions above. The kind of the video isn't enough: a collection's "Add as link", a rebuild or the Trash can
+  make a link of a video that only lost its file. That a file is missing is recorded too (`videos.file_missing`, and
+  `fileMissing` in the `video.json`), because the video's status, error and kind change with what is tried next. Other
+  files I put in a video's folder have no column, so their names are kept (`library.missingFiles`) until they're back.
+- **A file fails alone only while the drive answers** (1.5.0): the manifest, read again after the failure, tells one bad
+  file from an unplugged drive, whose restore fails as a whole.
 
 ## Alternatives
 
@@ -46,6 +55,7 @@ A backup made the drive look like the library: it removed every video folder the
 ## Consequences
 
 - The manifest only gains two fields, so `formatVersion` stays 1 and the previous release restores new backups.
+- After a rollback to a release before 1.5.0, the next backup removes the files that a restore couldn't read.
 - After a rollback, the older release writes backups without the ID and with its old rule; the next backup of a newer one
   writes the ID again.
 - A folder no library claims stays on the drive: another library's, or a video purged before 1.3.0 that the drive hadn't

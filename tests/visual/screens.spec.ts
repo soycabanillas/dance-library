@@ -36,6 +36,29 @@ interface Screen {
    * set the table's column widths (a build at 12:41 PM is wider than one at 1:25 PM) and move the other rows.
    */
   hideValues?: (page: Page) => Locator[];
+  /**
+   * The page shows the size of a seeded video, once. ffmpeg makes the video on each run, and its size depends on how many
+   * processor cores the machine has, so the page is given a fixed one.
+   */
+  videoSize?: true;
+}
+
+const VIDEO_SIZE = '184 KB';
+
+/** Puts VIDEO_SIZE where the page shows a size in KB. Returns how many places had one. */
+function fixVideoSize(page: Page): Promise<number> {
+  return page.evaluate((size) => {
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let found = 0;
+    while (texts.nextNode()) {
+      const node = texts.currentNode;
+      node.nodeValue = (node.nodeValue ?? '').replace(/\d+(\.\d+)? KB/g, () => {
+        found++;
+        return size;
+      });
+    }
+    return found;
+  }, VIDEO_SIZE);
 }
 
 /** Waits until the screen has everything it shows: no request for half a second, every image drawn, the fonts. */
@@ -59,6 +82,7 @@ const SCREENS: Screen[] = [
     name: 'video',
     path: async (p) => `/#/video/${await videoId(p, 'Class recap with chapters')}`,
     ready: (p) => p.getByTestId('video-page'),
+    videoSize: true,
     mask: (p) => [p.locator('video')],
   },
   {
@@ -86,6 +110,7 @@ const SCREENS: Screen[] = [
     name: 'trash',
     path: '/#/trash',
     ready: (p) => p.getByTestId('trash-page').getByText('Shag footwork'),
+    videoSize: true,
   },
   { name: 'categories', path: '/#/categories', ready: (p) => p.getByTestId('categories-page') },
   { name: 'settings', path: '/#/settings', ready: (p) => p.getByTestId('settings-page') },
@@ -121,6 +146,7 @@ for (const screen of SCREENS) {
           if (cell.tagName === 'TD') cell.style.display = 'none';
       });
     }
+    if (screen.videoSize) expect(await fixVideoSize(page)).toBe(1);
     await expect(page).toHaveScreenshot(`${screen.name}.png`, {
       fullPage: true,
       mask: screen.mask?.(page) ?? [],
