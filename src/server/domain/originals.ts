@@ -5,10 +5,8 @@
 export interface KnownFile<V> {
   /** The IDs of every video it was imported into or was a duplicate of, in no particular order. Empty: never imported. */
   ids: string[];
-  /** The one of them that still exists, also in the trash. */
-  video: V | null;
-  /** That video has a job waiting, paused or running. */
-  hasJob: boolean;
+  /** The ones of them that still exist, also in the trash, and whether each has a job waiting, paused or running. */
+  videos: { video: V; hasJob: boolean }[];
   /** A clip without its file, cut from one of them. */
   clip: V | null;
 }
@@ -29,12 +27,14 @@ interface VideoFile {
 }
 
 export function destination<V extends VideoFile>(known: KnownFile<V>): Destination<V> {
-  const { ids, video, hasJob, clip } = known;
+  const { ids, videos, clip } = known;
   if (!ids.length) return { kind: 'new' };
-  if (video) {
-    if (video.kind === 'local' && !video.has_file && !hasJob) return { kind: 'back', video };
-    return { kind: 'duplicate', video, id: video.id };
-  }
+  // There can be several: until 1.6.0, two copies that arrived at the same moment became two videos.
+  const noFile = videos.filter((v) => !v.video.has_file);
+  const lost = noFile.find((v) => v.video.kind === 'local' && !v.hasJob);
+  if (lost) return { kind: 'back', video: lost.video };
+  const first = noFile[0] ?? videos[0];
+  if (first) return { kind: 'duplicate', video: first.video, id: first.video.id };
   if (clip) return { kind: 'again', clip };
   return { kind: 'duplicate', video: null, id: ids[0]! };
 }
@@ -51,6 +51,7 @@ export function missingFor<V>(to: Destination<V>): V | null {
 
 /** Whether two paths are one place on the Mac's disk, where capitals and how an accent is stored don't count (ADD-6.5). */
 export function samePlace(a: string, b: string): boolean {
-  const key = (path: string) => path.normalize('NFC').toLowerCase();
+  // Both ways, so that ß is SS and a final sigma is a sigma, as on that disk.
+  const key = (path: string) => path.normalize('NFC').toLowerCase().toUpperCase();
   return key(a) === key(b);
 }

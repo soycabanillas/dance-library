@@ -309,6 +309,35 @@ describe('the original of a video without its file', () => {
     expect((await removeAll(h)).removed).toBe(1);
   });
 
+  it('ADD-5.4, ADD-6.2: with two videos made from one file, the one without its file keeps both originals and gets it back', async () => {
+    const h = await harness();
+    const a = await importTestVideo(h, 'Class');
+    const file = copyOf(h, 'Class');
+    // Until 1.6.0, two copies that arrived at the same moment became two videos.
+    const [first] = h.ctx.db.all<{ hash: string }>('SELECT hash FROM originals');
+    h.ctx.db.run("UPDATE originals SET hash = 'other'");
+    const b = (await h.ctx.services.inbox.importFile(copyOf(h, 'Class', 'Copy.mp4')))!;
+    await h.drain();
+    h.ctx.db.run('UPDATE originals SET hash = ?', first!.hash);
+    expect(await originals(h)).toMatchObject([
+      { videoId: b, removable: true },
+      { videoId: a, removable: true },
+    ]);
+    lose(h, b);
+    const kept = { removable: false, usable: true, missing: { videoId: b } };
+    expect(await originals(h)).toMatchObject([kept, kept]);
+    expect((await removeAll(h)).removed).toBe(0);
+    await intoInbox(h, file);
+    await h.drain();
+    expect(await detail(h, b)).toMatchObject({ status: 'ready' });
+    expect(await total(h)).toBe(2);
+    expect(await originals(h)).toMatchObject([
+      { videoId: b, removable: true },
+      { videoId: b, removable: true },
+      { videoId: a, removable: true },
+    ]);
+  });
+
   it('ADD-6.4: "Use this file" works for an original recorded as a duplicate before, and only while the video needs it', async () => {
     const h = await harness();
     const id = await importTestVideo(h, 'Class');
@@ -430,7 +459,8 @@ describe('the original of a video without its file', () => {
     await put('Cla\u0301sico.mp4');
     const names = readdirSync(h.ctx.paths.originals).map((n) => n.normalize('NFC'));
     expect(names.sort()).toEqual(['Clásico (2).mp4', 'clásico (1).mp4']);
-    // Earlier versions did give the missing one's place to another.
+    // Earlier versions did give the missing one's place to another. This part only proves something on the Mac: on CI's
+    // Linux disk capitals count, so the first original's file isn't there at all.
     const taken = join(h.ctx.paths.originals, 'clásico.mp4');
     renameSync(join(h.ctx.paths.originals, 'clásico (1).mp4'), taken);
     h.ctx.db.run('UPDATE originals SET path = ? WHERE video_id = ?', taken, other);
@@ -497,13 +527,21 @@ describe('the original of a video without its file', () => {
     h.ctx.db.run("UPDATE jobs SET status = 'error', error = 'Disk full' WHERE video_id = ?", id);
     const [o] = await originals(h);
     const before = { video: await detail(h, id), jobs: jobs() };
-    const disk = vi.spyOn(h.ctx.services.sidecars, 'write').mockImplementation(() => {
-      throw new Error('ENOSPC: no space left on device');
-    });
+    const json = readFileSync(h.ctx.paths.sidecar(id), 'utf8');
+    // A full disk often shows only when the database saves, after everything else.
+    const { db } = h.ctx;
+    const tx = db.tx.bind(db);
+    const disk = vi.spyOn(db, 'tx').mockImplementationOnce((fn) =>
+      tx(() => {
+        fn();
+        throw new Error('database or disk is full');
+      }),
+    );
     await use(h, o!.id, 500);
     disk.mockRestore();
     expect({ video: await detail(h, id), jobs: jobs() }).toEqual(before);
     expect(await originals(h)).toEqual([o]);
+    expect(readFileSync(h.ctx.paths.sidecar(id), 'utf8')).toBe(json);
     expect(await use(h, o!.id)).toEqual({ videoId: id });
     await h.drain();
     expect(await detail(h, id)).toMatchObject({ status: 'ready' });
@@ -682,6 +720,29 @@ describe('the same from a phone', () => {
     expect(await upload(h, file)).toMatchObject({ status: 'imported', videoId: id });
     await h.drain();
     expect(await detail(h, id)).toMatchObject({ status: 'ready' });
+  });
+
+  it('PHN-2.28: when the Mac cannot even record that an upload failed, it starts again from the beginning', async () => {
+    const h = await harness({ startQueue: false });
+    const file = join(h.base, 'New.mp4');
+    await makeTestVideo(file, { tag: 'n' });
+    const { db } = h.ctx;
+    const run = db.run.bind(db);
+    let broken = false;
+    vi.spyOn(db, 'run').mockImplementation((sql, ...params) => {
+      if (sql.includes('INTO originals')) broken = true;
+      if (broken) throw new Error('disk I/O error');
+      return run(sql, ...params);
+    });
+    await expect(upload(h, file)).rejects.toThrow('disk I/O error');
+    vi.restoreAllMocks();
+    expect(readdirSync(h.ctx.paths.uploads)).toEqual([]);
+    expect(readdirSync(h.ctx.paths.originals)).toEqual([]);
+    expect(await total(h)).toBe(0);
+    const { id } = h.ctx.db.get<{ id: string }>('SELECT id FROM uploads')!;
+    const asked = await h.api<UploadInfo>('GET', `/api/uploads/${id}`);
+    expect(asked).toMatchObject({ status: 'uploading', offset: 0 });
+    expect(await upload(h, file)).toMatchObject({ id, status: 'imported' });
   });
 
   it('PHN-2.27: a video in the trash gets its file from the phone and stays there', async () => {

@@ -145,15 +145,18 @@ export function createInboxService(ctx: AppContext) {
           .flatMap((r) => [r.video_id, r.duplicate_of]),
       ),
     ].filter((id) => id !== null);
-    const video = ids.map((id) => ctx.services.videos.get(id)).find((v) => v !== undefined) ?? null;
-    const hasJob =
-      video !== null &&
-      !!ctx.db.get(
-        "SELECT 1 FROM jobs WHERE video_id = ? AND status IN ('queued', 'running', 'paused')",
-        video.id,
-      );
+    const videos = ids
+      .map((id) => ctx.services.videos.get(id))
+      .filter((v) => v !== undefined)
+      .map((video) => ({
+        video,
+        hasJob: !!ctx.db.get(
+          "SELECT 1 FROM jobs WHERE video_id = ? AND status IN ('queued', 'running', 'paused')",
+          video.id,
+        ),
+      }));
     // Not every local video without its file has lost it: a cut that failed leaves one that never had any.
-    const clip = video
+    const clip = videos.length
       ? null
       : (ids
           .map((id) =>
@@ -163,7 +166,7 @@ export function createInboxService(ctx: AppContext) {
             ),
           )
           .find((v) => v !== undefined) ?? null);
-    return destination({ ids, video, hasJob, clip });
+    return destination({ ids, videos, clip });
   }
 
   /** Whether a file of the original's size is where it should be. Its content is only read before it's used. */
@@ -206,8 +209,9 @@ export function createInboxService(ctx: AppContext) {
           input: file.path,
           deleteInput: false,
         } satisfies TranscodePayload);
-        // Last, because it writes video.json, which a rollback wouldn't undo.
-        if (back) ctx.services.videos.patch(back, { status: 'processing', error: null });
+        // Not `patch`: a rollback wouldn't undo the video.json that it writes, which doesn't have the status anyway.
+        if (back)
+          ctx.db.run("UPDATE videos SET status = 'processing', error = NULL WHERE id = ?", back);
       });
     } catch (e) {
       // The new video's folder, with only its video.json.
@@ -432,8 +436,11 @@ export function createInboxService(ctx: AppContext) {
       );
       return rows.map((r) => {
         const to = destinationOf(r.hash);
-        const video = to.kind === 'back' || to.kind === 'duplicate' ? to.video : null;
         const missing = missingFor(to);
+        let video = to.kind === 'back' || to.kind === 'duplicate' ? to.video : null;
+        // Of several videos with their file, its own.
+        if (to.kind === 'duplicate' && video?.has_file && r.video_id)
+          video = ctx.services.videos.get(r.video_id) ?? video;
         const own = r.video_id !== null && (video === null || video.id === r.video_id);
         const duplicateOf = own ? null : (video?.id ?? r.duplicate_of ?? r.video_id);
         return {

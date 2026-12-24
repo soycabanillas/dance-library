@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formatBytes } from '../../shared/format.ts';
 import { api } from '../api.ts';
 import { useInterval, useLoad, useToast } from '../hooks.ts';
@@ -9,6 +10,8 @@ export function InboxPage() {
   const t = useT();
   const { data, reload } = useLoad(() => api.originals(), []);
   const [toast, showToast] = useToast();
+  /** The original that the Mac is checking, which takes a while for a large file. */
+  const [using, setUsing] = useState<number | null>(null);
   useInterval(() => void reload(), 2500);
   if (!data) return <p className="muted">{t('common.loading')}</p>;
   const remove = async (ids: number[] | 'all') => {
@@ -17,12 +20,14 @@ export function InboxPage() {
     await reload();
   };
   const use = async (id: number) => {
+    setUsing(id);
     try {
       await api.useOriginal(id);
     } catch (e) {
       showToast((e as Error).message);
     }
     await reload();
+    setUsing(null);
   };
   return (
     <div data-testid="inbox-page">
@@ -99,8 +104,13 @@ export function InboxPage() {
                     {t('inbox.confirmOne')}
                   </button>
                 ) : o.usable ? (
-                  <button type="button" onClick={() => void use(o.id)} data-testid="use-file">
-                    {t('inbox.useFile')}
+                  <button
+                    type="button"
+                    disabled={using !== null}
+                    onClick={() => void use(o.id)}
+                    data-testid="use-file"
+                  >
+                    {t(using === o.id ? 'inbox.usingFile' : 'inbox.useFile')}
                   </button>
                 ) : (
                   !o.missing && <span className="muted">{t('inbox.waiting')}</span>

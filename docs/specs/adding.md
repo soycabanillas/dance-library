@@ -70,7 +70,8 @@
 - `ADD-6.1` **Given** imported originals, **then** the Inbox page lists them with their video and status.
 - `ADD-6.2` **When** I press "Confirm & remove originals" for one video or for all, **then** each original whose video
   has its file, or has been deleted for good, goes to the Mac Trash and is marked removed; the others are kept, also
-  the ones still processing. A duplicate counts as an original of the video it duplicates.
+  the ones still processing. A duplicate counts as an original of the video it duplicates. If several videos came from
+  the same file, each of them has to have its file or be gone.
 - `ADD-6.3` The original of a longer video that has been deleted for good is kept too while a clip cut from it has no
   file and the original hasn't been imported again (ADD-5.7).
 - `ADD-6.4` An original that is kept because of a missing file, with no job for its video, says "Kept: its video has no
@@ -78,6 +79,7 @@
   original is still in `Originals/`, it has the button "Use this file", which does the same as putting the file in the
   Inbox again (ADD-5.4 to ADD-5.7). This includes originals recorded as duplicates by earlier versions, and ones whose
   shrinking failed. An original whose place can't be read has no button, and the rest of the page works.
+  While the app checks the file, the button says "Checking the file…" and can't be pressed again.
 - `ADD-6.5` A file in `Originals/` belongs to one original. A new file never gets the place of a listed original whose
   own file isn't there (as after a restore on another Mac): it gets a numbered name. Names that differ only in capitals
   or in how an accent is stored are the same place, as on the Mac's disk. If an earlier version gave two

@@ -200,7 +200,17 @@ test('ADD-5, ADD-6, PHN-2.27: an original whose video has no file is kept, can b
   await expect(row.getByTestId('confirm-one')).toHaveCount(0);
   await expectNoHorizontalScroll(page);
   const used = page.waitForResponse((r) => /\/api\/originals\/\d+\/use$/.test(r.url()));
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/originals/*/use', async (route) => {
+    await held;
+    await route.continue();
+  });
   await row.getByTestId('use-file').click();
+  // The Mac reads the whole file first: a second click would only show an error.
+  await expect(row.getByTestId('use-file')).toHaveText('Checking the file…');
+  await expect(row.getByTestId('use-file')).toBeDisabled();
+  release();
   expect((await used).status()).toBe(200);
   await waitForQueue(request);
   await expect(row.getByTestId('use-file')).toBeVisible();

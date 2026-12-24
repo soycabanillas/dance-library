@@ -112,9 +112,10 @@ export function createUploadsService(ctx: AppContext) {
       else setStatus(r.id, { status: 'duplicate', duplicate_of: result.duplicateOf });
       ctx.log.info({ upload: r.id, result: result.kind }, 'upload: finished');
     } catch (e) {
-      setStatus(r.id, { status: 'failed', error: errorMessage(e) });
-      await rm(part, { force: true });
       ctx.log.error({ upload: r.id, err: errorMessage(e) }, 'upload: import failed');
+      // The file first: if the status can't be written either, the phone finds nothing here and starts again (PHN-2.28).
+      await rm(part, { force: true });
+      setStatus(r.id, { status: 'failed', error: errorMessage(e) });
     }
   }
 

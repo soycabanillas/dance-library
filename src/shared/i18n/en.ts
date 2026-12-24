@@ -133,6 +133,7 @@ export const en = {
   'inbox.waiting': 'Waiting for shrinking to finish',
   'inbox.keptNoFile': 'Kept: its video has no file',
   'inbox.useFile': 'Use this file',
+  'inbox.usingFile': 'Checking the file…',
   'inbox.inTrash': 'In the trash',
 
   'video.details': 'Details',

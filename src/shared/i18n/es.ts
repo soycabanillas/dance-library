@@ -134,6 +134,7 @@ export const es: Record<MessageKey, string> = {
   'inbox.waiting': 'Esperando a que termine la reducción',
   'inbox.keptNoFile': 'Guardado: su vídeo no tiene archivo',
   'inbox.useFile': 'Usar este archivo',
+  'inbox.usingFile': 'Comprobando el archivo…',
   'inbox.inTrash': 'En la papelera',
 
   'video.details': 'Detalles',
