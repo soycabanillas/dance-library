@@ -1006,29 +1006,6 @@ function withoutGroups(part: string): string {
   return out.join('').trim();
 }
 
-/**
- * How many subshells `part` starts and ends: `(`, `$(` and a backtick open one, and a `cd` in it ends with it. A
- * substitution that is whole in the part doesn't count.
- */
-function subshells(part: string, inBackticks: boolean): { opens: number; closes: number } {
-  let text = part.replace(/\\./g, '').replace(/'[^']*'|"[^"]*"/g, '');
-  for (let before = ''; before !== text;) {
-    before = text;
-    text = text.replace(/[$<>]\([^()]*\)|`[^`]*`/g, '');
-  }
-  const tick = text.includes('`') ? 1 : 0;
-  return {
-    opens: (text.match(/\(/g)?.length ?? 0) + (inBackticks ? 0 : tick),
-    closes: (text.match(/\)/g)?.length ?? 0) + (inBackticks ? tick : 0),
-  };
-}
-
-/** The folder `cd` or `pushd` with these arguments goes to. */
-function cdTarget(cwd: string, home: string, args: string[]): string {
-  const to = args.find((a) => !a.startsWith('-'));
-  return to === undefined ? home : resolveDir(cwd, home, to);
-}
-
 /** The verdict for one Bash tool call: the strictest verdict of its simple commands. */
 export function checkBash(command: string, ctx: BashContext): Verdict {
   // A command line may be read more than once. GitHub is asked about each PR once: its time budget is per question.
@@ -1054,15 +1031,7 @@ function checkLine(command: string, ctx: BashContext): Verdict {
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }
-  const saved: string[] = []; // the folders to go back to as subshells end
-  let closes = 0;
-  let inBackticks = false;
   for (const raw of splitCommands(docs.text)) {
-    for (; closes > 0; closes--) cwd = saved.pop() ?? cwd;
-    const shells = subshells(raw, inBackticks);
-    closes = shells.closes;
-    for (let n = 0; n < shells.opens; n++) saved.push(cwd);
-    if ((raw.match(/`/g)?.length ?? 0) % 2 === 1) inBackticks = !inBackticks;
     const part = withoutGroups(raw);
     for (const sub of substitutions(part)) {
       const v = checkLine(sub, { ...ctx, cwd, outerExpands: outer });
@@ -1077,8 +1046,12 @@ function checkLine(command: string, ctx: BashContext): Verdict {
     // `$CMD`, `eval $CMD`: the program's own name comes from the shell. (`"$HOME/bin/tool"` names `tool`.)
     if (/[$`]/.test(p.name) && (outer || filled.has(p.word))) return deny(PROGRAM_UNSEEN);
     if (p.stdin) return deny(SHELL_STDIN);
-    if (p.name === 'cd' || p.name === 'pushd') {
-      cwd = cdTarget(cwd, ctx.home, p.args);
+    // A `cd` is followed as the part is written, brackets and all: which of them end a subshell, and its folder
+    // with it, can't be told from one part (docs/process.md § 11, note 5 › Limits).
+    const written = program(words(raw));
+    if (written?.name === 'cd' || written?.name === 'pushd') {
+      const to = written.args.find((a) => !a.startsWith('-'));
+      cwd = to === undefined ? ctx.home : resolveDir(cwd, ctx.home, to);
       continue;
     }
     let v: Verdict = ALLOW;

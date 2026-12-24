@@ -185,21 +185,12 @@ describe('shell parsing', () => {
     expect(decision('echo $((1+2))')).toBe('allow');
   });
 
-  it('keeps a cd inside ( … ), $(…) or backticks to that subshell', () => {
+  it('follows a cd past brackets in a comment or a case pattern, and past a quoted backtick', () => {
     const c = ctx({ branchAt: (dir) => (dir === '/main' ? 'main' : 'feat/1-thing') });
     for (const command of [
-      '(cd /main); git commit -m y',
-      'x=$(true; cd /main); git commit -m y',
-      'x=`true; cd /main`; git commit -m y',
-      'echo "$(cd /main)"; git commit -m y',
-    ])
-      expect(decision(command, c), command).toBe('allow');
-    for (const command of [
-      '(cd /main && git commit -m y)',
-      'x=$(true; cd /main; git commit -m y)',
-      'cd /main; (cd /other); git commit -m y',
-      'cd /main; x=$(true; cd /other); git commit -m y',
-      'cd /main; x=$(date); git commit -m y',
+      'cd /main # (the main checkout)\ngit commit -m y',
+      '(cd /main; case x in a) true;; esac; git commit -m y)',
+      "cd /main; echo '`'; x=`true; date`; git commit -m y",
     ])
       expect(decision(command, c), command).toBe('deny');
   });

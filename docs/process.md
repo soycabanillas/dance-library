@@ -452,6 +452,8 @@ asks you to allow the merge.
   - a `<<` the shell doesn't read as a here-document (in `((…))`, `${…}` or `$[…]`), which hides the lines up to
     its "delimiter";
   - the `$(…)` of an unquoted here-document, checked in the folder the command starts in, not the one after `cd`;
+  - a `cd` that only a subshell makes, in `( … )` or `$(…)`: the guard may keep following it after the subshell ends,
+    or miss it when it comes first in `$(…)`;
   - other shells and interpreters (`fish -c`, `python3 -c`), and `env -iS '…'`;
   - the arguments `xargs` adds and the folder `env -C` or `sudo -D` switches to: such a merge asks for your
     approval, but the check reads the PR and the folder as written.
