@@ -2,15 +2,13 @@
 // collection names, owners and links, account names (read from the running app's API, GET only), the phone-access
 // address and sign-in, and the Mac's and devices' Tailscale names (`tailscale status --json`, read only).
 //   npm run privacy:refresh            writes <git common dir>/info/privacy-denylist; prints counts, never the terms
-//   npm run privacy:refresh -- --show  also prints the terms that the repository already contains
+//   npm run privacy:refresh -- --show  also prints the terms skipped because the repository already contains them
 // The file stays outside the repository. Terms already in the tracked files are not added (they would block every
-// commit touching those lines): they are listed for a person to check, since they may be generic words or a leak. Terms
-// that only the name of a tracked file holds are added as `text only: …` and listed too: the check still looks for them
-// in every text, but not in files' names, where it would refuse the repository.
+// commit touching those lines): they are listed for a person to check, since they may be generic words or a leak.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { denylistTerms, mergeDenylist, TEXT_ONLY, termsInNames } from './lib/privacy.ts';
+import { denylistTerms, mergeDenylist } from './lib/privacy.ts';
 import { getJson, production, ROOT } from './lib/ops.ts';
 
 const SHOW = process.argv.includes('--show');
@@ -101,8 +99,6 @@ const texts = tracked
   .map((f) => readFileSync(f).toString('utf8').toLowerCase());
 const inRepo = terms.filter((t) => texts.some((text) => text.includes(t.toLowerCase())));
 const fresh = terms.filter((t) => !inRepo.includes(t));
-const inNames = termsInNames(tracked, fresh);
-const lines = fresh.map((t) => (inNames.includes(t) ? TEXT_ONLY + t : t));
 
 const file = join(
   resolve(ROOT, git(['rev-parse', '--git-common-dir'])),
@@ -110,7 +106,7 @@ const file = join(
   'privacy-denylist',
 );
 mkdirSync(dirname(file), { recursive: true });
-writeFileSync(file, mergeDenylist(existsSync(file) ? readFileSync(file, 'utf8') : '', lines), {
+writeFileSync(file, mergeDenylist(existsSync(file) ? readFileSync(file, 'utf8') : '', fresh), {
   mode: 0o600,
 });
 console.log(`Privacy denylist refreshed: ${fresh.length} term(s) in ${file}.`);
@@ -120,15 +116,6 @@ if (inRepo.length) {
       'is fine; a real name, account or address is a leak to remove (docs/process.md § 10).',
   );
   if (SHOW) for (const t of inRepo) console.log(`  - ${t}`);
-  else
-    console.log('  Run with --show to list them (on this Mac only; never paste them into GitHub).');
-}
-if (inNames.length) {
-  console.log(
-    `${inNames.length} term(s) are in the name of a tracked file: the check looks for them in texts only. Check each ` +
-      'one: a generic name is fine; a real one is a leak to remove (docs/process.md § 10).',
-  );
-  if (SHOW) for (const t of inNames) console.log(`  - ${t}`);
   else
     console.log('  Run with --show to list them (on this Mac only; never paste them into GitHub).');
 }

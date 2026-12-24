@@ -89,26 +89,20 @@ export const SELF_FILES: readonly string[] = [
   'tests/unit/privacy.test.ts',
 ];
 
+/** The rule of a term of the private denylist. */
+export const PRIVATE = 'private denylist';
+
 function mask(s: string): string {
   return s.length <= 4 ? '…' : `${s.slice(0, 3)}…(${s.length})`;
 }
 
-/** Before a term of the private denylist that isn't looked for in files' names: an ordinary one of the repository has it. */
-export const TEXT_ONLY = 'text only: ';
-
-const denylistLines = (text: string) =>
-  text
+/** Reads the private denylist: one term per line, `#` comments, blank lines ignored, terms of 3+ characters. */
+export function parseDenylist(text: string): string[] {
+  return text
     .split('\n')
     .map((l) => l.trim())
-    .filter((l) => l.replace(TEXT_ONLY, '').length >= 3 && !l.startsWith('#'));
-
-/** Reads the private denylist: one term per line, `#` comments, blank lines ignored, terms of 3+ characters. */
-export const parseDenylist = (text: string): string[] =>
-  denylistLines(text).map((l) => (l.startsWith(TEXT_ONLY) ? l.slice(TEXT_ONLY.length).trim() : l));
-
-/** The same for files' names (`scanNames`): with '' for each `TEXT_ONLY` term, so the others keep their numbers. */
-export const parseNameDenylist = (text: string): string[] =>
-  denylistLines(text).map((l) => (l.startsWith(TEXT_ONLY) ? '' : l));
+    .filter((l) => l.length >= 3 && !l.startsWith('#'));
+}
 
 /**
  * Text as it's compared: without the characters nobody sees (soft hyphens, zero-width spaces, direction marks, emoji
@@ -213,7 +207,7 @@ export function scanLines(
     }
     const lower = comparable(text);
     terms.forEach((term, i) => {
-      if (term && lower.includes(term)) add(n, 'private denylist', `${i}`, `term #${i + 1}`);
+      if (lower.includes(term)) add(n, PRIVATE, `${i}`, `term #${i + 1}`);
     });
   }
   return findings;
@@ -226,9 +220,12 @@ const lineReadings = (n: number, line: string) =>
 /** A term or a file's name with each run of spaces, `-` and `_` as one space: names often have those for a space. */
 const spaced = (text: string) => comparable(text).replace(/[ _-]+/g, ' ');
 
-/** The ends of ordinary files' names, which look like an address's with an `@` before them: `icon@2x.min.js`. */
+/**
+ * The ends of ordinary files' names, which look like an address's with an `@` before them: `icon@2x.min.js`. Not those
+ * that are also a domain's (`.md`).
+ */
 const FILE_ENDS =
-  /(?:\.(?:avif|css|d|gif|html|ico|jpe?g|js|json|map|md|min|mjs|mp4|pdf|png|spec|svg|test|ts|tsx|txt|webp|xml))+(?=\/|$)/gi;
+  /(?:\.(?:avif|css|d|gif|html|ico|jpe?g|js|json|min|mjs|mp4|pdf|png|spec|svg|test|ts|tsx|txt|webp|xml))+(?=\/|$)/gi;
 
 /**
  * What a file's name holds: the whole path, as line 0. The private terms are looked for as written and `spaced`, and
@@ -247,7 +244,7 @@ function nameFindings(path: string, denylist: readonly string[]): Finding[] {
     // A term of nothing but dashes would be in every name.
     if (words.trim() === '' || found.some((f) => f.hint === hint)) return;
     if (readings.some((text) => text.includes(words)))
-      found.push({ file: path, line: 0, rule: 'private denylist', hint });
+      found.push({ file: path, line: 0, rule: PRIVATE, hint });
   });
   return found;
 }
@@ -541,6 +538,17 @@ export function formatFindings(findings: readonly Finding[]): string {
   return findings.map((f) => `  ${place(f)}  ${f.rule}  ${f.hint}`).join('\n');
 }
 
+/** Private terms in files' names that aren't refused: each term once, with its first name and how many more there are. */
+export function formatNotes(notes: readonly Finding[]): string {
+  const terms = Map.groupBy(notes, (f) => f.hint);
+  return [...terms.values()]
+    .map((found) => {
+      const more = found.length > 1 ? `, and ${found.length - 1} more` : '';
+      return formatFindings(found.slice(0, 1)) + more;
+    })
+    .join('\n');
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Refreshing the private denylist (npm run privacy:refresh, scripts/refresh-privacy-denylist.ts)
 
@@ -615,12 +623,6 @@ export function denylistTerms(candidates: readonly (string | null | undefined)[]
   }
   return [...out.values()].sort((a, b) => a.localeCompare(b));
 }
-
-/** The terms that the names of these files hold, as the check reads them: with these it would refuse the repository. */
-export const termsInNames = (paths: readonly string[], terms: readonly string[]): string[] =>
-  terms.filter((term) =>
-    paths.some((path) => nameFindings(path, [term]).some((f) => f.rule === 'private denylist')),
-  );
 
 /** Replaces the refreshed block of the denylist file with `terms`, keeping every line you wrote yourself. */
 export function mergeDenylist(existing: string, terms: readonly string[]): string {

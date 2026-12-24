@@ -11,16 +11,14 @@ import {
   DENYLIST_END,
   denylistTerms,
   formatFindings,
+  formatNotes,
   mergeDenylist,
   parseDenylist,
-  parseNameDenylist,
   scanDiff,
   scanNames,
   scanPage,
   scanText,
   SELF_FILES,
-  termsInNames,
-  TEXT_ONLY,
 } from '../../scripts/lib/privacy.ts';
 
 const rules = (text: string, denylist: string[] = []) =>
@@ -94,7 +92,12 @@ describe('privacy patterns', () => {
   it("doesn't take the name of a picture or a script with an @ for an email address", () => {
     for (const path of ['public/icon@2x.png', 'a/home@pixel.png', 'a/icon@2x.min.js', 'a@b.d.ts'])
       expect(scanNames([path]), path).toEqual([]);
-    for (const path of ['someone.real@gmail.com', 'someone.real@gmail.com.txt'])
+    // `.md` is also a country's.
+    for (const path of [
+      'someone.real@gmail.com',
+      'someone.real@gmail.com.txt',
+      'someone.real@mail.md',
+    ])
       expect(scanNames([`a/${path}`]), path).toMatchObject([
         { file: `a/…(${path.length})`, rule: 'email address' },
       ]);
@@ -529,6 +532,14 @@ describe('privacy patterns', () => {
     expect(inDiff('"b/docs/a\\\\\\303\\261 b.md"\t')).toEqual(['docs/a\\ñ b.md']);
   });
 
+  it('notes each private term once, with how many more names hold it', () => {
+    const names = ['src/test-media/a.ts', 'src/test-media/b.ts', 'src/lab.ts', 'src/lab/c.ts'];
+    expect(formatNotes(scanNames(names, ['Test Media', 'lab', 'other'])).split('\n')).toEqual([
+      '  src/…(10)/a.ts (file name)  private denylist  term #1, and 1 more',
+      '  src/…(6) (file name)  private denylist  term #2, and 1 more',
+    ]);
+  });
+
   // Runs git and the script many times: time to spare.
   it('checks the names of the staged, committed and tracked files', () => {
     const d = mkdtempSync(join(tmpdir(), 'dl-privacy-'));
@@ -539,14 +550,26 @@ describe('privacy patterns', () => {
       };
       const commit = () => git('commit', '-q', '-m', 'x');
       const script = resolve('scripts/check-privacy.ts');
-      /** The findings of a mode, without the commit they came from. */
-      const check = (...a: string[]) => {
+      /** What a mode refuses, and what it only notes, without the commit they came from. */
+      const run = (...a: string[]) => {
         const r = spawnSync(process.execPath, [script, ...a], { cwd: d, encoding: 'utf8' });
         const output = r.stdout + r.stderr;
         expect(output).not.toMatch(/lindy friends|canci/i);
-        const found = output.split('\n').filter((l) => l.startsWith('  '));
-        expect(r.status, output).toBe(found.length ? 1 : 0);
-        return found.map((l) => l.trim().replace(/^[0-9a-f]{7}:/, ''));
+        const lines = (text: string) =>
+          text
+            .split('\n')
+            .filter((l) => l.startsWith('  '))
+            .map((l) => l.trim().replace(/^[0-9a-f]{7}:/, ''))
+            .sort();
+        const [refused, notes] = [lines(r.stderr), lines(r.stdout)];
+        expect(r.status, output).toBe(refused.length ? 1 : 0);
+        expect(output.includes('stands for a name of')).toBe(/…\(\d+\)[/ :]/.test(output));
+        return { refused, notes };
+      };
+      const check = (...a: string[]) => {
+        const { refused, notes } = run(...a);
+        expect(notes).toEqual([]);
+        return refused;
       };
       const name = (path: string, n = 1) => `${path} (file name)  private denylist  term #${n}`;
 
@@ -556,10 +579,7 @@ describe('privacy patterns', () => {
       // Settings of the user's git that change how a diff names its files.
       git('config', 'diff.mnemonicPrefix', 'true');
       mkdirSync(join(d, '.git/info'), { recursive: true });
-      writeFileSync(
-        join(d, '.git/info/privacy-denylist'),
-        `Lindy Friends\nCanción\n${TEXT_ONLY}a.md\n`,
-      );
+      writeFileSync(join(d, '.git/info/privacy-denylist'), 'Lindy Friends\nCanción\nTest Media\n');
       mkdirSync(join(d, 'docs'));
       writeFileSync(join(d, 'docs/a.md'), 'fine\nand more\n');
       git('add', '-A');
@@ -572,10 +592,14 @@ describe('privacy patterns', () => {
       renameSync(join(d, 'docs/a.md'), join(d, 'docs/Canción.md'));
       git('add', '-A');
       const three = [name('docs/…(16)'), name('docs/…(17)'), name('docs/…(10)', 2)].sort();
-      expect(check('--staged').sort()).toEqual(three);
+      expect(check('--staged')).toEqual(three);
       commit();
-      expect(check('--history').sort()).toEqual(three);
-      expect(check().sort()).toEqual(three);
+      expect(check('--history')).toEqual(three);
+      // In the whole tree a private term in a name is a note, so an ordinary name doesn't stop every check.
+      expect(run()).toEqual({
+        refused: [],
+        notes: [name('docs/…(10)', 2), `${name('docs/…(16)')}, and 1 more`],
+      });
 
       // A line in such a file: the path is masked, and the name, not new, isn't reported again.
       writeFileSync(join(d, 'docs/Canción.md'), 'fine\nLindy Friends\nand more\n');
@@ -589,6 +613,35 @@ describe('privacy patterns', () => {
       commit();
       expect(check()).toEqual([]);
       expect(check('--history')).toHaveLength(3);
+
+      // A term the repository's names already hold is a note in a new name too: a file in such a folder, or one moved.
+      mkdirSync(join(d, 'test-media'));
+      writeFileSync(join(d, 'test-media/a.ts'), 'fine\n');
+      git('add', '-A');
+      expect(check('--staged')).toEqual([name('…(10)/a.ts', 3)]);
+      commit();
+      writeFileSync(join(d, 'test-media/b.ts'), 'fine\n');
+      git('add', '-A');
+      expect(run('--staged')).toEqual({ refused: [], notes: [name('…(10)/b.ts', 3)] });
+      commit();
+      git('mv', 'test-media', 'test_media');
+      expect(run('--staged')).toEqual({
+        refused: [],
+        notes: [`${name('…(10)/a.ts', 3)}, and 1 more`],
+      });
+      // Another term in such a path is refused, and so is a term in a text of the whole tree.
+      writeFileSync(join(d, 'test_media/Canción.ts'), 'fine\n');
+      git('add', '-A');
+      expect(run('--staged').refused).toEqual([name('…(10)/…(10)', 2)]);
+      git('rm', '-q', '-f', 'test_media/Canción.ts');
+      writeFileSync(join(d, 'test_media/a.ts'), 'my test media\n');
+      git('add', '-A');
+      expect(run().refused).toEqual(['…(10)/a.ts:1  private denylist  term #3']);
+      writeFileSync(join(d, 'test_media/a.ts'), 'fine\n');
+      // An email address or a token in a name is refused in the whole tree too.
+      writeFileSync(join(d, 'some.one@gmail.com'), '');
+      git('add', '-A');
+      expect(run().refused).toEqual(['…(18) (file name)  email address  som…(18)']);
     } finally {
       rmSync(d, { recursive: true, force: true });
     }
@@ -619,26 +672,6 @@ describe('refreshing the private denylist', () => {
       'Shag Drills',
       'studio-mac',
       'tail9f3c2a',
-    ]);
-  });
-
-  it('looks for a term marked "text only" in texts and not in the names of files', () => {
-    const list = `Swing Drills\n${TEXT_ONLY}Test Media\nLindy Friends\n`;
-    const [terms, forNames] = [parseDenylist(list), parseNameDenylist(list)];
-    expect(terms).toEqual(['Swing Drills', 'Test Media', 'Lindy Friends']);
-    expect(scanText('a.md', 'my test media', terms)).toMatchObject([{ hint: 'term #2' }]);
-    // The others keep their numbers.
-    expect(scanNames(['src/test-media.ts', 'docs/lindy-friends.md'], forNames)).toMatchObject([
-      { file: 'docs/…(16)', hint: 'term #3' },
-    ]);
-    expect(scanText('a.md', 'fine', forNames)).toEqual([]);
-  });
-
-  it("finds the terms the repository's file names already hold, as the check reads them", () => {
-    const paths = ['src/fakes/test-media.ts', 'docs/a.md'];
-    expect(termsInNames(paths, ['Test Media', 'Lindy Friends', 'fakes'])).toEqual([
-      'Test Media',
-      'fakes',
     ]);
   });
 
