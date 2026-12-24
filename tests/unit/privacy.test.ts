@@ -1,18 +1,21 @@
 // Personal-data check (docs/process.md § 10). Tooling, so the tests carry no requirement ID.
 // Real-looking values here are made up; this file is allowed to contain them (SELF_FILES).
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   decodeEntities,
   DENYLIST_BEGIN,
   DENYLIST_END,
   denylistTerms,
+  formatFindings,
   mergeDenylist,
   parseDenylist,
   scanDiff,
+  scanMessage,
+  scanNames,
   scanPage,
   scanText,
   SELF_FILES,
@@ -57,6 +60,112 @@ describe('privacy patterns', () => {
     );
     expect(rules('Instagram counts as signed in when `sessionid` is present.')).toEqual([]);
     expect(rules("name: 'sessionid', value: 'ig-value'")).toEqual([]);
+  });
+
+  it('finds a name or a token next to a low line, in a text and in the name of a file', () => {
+    const token = `ghp_${'a1B2'.repeat(9)}`;
+    for (const [text, rule] of [
+      ['status_tail9f3c2a.json', 'Tailscale tailnet'],
+      ['tail9f3c2a_status', 'Tailscale tailnet'],
+      ['my_studio-mac.cat-crocodile.ts.net_x', 'Tailscale name'],
+      [`token_${token}.txt`, 'GitHub token'],
+      [`x_sk-ant-api03-${'x'.repeat(30)}`, 'Anthropic key'],
+      [`x_AKIA${'A1'.repeat(8)}_y`, 'AWS key'],
+      [`x_AIza${'a1B2c'.repeat(7)}_y`, 'Google key'],
+      ['x_xoxb-1234567890ab', 'Slack token'],
+      ['x_sessionid=12345678%3AabcdefGHIJKLmnop', 'cookie value'],
+      ['someone.real@gmail.com_x', 'email address'],
+    ] as const) {
+      expect(rules(text), text).toEqual([rule]);
+      const inName = scanNames([`docs/${text}`]).map((f) => f.rule);
+      expect(inName, text).toEqual([rule]);
+    }
+    expect(rules('my_mac.tail1234.ts.net_x, detail12345')).toEqual([]);
+  });
+
+  it("finds a private term in a file's name, however its words are joined", () => {
+    const holds = (path: string, term: string) => scanNames([path], [term]).length === 1;
+    for (const name of [
+      'Lindy Friends.md',
+      'lindy-friends.md',
+      'the_lindy_friends.md',
+      'lindy_-_friends',
+      'lindy.friends.md',
+      'lindy+friends.md',
+      'LindyFriends.md',
+      'Lindy–Friends.md',
+      'Lindy%20Friends.md',
+      'Lindy%5FFriends/a.md',
+    ])
+      expect(holds(`docs/${name}`, 'Lindy Friends'), name).toBe(true);
+    expect(holds('docs/Canci%F3n.md', 'Canción')).toBe(true);
+    expect(holds('dance club.md', 'dance-club')).toBe(true);
+    // Names are often typed without their accents, or with an accent as a character of its own.
+    expect(holds('docs/cancion-swing.md', 'Canción Swing')).toBe(true);
+    expect(holds('docs/CANCIÓN.md'.normalize('NFD'), 'cancion')).toBe(true);
+    expect(scanText('docs/Cancion.md', 'my message', ['Canción', 'message'])[0]!.file).toBe(
+      '…(15)',
+    );
+    expect(holds('docs/lindy-friends.md', 'Lindy - Friends')).toBe(true);
+    expect(holds('docs/one/two.md', 'one/two')).toBe(true);
+    // Only between the words of the term, and not over two folders.
+    expect(holds('docs/start-api-notes.md', 'Tap In')).toBe(false);
+    expect(holds('lindy/friends.md', 'Lindy Friends')).toBe(false);
+    // A term that is almost only signs isn't in every name.
+    expect(holds('docs/a b.md', '---')).toBe(false);
+    expect(holds('docs/cab.md', 'A & B')).toBe(false);
+    expect(holds('docs/abc.md', 'C++')).toBe(false);
+    // The files the check doesn't read, as they hold its patterns.
+    expect(holds(SELF_FILES[0]!, 'lib/privacy')).toBe(false);
+  });
+
+  it("tells a picture's scale or a version in a file's name from an email address", () => {
+    for (const name of [
+      'icon@2x.png',
+      'icon@2x.webm',
+      'icon@2x.svg.gz',
+      'a@1.5x.min.js',
+      'a%402x.md',
+      'react@19.0.0.patch',
+      'pkg@1.2.3-beta.1.tgz',
+    ])
+      expect(scanNames([`public/${name}`]), name).toEqual([]);
+    for (const name of [
+      'some_one@gmail.com',
+      'someone.real@gmail.com.txt',
+      'someone.real@mail.md',
+      'me@2x.com',
+      'me@2x.gmail.com.txt',
+      'me@3x.io',
+      'me@163.com',
+    ])
+      expect(
+        scanNames([`docs/${name}`]).map((f) => f.rule),
+        name,
+      ).toEqual(['email address']);
+  });
+
+  it('never prints a path that holds a finding, and keeps the commit it is in', () => {
+    const terms = ['Lindy Friends', 'message'];
+    expect(
+      formatFindings(scanNames(['docs/a.md', 'docs/Lindy Friends.md'], terms, 'abc1234:')),
+    ).toBe('  abc1234:…(21) (file name)  private denylist  term #1');
+    expect(scanText('docs/Lindy Friends.md', 'my message', terms)).toMatchObject([
+      { file: '…(21)', line: 1 },
+    ]);
+    expect(scanText('docs/a.md', 'my message', terms)).toMatchObject([{ file: 'docs/a.md' }]);
+    // As git writes it: a tab after a path with spaces, quotes around one with quotes in it.
+    const inDiff = (path: string) =>
+      scanDiff(`+++ ${path}\n@@ -0,0 +7 @@\n+my message`, terms, 'abc1234:').map((f) => f.file);
+    expect(inDiff('b/docs/Lindy Friends.md\t')).toEqual(['abc1234:…(21)']);
+    expect(inDiff('"b/docs/Lindy \\"Friends\\".md"\t')).toEqual(['abc1234:…(23)']);
+    expect(inDiff('"b/docs/Lindy\\tFriends\\001.md"')).toEqual(['abc1234:…(22)']);
+    expect(inDiff('"b/docs/a\\\\b.md"')).toEqual(['abc1234:docs/a\\b.md']);
+    expect(inDiff('b/docs/a b.md\t')).toEqual(['abc1234:docs/a b.md']);
+    // A commit's message isn't a file: its label stays.
+    expect(scanMessage('abc1234', 'x\nLindy Friends', terms)).toMatchObject([
+      { file: 'abc1234 (message)', line: 2 },
+    ]);
   });
 
   it('matches private denylist terms case-insensitively, without printing them', () => {
@@ -423,6 +532,207 @@ describe('privacy patterns', () => {
         '++Lindy Friends',
       ),
     ).toEqual(['docs/a.md:9', 'docs/b.md:1']);
+  });
+});
+
+/** A repository in a temporary folder with a private list, and the check run in it. */
+function repository(terms: string[]) {
+  const dir = mkdtempSync(join(tmpdir(), 'dl-privacy-'));
+  const tryGit = (...a: string[]) => spawnSync('git', a, { cwd: dir, encoding: 'utf8' });
+  const git = (...a: string[]) => {
+    const r = tryGit(...a);
+    expect(r.status, `git ${a.join(' ')}: ${r.stderr}`).toBe(0);
+    return r.stdout;
+  };
+  const write = (path: string, text: string | Buffer = '') => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+    git('add', '-A');
+  };
+  const commit = () => git('commit', '-q', '-m', 'x');
+  /** What a mode refuses, without the commits it came from, and the terms it only notes. */
+  const check = (...a: string[]) => {
+    const script = resolve('scripts/check-privacy.ts');
+    const r = spawnSync(process.execPath, [script, ...a], { cwd: dir, encoding: 'utf8' });
+    const refused = r.stderr
+      .split('\n')
+      .filter((l) => l.startsWith('  '))
+      .map((l) => l.trim().replace(/^[0-9a-f]{7}:/, ''))
+      .sort();
+    expect(r.status, r.stderr).toBe(refused.length ? 1 : 0);
+    for (const term of terms)
+      expect((r.stdout + r.stderr).toLowerCase()).not.toContain(term.toLowerCase());
+    return { refused, noted: (r.stdout.match(/term #\d+ \(\d+\)/g) ?? []).sort() };
+  };
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'x');
+  git('config', 'user.email', 'x@example.test');
+  mkdirSync(join(dir, '.git/info'), { recursive: true });
+  writeFileSync(join(dir, '.git/info/privacy-denylist'), terms.join('\n'));
+  const remove = () => rmSync(dir, { recursive: true, force: true });
+  return { dir, git, tryGit, write, commit, check, remove };
+}
+
+// They run git and the script many times: time to spare.
+describe("the names of a repository's files", { timeout: 30_000 }, () => {
+  const name = (length: number, n: number) =>
+    `…(${length}) (file name)  private denylist  term #${n}`;
+
+  it('refuses a private term in a new name in the hook and in the history, and notes it in the tree', () => {
+    const { dir, git, write, commit, check, remove } = repository(['Lindy Friends', 'Canción']);
+    try {
+      // Before the first commit the repository has no names.
+      write('Lindy Friends');
+      expect(check('--staged')).toEqual({ refused: [name(13, 1)], noted: [] });
+      git('rm', '-q', '-f', 'Lindy Friends');
+      write('docs/a.md', 'fine\nand more\n');
+      expect(check('--staged')).toEqual({ refused: [], noted: [] });
+      commit();
+      // A file only announced to git isn't a name the repository has.
+      writeFileSync(join(dir, 'lindy friends 1'), '');
+      git('add', '-N', 'lindy friends 1');
+      writeFileSync(join(dir, 'lindy friends 22'), '');
+      git('add', 'lindy friends 22');
+      expect(check('--staged').refused).toEqual([name(16, 1)]);
+      git('rm', '-q', '-f', 'lindy friends 1', 'lindy friends 22');
+      // An empty file, a binary one and a renamed one.
+      write('docs/Lindy Friends.md');
+      write('docs/lindy friends.bin', Buffer.from([0, 1, 2, 255]));
+      renameSync(join(dir, 'docs/a.md'), join(dir, 'docs/Canción.md'));
+      git('add', '-A');
+      const three = [name(15, 2), name(21, 1), name(22, 1)];
+      expect(check('--staged')).toEqual({ refused: three, noted: [] });
+      commit();
+      expect(check('--history')).toEqual({ refused: three, noted: [] });
+      expect(check()).toEqual({ refused: [], noted: ['term #1 (2)', 'term #2 (1)'] });
+      // A line in such a file; its name isn't new.
+      write('docs/Canción.md', 'fine\nLindy Friends\nand more\n');
+      const line = ['…(15):2  private denylist  term #1'];
+      expect(check('--staged')).toEqual({ refused: line, noted: [] });
+      expect(check().refused).toEqual(line);
+      git('reset', '-q', '--hard');
+      // Taking the names away can be committed; the history keeps them.
+      git('rm', '-q', '-r', 'docs');
+      expect(check('--staged').refused).toEqual([]);
+      commit();
+      expect(check()).toEqual({ refused: [], noted: [] });
+      expect(check('--history').refused).toEqual(three);
+      // An email address or a token is refused in the whole tree too.
+      write('some.one@gmail.com');
+      expect(check().refused).toEqual(['…(18) (file name)  email address  som…(18)']);
+    } finally {
+      remove();
+    }
+  });
+
+  it('only notes a term in a new name when a name of the last commit holds it', () => {
+    const { git, write, commit, check, remove } = repository(['Test Media', 'Canción']);
+    try {
+      write('test-media/a.ts');
+      expect(check('--staged').refused).toEqual([name(15, 1)]);
+      commit();
+      write('test-media/b.ts');
+      expect(check('--staged')).toEqual({ refused: [], noted: ['term #1 (1)'] });
+      git('mv', 'test-media', 'test_media');
+      expect(check('--staged')).toEqual({ refused: [], noted: ['term #1 (2)'] });
+      write('test_media/Canción.ts');
+      expect(check('--staged')).toEqual({ refused: [name(21, 2)], noted: ['term #1 (3)'] });
+    } finally {
+      remove();
+    }
+  });
+
+  it('takes the names of a commit being merged, picked, reverted or rebased as names it has', () => {
+    const { dir, git, tryGit, write, commit, check, remove } = repository([
+      'Test Media',
+      'Canción',
+    ]);
+    try {
+      const noted = { refused: [], noted: ['term #1 (1)'] };
+      write('c.md', 'first');
+      commit();
+      git('branch', 'work');
+      write('c.md', 'main');
+      write('test-media/x.ts');
+      commit();
+      git('checkout', '-q', 'work');
+      write('c.md', 'work');
+      commit();
+      const stops = (...command: string[]) => {
+        expect(tryGit(...command).status, command[0]).toBe(1);
+        write('c.md', 'both');
+        expect(git('ls-files'), command[0]).toContain('test-media/x.ts');
+        expect(check('--staged'), command[0]).toEqual(noted);
+      };
+      stops('merge', 'main');
+      // A name added by hand in the merge is still new.
+      write('Canción.md');
+      expect(check('--staged').refused).toEqual([name(10, 2)]);
+      git('rm', '-q', '-f', 'Canción.md');
+      git('merge', '--abort');
+      stops('cherry-pick', 'main');
+      git('cherry-pick', '--abort');
+      git('checkout', '-q', 'main');
+      stops('rebase', 'work');
+      git('rebase', '--abort');
+      // Git keeps the name of a rebase's last commit after the rebase: it says nothing about a later commit.
+      expect(tryGit('rebase', 'work').status).toBe(1);
+      git('rm', '-q', '-r', '-f', 'test-media');
+      write('c.md', 'both');
+      git('-c', 'core.editor=true', 'rebase', '--continue');
+      expect(git('rev-parse', '--verify', 'REBASE_HEAD')).not.toBe('');
+      write('test-media/y.ts');
+      expect(check('--staged')).toEqual({ refused: [name(15, 1)], noted: [] });
+      // `git am` keeps its state in a folder that a rebase can use too.
+      mkdirSync(join(dir, '.git/rebase-apply'));
+      writeFileSync(join(dir, '.git/rebase-apply/applying'), '');
+      expect(check('--staged')).toEqual({ refused: [name(15, 1)], noted: [] });
+      rmSync(join(dir, '.git/rebase-apply'), { recursive: true });
+      git('reset', '-q', '--hard', 'ORIG_HEAD');
+      // The other kind of rebase, which does use it.
+      stops('rebase', '--apply', 'work');
+      git('rebase', '--abort');
+      // A revert brings back what its commit took away.
+      git('rm', '-q', '-r', 'test-media');
+      write('c.md', 'without');
+      commit();
+      write('c.md', 'later');
+      commit();
+      stops('revert', '--no-edit', 'HEAD~1');
+    } finally {
+      remove();
+    }
+  });
+
+  it('takes the names of every branch of a merge, and of every parent of a merge being reverted', () => {
+    const { git, write, commit, check, remove } = repository(['Test Media']);
+    try {
+      const noted = { refused: [], noted: ['term #1 (1)'] };
+      write('a.md');
+      commit();
+      for (const [branch, path] of [
+        ['one', 'b.md'],
+        ['two', 'test-media/x.ts'],
+      ] as const) {
+        git('checkout', '-q', '-b', branch, 'main');
+        write(path);
+        commit();
+      }
+      git('checkout', '-q', 'main');
+      git('merge', '-q', '--no-commit', '--no-ff', 'one', 'two');
+      expect(git('ls-files')).toContain('test-media/x.ts');
+      expect(check('--staged')).toEqual(noted);
+      git('reset', '-q', '--hard');
+      // A merge that didn't take the name; its revert against the branch that has it brings it back.
+      git('merge', '-q', '--no-commit', '--no-ff', 'two');
+      git('rm', '-q', '-r', '-f', 'test-media');
+      commit();
+      git('revert', '--no-commit', '-m', '2', 'HEAD');
+      expect(git('ls-files')).toContain('test-media/x.ts');
+      expect(check('--staged')).toEqual(noted);
+    } finally {
+      remove();
+    }
   });
 });
 

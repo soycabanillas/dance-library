@@ -48,7 +48,7 @@ login. The real library is `~/Movies/Dance Library`.
 | `npm run check:titles-only` | This branch changed existing tests only in their titles (when numbering criteria, `docs/process.md` § 5)                   |
 | `npm run migrations:lock`   | Records the checksum of a **new** migration in `src/server/db/migrations.lock.json`                                        |
 | `npm run check:design`      | Colours through the CSS variables, spacing on the scale (`docs/design.md`)                                                 |
-| `npm run check:privacy`     | Personal-data patterns in the tracked files (`--staged`, `--history`, `--file <f>`, `--guide <f>` also exist)              |
+| `npm run check:privacy`     | Personal data in the tracked files and their names (`--staged`, `--history`, `--file <f>`, `--guide <f>` also exist)       |
 | `npm run privacy:refresh`   | Rebuilds the private denylist (`.git/info/privacy-denylist`) from the running app and Tailscale                            |
 | `npm run check:release`     | The app changed → higher version and a changelog section (CI runs it on PRs)                                               |
 | `npm run check:pr -- <N>`   | Open, CI green, reviewed at its head, leftovers in an issue: ready for "merge" (the merge guard runs it)                   |
