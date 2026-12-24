@@ -5,6 +5,7 @@ import { copyFile, open, rename, unlink } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { conflict, errorMessage, notFound } from '../errors.ts';
+import { destination, isRemovable, missingFor, type Destination } from '../domain/originals.ts';
 import { fileStem } from '../domain/text.ts';
 import type { Original } from '../../shared/types.ts';
 import type { TranscodePayload } from './processing.ts';
@@ -73,16 +74,6 @@ async function moveFile(from: string, to: string): Promise<void> {
   }
 }
 
-/** What to do with a file, by its content. `none`: it was never imported. */
-type Destination =
-  | { kind: 'none' }
-  /** Its video has no file, and no job: the file goes back into it (ADD-5.4). */
-  | { kind: 'back'; video: VideoRow }
-  /** The longer video of a clip without its file, itself deleted for good: a new video again (ADD-5.7). */
-  | { kind: 'again'; clip: VideoRow }
-  /** `video` is null when it was deleted for good; `id` is then all that's left of it. */
-  | { kind: 'duplicate'; video: VideoRow | null; id: string | null };
-
 interface OriginalRow {
   id: number;
   path: string;
@@ -101,10 +92,14 @@ export function createInboxService(ctx: AppContext) {
   let scanning = false;
   let timer: NodeJS.Timeout | null = null;
 
+  /** A free path. One that an original still names isn't free, although its file is gone, as after a restore. */
   function uniquePath(dir: string, name: string): string {
+    const taken = (path: string) =>
+      existsSync(path) ||
+      !!ctx.db.get('SELECT 1 FROM originals WHERE path = ? AND removed_at IS NULL', path);
     let p = join(dir, name);
     let i = 1;
-    while (existsSync(p)) {
+    while (taken(p)) {
       const ext = extname(name);
       p = join(dir, `${fileStem(name)} (${i++})${ext}`);
     }
@@ -112,35 +107,41 @@ export function createInboxService(ctx: AppContext) {
   }
 
   /** Where the file with this content belongs, going by every time it was imported. */
-  function destination(hash: string): Destination {
-    const rows = ctx.db.all<Pick<OriginalRow, 'video_id' | 'duplicate_of'>>(
-      'SELECT video_id, duplicate_of FROM originals WHERE hash = ? ORDER BY id',
-      hash,
-    );
-    if (!rows.length) return { kind: 'none' };
-    const ids = [...new Set(rows.flatMap((r) => [r.video_id, r.duplicate_of]))].filter(
-      (id) => id !== null,
-    );
-    const video = ids.map((id) => ctx.services.videos.get(id)).find((v) => v !== undefined);
-    if (video) {
-      const lacksFile = video.kind === 'local' && !video.has_file && !hasJob(video.id);
-      return lacksFile ? { kind: 'back', video } : { kind: 'duplicate', video, id: video.id };
-    }
-    for (const id of ids) {
-      const clip = ctx.db.get<VideoRow>(
-        "SELECT * FROM videos WHERE parent_id = ? AND kind = 'local' AND has_file = 0",
-        id,
+  function destinationOf(hash: string): Destination<VideoRow> {
+    const ids = [
+      ...new Set(
+        ctx.db
+          .all<Pick<OriginalRow, 'video_id' | 'duplicate_of'>>(
+            'SELECT video_id, duplicate_of FROM originals WHERE hash = ? ORDER BY id',
+            hash,
+          )
+          .flatMap((r) => [r.video_id, r.duplicate_of]),
+      ),
+    ].filter((id) => id !== null);
+    const video = ids.map((id) => ctx.services.videos.get(id)).find((v) => v !== undefined) ?? null;
+    const hasJob =
+      video !== null &&
+      !!ctx.db.get(
+        "SELECT 1 FROM jobs WHERE video_id = ? AND status IN ('queued', 'running', 'paused')",
+        video.id,
       );
-      if (clip) return { kind: 'again', clip };
-    }
-    return { kind: 'duplicate', video: null, id: ids[0] ?? null };
+    const clip = video
+      ? null
+      : (ids
+          .map((id) =>
+            ctx.db.get<VideoRow>(
+              "SELECT * FROM videos WHERE parent_id = ? AND kind = 'local' AND has_file = 0",
+              id,
+            ),
+          )
+          .find((v) => v !== undefined) ?? null);
+    return destination({ ids, video, hasJob, clip });
   }
 
-  const hasJob = (videoId: string) =>
-    !!ctx.db.get(
-      "SELECT 1 FROM jobs WHERE video_id = ? AND status IN ('queued', 'running', 'paused')",
-      videoId,
-    );
+  /** Whether a file of the original's size is where it should be. Its content is only read before it's used. */
+  function sameSize(o: Pick<OriginalRow, 'path' | 'size'>): boolean {
+    return statSync(o.path, { throwIfNoEntry: false })?.size === o.size;
+  }
 
   const newVideo = (name: string) =>
     ctx.services.videos.create({
@@ -178,7 +179,7 @@ export function createInboxService(ctx: AppContext) {
     const dest = uniquePath(ctx.paths.originals, name);
     await moveFile(path, dest);
     // Nothing waits from here on, so two copies that arrive together can't both go into the same video.
-    const to = destination(hash);
+    const to = destinationOf(hash);
     if (to.kind === 'duplicate') {
       const duplicateOf = to.id;
       ctx.db.run(
@@ -234,32 +235,41 @@ export function createInboxService(ctx: AppContext) {
           quickHash,
           size,
         )
-        .map((r) => destination(r.hash));
+        .map((r) => destinationOf(r.hash));
       const [first] = found;
       if (first?.kind !== 'duplicate' || found.some((d) => d.kind !== 'duplicate')) return null;
       return { videoId: first.id };
     },
 
     /** "Use this file" (ADD-6.4): what putting this original in the Inbox again would do. Returns its video's ID. */
-    useOriginal(id: number): string {
-      const row = ctx.db.get<OriginalRow>(
-        'SELECT * FROM originals WHERE id = ? AND removed_at IS NULL',
-        id,
-      );
+    async useOriginal(id: number): Promise<string> {
+      const find = () =>
+        ctx.db.get<OriginalRow>('SELECT * FROM originals WHERE id = ? AND removed_at IS NULL', id);
+      const row = find();
       if (!row) throw notFound('Original');
-      if (!existsSync(row.path))
+      // Another file may have taken its place in Originals, which a backup doesn't have.
+      if (!sameSize(row) || (await sha256File(row.path)) !== row.hash)
         throw conflict('This original is no longer in the Originals folder');
-      const to = destination(row.hash);
-      if (to.kind !== 'back' && to.kind !== 'again')
-        throw conflict('No video is missing this file any more');
+      // Nothing waits from here on, so a second click finds the video busy.
+      const to = destinationOf(row.hash);
+      if (!find() || !missingFor(to)) throw conflict('No video is missing this file any more');
       const videoId = to.kind === 'back' ? to.video.id : newVideo(row.file_name);
-      // The video it had stays on record: a clip cut from it may still have no file (ADD-6.3).
-      ctx.db.run(
-        'UPDATE originals SET video_id = ?, duplicate_of = NULLIF(COALESCE(video_id, duplicate_of), ?) WHERE id = ?',
-        videoId,
-        videoId,
-        id,
-      );
+      if (row.video_id !== videoId)
+        ctx.db.tx(() => {
+          // The videos it had before stay on record, as an original already removed: a clip cut from one of them may
+          // still need this file (ADD-6.3).
+          ctx.db.run(
+            `INSERT INTO originals (path, file_name, size, hash, quick_hash, video_id, duplicate_of, created_at, removed_at)
+             SELECT path, file_name, size, hash, quick_hash, video_id, duplicate_of, created_at, ? FROM originals WHERE id = ?`,
+            ctx.adapters.clock.now().toISOString(),
+            id,
+          );
+          ctx.db.run(
+            'UPDATE originals SET video_id = ?, duplicate_of = NULL WHERE id = ?',
+            videoId,
+            id,
+          );
+        });
       shrinkInto(videoId, row.path);
       ctx.log.info({ file: row.file_name, videoId }, 'inbox: original used for its video');
       return videoId;
@@ -357,9 +367,9 @@ export function createInboxService(ctx: AppContext) {
         'SELECT * FROM originals WHERE removed_at IS NULL ORDER BY id DESC',
       );
       return rows.map((r) => {
-        const to = destination(r.hash);
+        const to = destinationOf(r.hash);
         const video = to.kind === 'back' || to.kind === 'duplicate' ? to.video : null;
-        const missing = to.kind === 'back' ? to.video : to.kind === 'again' ? to.clip : null;
+        const missing = missingFor(to);
         const own = r.video_id !== null && (video === null || video.id === r.video_id);
         const duplicateOf = own ? null : (video?.id ?? r.duplicate_of ?? r.video_id);
         return {
@@ -372,9 +382,9 @@ export function createInboxService(ctx: AppContext) {
           duplicateOf,
           duplicateTitle: own ? null : (video?.title ?? null),
           createdAt: r.created_at,
-          removable: to.kind === 'duplicate' && (video === null || video.has_file === 1),
+          removable: isRemovable(to),
           missing: missing && { videoId: missing.id, title: missing.title },
-          usable: missing !== null && existsSync(r.path),
+          usable: missing !== null && sameSize(r),
           inTrash: !!(missing ?? video)?.deleted_at,
         };
       });
@@ -389,7 +399,13 @@ export function createInboxService(ctx: AppContext) {
       for (const o of candidates) {
         const row = ctx.db.get<OriginalRow>('SELECT * FROM originals WHERE id = ?', o.id);
         if (!row) continue;
-        if (existsSync(row.path)) await ctx.adapters.trash.trash([row.path]);
+        // Versions before 1.6.0 could give two originals the same place: the file goes with the last one.
+        const shared = ctx.db.get(
+          'SELECT 1 FROM originals WHERE path = ? AND id <> ? AND removed_at IS NULL',
+          row.path,
+          row.id,
+        );
+        if (!shared && existsSync(row.path)) await ctx.adapters.trash.trash([row.path]);
         ctx.db.run(
           'UPDATE originals SET removed_at = ? WHERE id = ?',
           ctx.adapters.clock.now().toISOString(),

@@ -153,7 +153,7 @@ chapters as markers → mode download: `download` job → `.work/<id>/source.*` 
 small `thumb.jpg`.
 
 **Inbox (ADD-5…7):** scanner polls the Inbox folder; a file whose size is stable across two scans is hashed →
-move the file to `Originals/` → by its hash, `destination()` in `inbox.ts` says where it goes: a new video; back into its
+move the file to `Originals/` → by its hash, `domain/originals.ts` says where it goes: a new video; back into its
 own video, when that one has no file and no job; a new video again, for a clip without its file whose longer video was
 deleted for good; or a duplicate original → enqueue `transcode`, except for a duplicate. "Use this file" and the check
 before a phone upload ask the same function. "Confirm & remove originals" sends the originals to the Mac Trash whose video

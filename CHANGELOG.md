@@ -14,7 +14,7 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 - The Inbox page no longer offers to remove an original whose video has no file. It says "Kept: its video has no file",
   and "Use this file" gives the file to that video (ADD-6).
 - If a clip has no file and the longer video it was cut from was deleted for good, the longer video's file is imported as
-  a new video, so you can cut the clip again (ADD-5).
+  a new video, so you can cut the clip again; "Use this file" does the same (ADD-5, ADD-6).
 
 ## [1.5.0] - 2026-12-23
 

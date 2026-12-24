@@ -126,7 +126,7 @@ export const es: Record<MessageKey, string> = {
   'inbox.confirmAll': 'Confirmar y eliminar todos los originales',
   'inbox.confirmOne': 'Confirmar y eliminar el original',
   'inbox.confirmHelp':
-    'Los originales van a la Papelera del Mac. Solo se eliminan los originales cuyo vídeo tiene su archivo.',
+    'Los originales van a la Papelera del Mac. Solo se eliminan los originales cuyo vídeo tiene su archivo o se eliminó para siempre.',
   'inbox.duplicate': 'Ya está en la biblioteca: {title}',
   'inbox.duplicateGone': 'Ya se añadió antes',
   'inbox.empty': 'No hay originales pendientes.',

@@ -1,6 +1,15 @@
 // The original of a video that has lost its file goes back into that video, from the Inbox (ADD-5.4 to ADD-5.7), the
 // Inbox page's "Use this file" (ADD-6.4) or a phone (PHN-2.27), and is never offered for removal before (ADD-6.2, ADD-6.3).
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_DIR_NAME } from '../../src/server/domain/backup.ts';
@@ -337,6 +346,70 @@ describe('the original of a video without its file', () => {
     await h.api('DELETE', `/api/videos/${videoId}`);
     await h.api('POST', '/api/trash/empty');
     expect((await originals(h))[0]).toMatchObject({ removable: false, missing: { videoId: clip } });
+  });
+
+  it('ADD-6.3, ADD-6.4: however often it is used, the original of a clip without its file is never forgotten', async () => {
+    const h = await harness();
+    const { clip } = await orphanClip(h);
+    const [o] = await originals(h);
+    const gone = async (id: string) => {
+      await h.api('DELETE', `/api/videos/${id}`);
+      await h.api('POST', '/api/trash/empty');
+    };
+    const kept = { id: o!.id, removable: false, usable: true, missing: { videoId: clip } };
+    // Its shrinking fails, and it's used again for that same new video.
+    const spy = vi
+      .spyOn(h.ctx.adapters.media, 'transcode')
+      .mockRejectedValue(new Error('Disk full'));
+    const first = (await use(h, o!.id)).videoId;
+    await h.drain();
+    spy.mockRestore();
+    expect(await use(h, o!.id)).toEqual({ videoId: first });
+    await h.drain();
+    await gone(first);
+    expect(await originals(h)).toMatchObject([kept]);
+    // Used once more, for another new video.
+    const second = (await use(h, o!.id)).videoId;
+    await h.drain();
+    await gone(second);
+    expect(await originals(h)).toMatchObject([kept]);
+    expect((await removeAll(h)).removed).toBe(0);
+  });
+
+  it('ADD-6.4: another file that took the place of a missing original is never used for its video', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    lose(h, id);
+    const place = join(h.ctx.paths.originals, 'Class.mp4');
+    const size = readFileSync(place).length;
+    await makeTestVideo(place, { seconds: 3, tag: 'other' });
+    const [o] = await originals(h);
+    expect(o).toMatchObject({ usable: false, missing: { videoId: id } });
+    await use(h, o!.id, 409);
+    writeFileSync(place, Buffer.alloc(size)); // even with the same size
+    await use(h, o!.id, 409);
+    expect(await detail(h, id)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
+  });
+
+  it('ADD-6.2: a new file never takes the place of an original that is not there, and removing one never removes the file of another', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    const place = join(h.ctx.paths.originals, 'Class.mp4');
+    rmSync(place); // as after a restore on another Mac
+    const file = join(h.base, 'Class.mp4');
+    await makeTestVideo(file, { seconds: 3, tag: 'other' });
+    const other = (await h.ctx.services.inbox.importFile(file))!;
+    await h.drain();
+    expect(existsSync(place)).toBe(false);
+    expect(existsSync(join(h.ctx.paths.originals, 'Class (1).mp4'))).toBe(true);
+    // Earlier versions did give both the same place.
+    renameSync(join(h.ctx.paths.originals, 'Class (1).mp4'), place);
+    h.ctx.db.run('UPDATE originals SET path = ? WHERE video_id = ?', place, other);
+    lose(h, other);
+    expect((await removeAll(h)).removed).toBe(1);
+    expect(h.trash.trashed).toEqual([]);
+    expect(await originals(h)).toMatchObject([{ videoId: other, usable: true }]);
+    expect(await detail(h, id)).toMatchObject({ status: 'ready' });
   });
 
   it('ADD-6.4: an original whose own file is gone says so but has no button', async () => {

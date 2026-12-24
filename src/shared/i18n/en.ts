@@ -125,7 +125,7 @@ export const en = {
   'inbox.confirmAll': 'Confirm & remove all originals',
   'inbox.confirmOne': 'Confirm & remove original',
   'inbox.confirmHelp':
-    'Originals go to the Mac Trash. Only originals whose video has its file are removed.',
+    'Originals go to the Mac Trash. Only originals whose video has its file, or was deleted for good, are removed.',
   'inbox.duplicate': 'Already in library: {title}',
   'inbox.duplicateGone': 'Already added before',
   'inbox.empty': 'No originals waiting.',
