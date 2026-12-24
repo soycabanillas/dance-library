@@ -1,6 +1,6 @@
 {
   "name": "dance-library",
-  "version": "1.3.1",
+  "version": "1.6.0",
   "private": true,
   "description": "Personal library for swing dance videos: add, shrink, organize, practice, cut clips, back up.",
   "type": "module",

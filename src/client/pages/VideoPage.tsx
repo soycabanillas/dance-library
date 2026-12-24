@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { formatBytes, formatDuration, parseDuration } from '../../shared/format.ts';
 import { videoAspectRatio } from '../../shared/player.ts';
 import { sourceUrlAt } from '../../shared/source-url.ts';
-import type { CategoryGroup, Marker, VideoDetail } from '../../shared/types.ts';
+import {
+  FILE_NOT_RESTORED,
+  type CategoryGroup,
+  type Marker,
+  type VideoDetail,
+} from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { CategoryPicker } from '../components/CategoryPicker.tsx';
 import { Player, type PlayerHandle } from '../components/Player.tsx';
@@ -102,9 +107,34 @@ export function VideoPage({ id, practice }: { id: string; practice: boolean }) {
         ) : (
           <div className="panel">
             {video.thumbUrl && <img src={video.thumbUrl} alt="" style={{ maxWidth: '100%' }} />}
-            <p className={video.status === 'error' ? 'error' : 'muted'}>
-              {t('video.notReady', { status: t(`status.${video.status}`) })} {video.error}
-            </p>
+            {video.error === FILE_NOT_RESTORED ? (
+              <p className="error" data-testid="not-restored">
+                {t('video.fileNotRestored')}
+              </p>
+            ) : (
+              <p className={video.status === 'error' ? 'error' : 'muted'}>
+                {t('video.notReady', { status: t(`status.${video.status}`) })} {video.error}
+              </p>
+            )}
+            {/* Not for a clip: its link is the whole original. */}
+            {video.error === FILE_NOT_RESTORED &&
+              video.sourceUrl &&
+              !video.parentId &&
+              !offline && (
+                <button
+                  type="button"
+                  className="primary"
+                  data-testid="download"
+                  onClick={() =>
+                    void api
+                      .download(video.id)
+                      .then(() => reload())
+                      .catch((e: Error) => showToast(e.message))
+                  }
+                >
+                  {t('video.download')}
+                </button>
+              )}
           </div>
         )}
         <Markers

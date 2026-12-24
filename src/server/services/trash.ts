@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { daysLeft, isExpired } from '../domain/trash.ts';
 import { badRequest, notFound } from '../errors.ts';
-import type { TrashItem } from '../../shared/types.ts';
+import { FILE_NOT_RESTORED, type TrashItem } from '../../shared/types.ts';
 import { mediaUrls, type VideoRow } from './video-rows.ts';
 
 interface TrashRow {
@@ -48,6 +48,21 @@ export function createTrashService(ctx: AppContext) {
       rmSync(ctx.paths.workDir(item.video_id), { recursive: true, force: true });
     } else {
       rmSync(ctx.paths.trashItemDir(item.id), { recursive: true, force: true });
+      // Now the file is given up, and the backups lose it too (BAK-6.3). Not while the video has another one in the trash,
+      // or when it's only missing its file (BAK-6.14).
+      const givenUp = ctx.db.run(
+        `INSERT OR IGNORE INTO purged_files (video_id, purged_at)
+         SELECT id, ? FROM videos WHERE id = ? AND kind = 'linked' AND has_file = 0 AND file_missing = 0
+           AND NOT EXISTS (SELECT 1 FROM trash_items WHERE video_id = videos.id AND kind = 'file' AND id <> ?)`,
+        now().toISOString(),
+        item.video_id,
+        item.id,
+      ).changes;
+      // A restore may have left a copy in the video's own folder. Not while a download is putting a new one there.
+      if (givenUp && ctx.services.videos.get(item.video_id)?.status === 'linked') {
+        rmSync(ctx.paths.videoFile(item.video_id), { force: true });
+        rmSync(ctx.paths.preview(item.video_id), { force: true });
+      }
     }
     ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
     ctx.log.info(
@@ -139,19 +154,40 @@ export function createTrashService(ctx: AppContext) {
       }
       const v = ctx.services.videos.get(item.video_id);
       const dir = ctx.paths.trashItemDir(item.id);
-      if (v && !v.has_file && existsSync(join(dir, 'video.mp4'))) {
-        moveAll(dir, ctx.paths.videoDir(item.video_id));
+      if (v && !v.has_file) moveAll(dir, ctx.paths.videoDir(item.video_id));
+      // Restores before 1.5.0 put it in the video's own folder.
+      const found = existsSync(ctx.paths.videoFile(item.video_id));
+      if (v && !v.has_file && found) {
         const size = statSync(ctx.paths.videoFile(item.video_id)).size;
+        const preview = existsSync(ctx.paths.preview(item.video_id));
         ctx.services.videos.patch(item.video_id, {
           kind: 'local',
           status: 'ready',
+          error: null,
           has_file: 1,
           file_size: size,
-          preview_version: v.preview_version + 1,
+          preview_version: preview ? ctx.services.videos.nextPictureVersion(v.preview_version) : 0,
         });
+        if (!preview) ctx.services.queue.enqueue('preview', item.video_id);
       }
       rmSync(dir, { recursive: true, force: true });
       ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
+      // A restore couldn't read it: the backup keeps the file I want back (BAK-6.14).
+      if (v && !v.has_file && !found) {
+        // An older file that is still in the trash can be put back instead: then the video stays a link for now.
+        const older = ctx.db
+          .all<{ id: number }>(
+            "SELECT id FROM trash_items WHERE video_id = ? AND kind = 'file'",
+            item.video_id,
+          )
+          .some((t) => existsSync(join(ctx.paths.trashItemDir(t.id), 'video.mp4')));
+        const busy = ['pending', 'downloading', 'processing'].includes(v.status);
+        ctx.services.videos.patch(item.video_id, {
+          file_missing: 1,
+          ...(older ? {} : { kind: 'local' as const }),
+          ...(older || busy ? {} : { status: 'error' as const, error: FILE_NOT_RESTORED }),
+        });
+      }
     },
 
     /** Deletes items older than 30 days for good. Returns how many. */

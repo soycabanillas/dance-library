@@ -52,14 +52,16 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **ADD-2** Public Instagram, TikTok and Facebook links are also accepted, on a best-effort basis. Some Instagram links only work once you've signed in (phase 2).
 - **ADD-3** From the source, the app keeps the original title (you can edit it), the channel or account, the link, the upload date and the description or caption. **YouTube chapters become markers.**
 - **ADD-4** Downloads run in a background queue that shows progress and lets you pause and retry. Downloads are spaced out so the sites don't block them.
-- **ADD-5** **Inbox folder**: videos put in `Dance Library/Inbox` are imported automatically. This is how phone videos get to the Mac in phase 1:
+- **ADD-5** _(changed in 1.6.0)_ **Inbox folder**: videos put in `Dance Library/Inbox` are imported automatically. This is how phone videos get to the Mac in phase 1:
   - **iPhone:** AirDrop to the Mac, then move the files into the Inbox.
   - **Android:** USB cable, Quick Share or a cloud drive, then into the Inbox.
 
   You can also choose a different Inbox folder, such as Downloads, where AirDrop puts files.
 
-- **ADD-6** Originals from the Inbox are kept until you press "Confirm & remove originals", either per video or for all of them. They then go to the Mac's Trash. Videos still on your phone you delete yourself.
-- **ADD-7** **Duplicate warning**: if a file or link was already added, the app says so. This tells you which phone videos are already in the library and safe to delete from the phone.
+  If a video in the library has lost its file, putting its original in the Inbox again gives the file back to that same video, with its details, markers and loops.
+
+- **ADD-6** _(changed in 1.6.0)_ Originals from the Inbox are kept until you press "Confirm & remove originals", either per video or for all of them. They then go to the Mac's Trash. An original whose video has no file isn't offered for removal: the Inbox page offers to use it for that video instead. Videos still on your phone you delete yourself.
+- **ADD-7** _(changed in 1.6.0)_ **Duplicate warning**: if a file or link was already added, the app says so, unless it's the file that a video is missing (ADD-5). This tells you which phone videos are already in the library and safe to delete from the phone.
 - **ADD-8** New videos start as Uncategorized and appear in a **"New" view** until you categorize them.
 
 ### 3.2 Shrinking
@@ -122,11 +124,11 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 ### 3.9 Backup and restore
 
 - **BAK-1** You pick an external drive once. **Backups start by themselves when it's plugged in**, and there's also a "Back up now" button.
-- **BAK-2** Only new or changed videos are copied.
-- **BAK-3** The backup can be read **without the app**: each video sits next to a readable `.json` file holding its title, categories, tags, notes, song, markers, loops, practice position and source. There's also a copy of the app's database.
-- **BAK-4** _(changed in 1.3.0)_ **Restore** rebuilds the whole library from a backup, for example on a new Mac. When the library is empty and the chosen drive already has a backup, the app offers to restore it, and backups go on there afterwards.
+- **BAK-2** _(changed in 1.4.0)_ Only new or changed videos are copied.
+- **BAK-3** _(changed in 1.4.0)_ The backup can be read **without the app**: each video sits next to a readable `.json` file holding its title, categories, tags, notes, song, markers, loops, practice position and source. There's also a copy of the app's database. Unplugging the drive in the middle of a backup never leaves half a file there.
+- **BAK-4** _(changed in 1.3.0, 1.4.0, 1.5.0)_ **Restore** rebuilds the whole library from a backup, for example on a new Mac. When the library is empty and the chosen drive already has a backup, the app offers to restore it, and backups go on there afterwards. If the details of some videos are damaged there, or the drive can't read some files, the rest is restored and the app says what's missing.
 - **BAK-5** Shows when the last backup ran, and warns if there's been none for 7 days.
-- **BAK-6** _(changed in 1.3.0)_ A deleted video is removed from the backup only after it leaves the app's trash (30 days). **A backup only loses the videos its own library deleted**, and only that library changes it: a new or different library never deletes or overwrites a backup that's already on the drive.
+- **BAK-6** _(changed in 1.3.0, 1.4.0, 1.5.0)_ A deleted video is removed from the backup only after it leaves the app's trash (30 days). **A backup only loses the videos its own library deleted**, and only that library changes it: a new or different library never deletes or overwrites a backup that's already on the drive, and neither does a library restored from an older backup. A file that the library is missing, without having deleted it, stays in the backup.
 
 ### 3.10 Language
 
@@ -175,7 +177,7 @@ Browse the playlists and collections you already have on YouTube and Instagram f
 ## 5. Phase 3 — Phones
 
 - **PHN-1** **Access** through Tailscale, which gives the phones a private `https://…ts.net` address. Only your own devices can reach the app, and it needs no password. The app also works away from home whenever the Mac is on and awake. You turn phone access on once, in Settings › Phones on the Mac.
-- **PHN-2** **Phone upload** from the phone's browser (iPhone and Android): pick one or many videos and see the progress. Uploads continue where they stopped if the Wi-Fi drops. The duplicate warning (ADD-7) also works here, before anything is uploaded. Uploaded videos are imported like Inbox files: they're shrunk, show up in the New view, and their originals stay on the Mac until you confirm (ADD-6).
+- **PHN-2** _(changed in 1.6.0)_ **Phone upload** from the phone's browser (iPhone and Android): pick one or many videos and see the progress. Uploads continue where they stopped if the Wi-Fi drops. The duplicate warning (ADD-7) also works here, before anything is uploaded; a file that a video is missing is uploaded and goes back into that video (ADD-5). Uploaded videos are imported like Inbox files: they're shrunk, show up in the New view, and their originals stay on the Mac until you confirm (ADD-6).
 - **PHN-3** **Touch controls**: large player buttons, press-and-hold a thumbnail to see its preview, and every practice tool works by touch, including full screen on iPhone.
 - **OFF-1** Can be **installed on the home screen**. On iPhone: Share › Add to Home Screen. On Android: Install app.
 - **OFF-2** A **"Keep offline"** switch on each video and in bulk. There's also an automatic option that keeps the **top 10 of the practice list** offline; the number can be changed. The marks are saved on the Mac, so both phones keep the same videos and you can also mark videos on the Mac. The Mac's own browser keeps no offline copies.
@@ -280,6 +282,18 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **ADD-5, ADD-6, ADD-7, PHN-2** _(1.6.0)_: the original of a video that lost its file (a restore couldn't read it, or
+  its shrinking failed) now goes back into that video, from the Inbox or a phone. Until then it was taken for a
+  duplicate: the video stayed without its file, and the Inbox page offered to move the original, maybe the only copy
+  left, to the Mac Trash.
+- **BAK-4, BAK-6** _(1.5.0)_: one video, thumbnail or preview that the drive can't read no longer stops the whole
+  restore: the rest comes back, and Settings lists the files that are missing. A drive that was unplugged still stops it.
+  And a backup no longer removes a file only because the library doesn't have it: the one that couldn't be read may be
+  the only copy left.
+- **BAK-2, BAK-3, BAK-4, BAK-6** _(1.4.0)_: what the reviews of 1.3.0 and 1.3.1 left. A library restored from an old
+  backup no longer writes over a newer one on another drive. One damaged file no longer stops the whole rebuild of a
+  library. Every file of the backup is replaced in one step. After restoring a backup from before 1.3.0, my other
+  drives are recognised. And the looser times of 1.3.1 are only for drives that really are FAT32.
 - **BAK-4, BAK-6** _(1.3.0)_: a backup now checks whose backup is on the drive before it touches anything. Until then,
   an empty library (a new Mac) or another library that used the same drive removed the videos of the backup that was
   there. Now every library has an ID, a backup removes only the videos its library

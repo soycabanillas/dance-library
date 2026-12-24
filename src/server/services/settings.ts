@@ -34,6 +34,9 @@ export interface StoredSettings {
   'library.formerIds': string[];
   'library.mayAdopt': boolean;
   'library.restored': boolean;
+  'library.restoredFrom': Record<string, string | null>;
+  /** By video ID, the files a restore couldn't read that no column tells about (BAK-6.14). */
+  'library.missingFiles': Record<string, string[]>;
 }
 
 export const SETTING_DEFAULTS: StoredSettings = {
@@ -61,6 +64,8 @@ export const SETTING_DEFAULTS: StoredSettings = {
   'library.formerIds': [],
   'library.mayAdopt': false,
   'library.restored': false,
+  'library.restoredFrom': {},
+  'library.missingFiles': {},
 };
 
 export function createSettingsService(ctx: AppContext) {

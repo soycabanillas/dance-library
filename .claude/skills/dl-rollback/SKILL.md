@@ -15,6 +15,10 @@ do it when the user asks for it, or after a failed deploy with their OK.
 1. Work in the main checkout (`~/Developer/DanceVideos`), as for `/dl-deploy`: a worktree session leaves its
    worktree first (ExitWorktree, keep), or the user runs the commands in Terminal.
 2. See the plan: `npm run rollback -- --dry-run` (or `--to v1.2.0` for an older release).
+   **Going back to before 1.5.0:** ask the user first whether a restore ever listed files that the backup drive
+   couldn't read (BAK-4.15; `app.log` names them). That version's next backup, which starts by itself when the drive
+   is plugged in, deletes them from the drive, and they may be the only copies. If so, the user unplugs the drive before
+   the rollback and keeps it unplugged until 1.5.0 or later runs again.
 3. **If no migration was added** since that release, run `npm run rollback`. Nothing is lost.
 4. **If a migration was added**, the script stops (exit 2) and lists what changed in the library since the deploy.
    **Ask the user**, with that list:

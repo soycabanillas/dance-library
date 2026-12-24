@@ -1,4 +1,4 @@
-// Personal-data patterns (docs/process.md § 10). Used by the pre-commit hook on staged lines, by
+// Personal-data patterns (docs/process.md § 10). Used by the pre-commit hook on staged lines and new names, by
 // `npm run check:privacy` on the whole tree (CI) and by `--history` before a first push. No I/O here.
 //
 // Two kinds of rules:
@@ -7,10 +7,15 @@
 // - a private denylist of your own terms (collection names, usernames, the Mac's name), kept outside the repository
 //   in `<git common dir>/info/privacy-denylist`, one term per line, `#` for comments.
 //
-// Reports never print the matched text in full, so CI logs don't repeat what they found.
+// Each line is read as written and with its addresses decoded (`%C3%B3`, a query's `+`); a page also as shown. The
+// names of the repository's files are checked too.
+//
+// Reports never print the matched text in full, nor a path of the repository that holds some, so CI logs don't repeat
+// what they found.
 
 export interface Finding {
   file: string;
+  /** 0 for the file's name. */
   line: number;
   rule: string;
   /** The match with most of it masked: `ghp_…(40)`. */
@@ -45,27 +50,32 @@ function isSafeEmail(local: string, domain: string): boolean {
   return false;
 }
 
+// Most start and end at anything that isn't a letter or a digit, not at a `\b`: for that a `_` is a letter too, and
+// `backup_tail…` would hide the name.
 export const RULES: readonly Rule[] = [
   {
     name: 'Tailscale name',
-    re: /\b[a-z0-9-]+\.([a-z0-9-]+)\.ts\.net\b/gi,
+    re: /(?<![a-z0-9])[a-z0-9-]+\.([a-z0-9-]+)\.ts\.net(?![a-z0-9])/gi,
     allow: (m) => PLACEHOLDER_TAILNETS.has(m[1]!.toLowerCase()),
   },
-  { name: 'Tailscale tailnet', re: /\btail[0-9a-f]{5,}\b/gi },
+  { name: 'Tailscale tailnet', re: /(?<![a-z0-9])tail[0-9a-f]{5,}(?![a-z0-9])/gi },
   {
     name: 'email address',
-    re: /\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b/g,
+    re: /\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![A-Za-z0-9])/g,
     allow: (m) => isSafeEmail(m[1]!, m[2]!),
   },
-  { name: 'GitHub token', re: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})/g },
-  { name: 'Anthropic key', re: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
-  { name: 'AWS key', re: /\bAKIA[0-9A-Z]{16}\b/g },
-  { name: 'Google key', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  { name: 'Slack token', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
+  {
+    name: 'GitHub token',
+    re: /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})/g,
+  },
+  { name: 'Anthropic key', re: /(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{20,}/g },
+  { name: 'AWS key', re: /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g },
+  { name: 'Google key', re: /(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9])/g },
+  { name: 'Slack token', re: /(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g },
   { name: 'private key', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: 'cookie value',
-    re: /\b(?:sessionid|ds_user_id|csrftoken|SAPISID|APISID|LOGIN_INFO|__Secure-[0-9A-Za-z]*PSID[A-Za-z]*)\b["']?\s*[=:\t,]\s*["']?[A-Za-z0-9%._:/+-]{20,}/g,
+    re: /(?<![A-Za-z0-9])(?:sessionid|ds_user_id|csrftoken|SAPISID|APISID|LOGIN_INFO|__Secure-[0-9A-Za-z]*PSID[A-Za-z]*)\b["']?\s*[=:\t,]\s*["']?[A-Za-z0-9%._:/+-]{20,}/g,
   },
   {
     name: 'cookie file line',
@@ -78,6 +88,9 @@ export const SELF_FILES: readonly string[] = [
   'scripts/lib/privacy.ts',
   'tests/unit/privacy.test.ts',
 ];
+
+/** The rule of a term of the private denylist. */
+export const PRIVATE = 'private denylist';
 
 function mask(s: string): string {
   return s.length <= 4 ? '…' : `${s.slice(0, 3)}…(${s.length})`;
@@ -106,7 +119,67 @@ const plain = (text: string) =>
 /** A term, or the text it's looked for in: also any run of spaces or tabs as one space, and small letters. */
 const comparable = (text: string) => plain(text).replace(/\s+/g, ' ').toLowerCase();
 
-/** Scans lines of one file. `lines` pairs each line's text with its number in the file. */
+/** Bytes as text: UTF-8, where those that aren't become a mark. */
+const utf8 = (bytes: Buffer) => new TextDecoder().decode(bytes);
+
+/** A character of several bytes in UTF-8, or one byte that is part of none, in bytes read as Latin-1. */
+const WIDE =
+  /[\xc2-\xdf][\x80-\xbf]|(?:\xe0[\xa0-\xbf]|[\xe1-\xec\xee\xef][\x80-\xbf]|\xed[\x80-\x9f])[\x80-\xbf]|(?:\xf0[\x90-\xbf]|[\xf1-\xf3][\x80-\xbf]|\xf4[\x80-\x8f])[\x80-\xbf]{2}|[\x80-\xff]/g;
+
+/** Bytes as text: UTF-8, where those that aren't are windows-1252, as in older addresses (`Canci%F3n`). */
+const utf8OrWindows = (bytes: Buffer) =>
+  bytes
+    .toString('latin1')
+    .replace(WIDE, (c) =>
+      c.length > 1 ? utf8(Buffer.from(c, 'latin1')) : numberedCharacter(c.charCodeAt(0))!,
+    );
+
+/** The `%XX` of a text decoded. A `%` that isn't one stays, and bytes that aren't text don't hide the rest. */
+const percentDecoded = (text: string, decode = utf8) =>
+  text.replace(/(?:%[0-9a-f]{2})+/gi, (bytes) =>
+    decode(Buffer.from(bytes.replaceAll('%', ''), 'hex')),
+  );
+
+/**
+ * A text with each `+` in an address's query as the space it stands for: every one after the first `?`, because where
+ * a query ends can't be told once a `%20` in it is a space.
+ */
+const spacedQueries = (text: string) =>
+  text.replace(/\?[^]*/, (query) => query.replaceAll('+', ' '));
+
+/**
+ * A text, and the other ways to read the addresses in it: its `%XX` decoded as a browser does, and again while there
+ * are more, for an address inside another one (`%25C3`); then the same with the `+` of a query as a space. After
+ * each decoding it is read with its pluses (`%2B` is a real one) and without (it can be the `+` of an address inside
+ * another one). All of it with the bytes that aren't UTF-8 as a mark and as windows-1252: `%AA` is then an ª, which is
+ * compared as an "a" and would hide a token right after it.
+ */
+function addressReadings(text: string): string[] {
+  const found = new Set([text]);
+  for (const decode of [utf8, utf8OrWindows])
+    for (const read of [(t: string) => t, spacedQueries]) {
+      let now = text;
+      let last: string;
+      do {
+        last = now;
+        found.add(now).add(read(now));
+        now = percentDecoded(read(now), decode);
+      } while (now !== last);
+    }
+  return [...found];
+}
+
+/** A match with all its `%XX` decoded: the same in every reading of its line. */
+function decodedMatch(match: string): string {
+  let now = match;
+  for (let last = ''; now !== last; now = percentDecoded(now)) last = now;
+  return now;
+}
+
+/**
+ * Scans lines of one file. `lines` pairs each line's text with its number in the file; a line can come in several
+ * readings, and what more than one of them shows is reported once.
+ */
 export function scanLines(
   file: string,
   lines: Iterable<{ n: number; text: string }>,
@@ -114,6 +187,12 @@ export function scanLines(
 ): Finding[] {
   if (SELF_FILES.includes(file)) return [];
   const findings: Finding[] = [];
+  const seen = new Set<string>();
+  const add = (line: number, rule: string, match: string, hint: string) => {
+    const key = `${line}\0${rule}\0${match}`;
+    if (!seen.has(key)) findings.push({ file, line, rule, hint });
+    seen.add(key);
+  };
   const terms = denylist.map(comparable);
   for (const { n, text: written } of lines) {
     const text = plain(written);
@@ -121,26 +200,88 @@ export function scanLines(
       rule.re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = rule.re.exec(text)) !== null) {
-        if (!rule.allow?.(m)) findings.push({ file, line: n, rule: rule.name, hint: mask(m[0]) });
+        const match = decodedMatch(m[0]);
+        if (!rule.allow?.(m)) add(n, rule.name, match, mask(match));
         if (m[0].length === 0) rule.re.lastIndex++;
       }
     }
     const lower = comparable(text);
     for (let i = 0; i < terms.length; i++)
-      if (lower.includes(terms[i]!))
-        findings.push({ file, line: n, rule: 'private denylist', hint: `term #${i + 1}` });
+      if (lower.includes(terms[i]!)) add(n, PRIVATE, `${i}`, `term #${i + 1}`);
   }
   return findings;
 }
 
-/** Scans a whole file's text. */
-export function scanText(file: string, text: string, denylist: readonly string[] = []): Finding[] {
-  return scanLines(
-    file,
-    text.split('\n').map((t, i) => ({ n: i + 1, text: t })),
-    denylist,
-  );
+/** A line of a file, a diff or a commit message, as written and with its addresses decoded. */
+const lineReadings = (n: number, line: string) =>
+  addressReadings(line).map((text) => ({ n, text }));
+
+const textReadings = (text: string) =>
+  text.split('\n').flatMap((line, i) => lineReadings(i + 1, line));
+
+/**
+ * The `@` of a picture's scale (`icon@2x.png`) or of a version (`pkg@1.2.3.tgz`) in a file's name, which with the
+ * ending looks like an email address: one before a digit. An address at such a domain (`me@163.com`) is still found
+ * when it ends as most do; with another ending it isn't.
+ */
+const NOT_ADDRESS = /@(?=\d)(?![^/]*\.(?:com|net|org|io)(?![a-z0-9]))/gi;
+
+/** A term or a file's name as they're compared: also without accents, which names are often typed without. */
+const unaccented = (text: string) => comparable(text).normalize('NFD').replace(/\p{M}/gu, '');
+
+/**
+ * Each private term as it can be in a file's name: with any signs, or none, between its words (`lindy-friends`,
+ * `LindyFriends`). Undefined for one that is almost only signs (`C++`), which would be in every name.
+ */
+const namePatterns = (denylist: readonly string[]) =>
+  denylist.map((term) => {
+    const words = unaccented(term).match(/[\p{L}\p{N}]+/gu) ?? [];
+    if (words.join('').length < 3) return undefined;
+    return new RegExp(words.join('[^\\p{L}\\p{N}/]*'), 'u');
+  });
+
+/** What the names of files (whole paths) hold, as line 0. Reports mask them: `shown`. */
+function nameFindings(paths: readonly string[], denylist: readonly string[]): Finding[] {
+  const patterns = namePatterns(denylist);
+  return paths.flatMap((path) => {
+    if (SELF_FILES.includes(path)) return [];
+    const texts = addressReadings(path).map((text) => text.replace(NOT_ADDRESS, ' '));
+    const found = scanLines(
+      path,
+      texts.map((text) => ({ n: 0, text })),
+      denylist,
+    );
+    const names = texts.map(unaccented);
+    patterns.forEach((pattern, i) => {
+      const hint = `term #${i + 1}`;
+      if (pattern && !found.some((f) => f.hint === hint) && names.some((t) => pattern.test(t)))
+        found.push({ file: path, line: 0, rule: PRIVATE, hint });
+    });
+    return found;
+  });
 }
+
+/** Findings as a report shows them: a path that holds a finding itself only as its length; `label` goes before it. */
+function shown(findings: Finding[], denylist: readonly string[], label = ''): Finding[] {
+  const paths = [...new Set(findings.map((f) => f.file))];
+  const masked = new Set(nameFindings(paths, denylist).map((f) => f.file));
+  return findings.map((f) => ({
+    ...f,
+    file: label + (masked.has(f.file) ? `…(${f.file.length})` : f.file),
+  }));
+}
+
+/** Scans the names of files (whole paths). `label` as in `scanDiff`. */
+export const scanNames = (paths: readonly string[], denylist: readonly string[] = [], label = '') =>
+  shown(nameFindings(paths, denylist), denylist, label);
+
+/** Scans a whole file's text. */
+export const scanText = (file: string, text: string, denylist: readonly string[] = []) =>
+  shown(scanLines(file, textReadings(text), denylist), denylist);
+
+/** Scans a commit's message. */
+export const scanMessage = (commit: string, text: string, denylist: readonly string[] = []) =>
+  scanLines(`${commit} (message)`, textReadings(text), denylist);
 
 /** HTML's names are case-sensitive: `&rarr;` is →, `&Rarr;` is ↠. */
 const ENTITIES = new Map(
@@ -155,16 +296,18 @@ const ENTITIES = new Map(
     QUOT: '"',
     apos: "'",
     commat: '@',
-    percnt: '%',
-    plus: '+',
     period: '.',
+    plus: '+',
+    percnt: '%',
+    quest: '?',
+    equals: '=',
+    Tab: '\t',
+    NewLine: '\n',
     lowbar: '_',
     hyphen: '\u2010',
     colon: ':',
     sol: '/',
     nbsp: ' ',
-    Tab: '\t',
-    NewLine: '\n',
     ensp: ' ',
     emsp: ' ',
     thinsp: ' ',
@@ -259,70 +402,49 @@ const shownText = (html: string) =>
       .replace(TAG, ''),
   );
 
-/** One character written `%XX` in UTF-8 (two to four of them outside plain letters), or any other single `%XX`. */
-const PERCENT =
-  /%[cd][\da-f]%[89ab][\da-f]|%e[\da-f](?:%[89ab][\da-f]){2}|%f[0-7](?:%[89ab][\da-f]){3}|%[\da-f]{2}/gi;
-
-/**
- * A text with its `%XX` decoded, as a browser reads an address: UTF-8, or else single bytes, as an older site writes
- * them. Then again while there are more, for an address inside another one (`%25C3`). A `%` that isn't one stays.
- */
-function percentDecoded(text: string): string[] {
-  const byte = (xx: string) => numberedCharacter(Number.parseInt(xx.slice(1), 16)) ?? xx;
-  const once = (from: string) =>
-    from.replace(PERCENT, (character) => {
-      try {
-        return decodeURIComponent(character);
-      } catch {
-        return character.replace(/%../g, byte);
-      }
-    });
-  const steps: string[] = [];
-  for (let last = text, next = once(last); next !== last; last = next, next = once(last))
-    steps.push(next);
-  return steps;
-}
-
 /**
  * A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown; the last two also
- * with their `%XX` decoded (a link's address). In a search a `+` between two characters is a space: read before decoding,
- * so a `%2B` stays a plus, and after it, for an address inside another one.
+ * with their addresses decoded (`%XX`, a query's `+`).
  */
 const readings = (html: string) => {
-  const spaced = (text: string) => text.replace(/(?<=\S)\+(?=\S)/g, ' ');
-  const decoded = (text: string) => [text, ...percentDecoded(text)];
   const read = [decodeEntities(html), shownText(html)];
-  const addresses = read.flatMap(decoded);
-  return [html, ...addresses, ...read.map(spaced).flatMap(decoded), ...addresses.map(spaced)];
+  return [html, ...read.flatMap(addressReadings)];
 };
 
-/** A page with its attributes as a browser reads those that are addresses: without line breaks or tabs. */
-const joinedAddresses = (html: string) =>
-  html.replace(/=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)/g, (value) =>
-    decodeEntities(value).replace(/[\t\r\n]/g, ''),
-  );
+/**
+ * The start of an attribute that can hold an address (`content`: a page that sends to another), with its value. The value is only looked at, not taken, so an
+ * unclosed quote before a link doesn't hide it; it may lack its end, as in a page read up to a line.
+ */
+const ADDRESS =
+  /\b(?:href|src|action|formaction|poster|cite|data|background|content|srcset|ping)\s*=\s*(?=(?:"([^"]*)|'([^']*)|([^\s"'>]+)))/gi;
 
-/** The same readings of a whole page on one line: a browser reads a line break as a space, or drops it in an address. */
+/** A page's addresses as a browser reads them: it drops the line breaks and tabs in them. */
+const addresses = (html: string) =>
+  [...html.matchAll(ADDRESS)]
+    .map((m) => decodeEntities(m[1] ?? m[2] ?? m[3]!).replace(/[\t\n\r]/g, ''))
+    .flatMap(addressReadings);
+
+/** The same readings of a whole page on one line, a line break read as a space; and its addresses. */
 const onOneLine = (html: string) =>
-  [html, joinedAddresses(html)]
-    .flatMap(readings)
-    .map((text) => ({ n: 1, text: text.replace(/\s+/g, ' ') }));
+  [...readings(html), ...addresses(html)].map((text) => ({
+    n: 1,
+    text: text.replace(/\s+/g, ' '),
+  }));
 
 /**
  * Scans a rendered HTML page (`check:privacy --file`) as written, decoded, and as the browser shows it, so a term
- * split by escaping (`&amp;`, `&#39;`), also in an attribute, by inline markup (`<strong>`) or by `%XX` in an address is
- * still found; then the whole page on one line, for a term wrapped over two. Those are reported at the line they end on.
+ * split by escaping (`&amp;`, `&#39;`), also in an attribute, or by inline markup (`<strong>`) is still found; then
+ * the whole page on one line, for a term wrapped over two, and its addresses without their line breaks. Those are
+ * reported at the line they end on.
  */
 export function scanPage(file: string, html: string, denylist: readonly string[] = []): Finding[] {
   const lines = html.split('\n');
   const same = (a: Finding) => (b: Finding) => a.rule === b.rule && a.hint === b.hint;
-  const found: Finding[] = [];
-  for (const f of scanLines(
+  const found = scanLines(
     file,
     lines.flatMap((t, i) => readings(t).map((text) => ({ n: i + 1, text }))),
     denylist,
-  ))
-    if (!found.some((g) => g.line === f.line && same(f)(g))) found.push(f);
+  );
   for (const f of scanLines(file, onOneLine(html), denylist)) {
     if (found.some(same(f))) continue;
     const end = lines.findIndex((_l, i) =>
@@ -334,41 +456,65 @@ export function scanPage(file: string, html: string, denylist: readonly string[]
 }
 
 /**
- * Scans the added lines of a unified diff (`git diff -U0`, `git log -p`). Lines of files in `SELF_FILES` are skipped.
- * `label` prefixes the file name, for example with the commit it came from.
+ * The path in a `+++ ` line. Git ends one that has spaces with a tab, and quotes one with quotes, backslashes or
+ * characters nobody sees; these last ones (`\t` and `\001` in `"b/a\tb\001.md"`) are read as a space.
+ */
+function headerPath(line: string): string {
+  const path = line.slice(4).replace(/\t$/, '');
+  const quoted = /^"(.*)"$/.exec(path)?.[1];
+  return (
+    quoted?.replace(/\\(?:[abfnrtv]|[0-7]{3}|(.))/g, (_m, sign?: string) => sign ?? ' ') ?? path
+  );
+}
+
+/** A hunk's header: `@@ -3,2 +4 @@`; in a merge, one `@` more and one old range for each parent after the first. */
+const HUNK = /^@(@+)(?: -\d+(?:,\d+)?)+ \+(\d+)(?:,\d+)? @\1/;
+
+/**
+ * Scans the added lines of git's unified diff (`git diff -U0`, `git show`, also of a merge). Lines of `SELF_FILES` are
+ * skipped. Every line of a hunk starts with `+`, `-`, a space or `\`, and git writes a `diff …` line before each
+ * file's header, so a hunk goes on until a line that starts otherwise: until then `+++ …` is an added line. The counts
+ * in its header aren't used: for some merges git writes a wrong one (`+3,18446744073709551615`). `label` prefixes the
+ * file name, for example with the commit it came from.
  */
 export function scanDiff(diff: string, denylist: readonly string[] = [], label = ''): Finding[] {
   const findings: Finding[] = [];
   let file = '';
   let n = 0;
+  /** In a hunk, the columns before each line's text: one for each parent. 0 outside a hunk. */
+  let columns = 0;
   let batch: { n: number; text: string }[] = [];
   const flush = () => {
     if (file && batch.length)
-      findings.push(
-        ...scanLines(file, batch, denylist).map((f) => ({ ...f, file: label + f.file })),
-      );
+      findings.push(...shown(scanLines(file, batch, denylist), denylist, label));
     batch = [];
   };
   for (const line of diff.split('\n')) {
-    if (line.startsWith('+++ ')) {
+    // An empty line is one of context (`diff.suppressBlankEmpty`).
+    if (columns > 0 && /^(?:[-+ \\]|$)/.test(line)) {
+      const marks = line.slice(0, columns);
+      // `-` is a line the new file lacks; "\ No newline at end of file" is no line.
+      if (marks.includes('-') || marks.startsWith('\\')) continue;
+      if (marks.includes('+')) batch.push(...lineReadings(n, line.slice(columns)));
+      n++;
+      continue;
+    }
+    const hunk = HUNK.exec(line);
+    columns = hunk ? hunk[1]!.length : 0;
+    if (hunk) n = Number(hunk[2]);
+    else if (line.startsWith('+++ ')) {
       flush();
-      file = line === '+++ /dev/null' ? '' : line.slice(4).replace(/^b\//, '');
-      continue;
+      const path = headerPath(line);
+      file = path === '/dev/null' ? '' : path.replace(/^b\//, '');
     }
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-    if (hunk) {
-      n = Number(hunk[1]);
-      continue;
-    }
-    if (line.startsWith('+') && file) batch.push({ n: n++, text: line.slice(1) });
-    else if (line.startsWith(' ')) n++;
   }
   flush();
   return findings;
 }
 
 export function formatFindings(findings: readonly Finding[]): string {
-  return findings.map((f) => `  ${f.file}:${f.line}  ${f.rule}  ${f.hint}`).join('\n');
+  const place = (f: Finding) => (f.line === 0 ? `${f.file} (file name)` : `${f.file}:${f.line}`);
+  return findings.map((f) => `  ${place(f)}  ${f.rule}  ${f.hint}`).join('\n');
 }
 
 // ---------------------------------------------------------------------------------------------------------------

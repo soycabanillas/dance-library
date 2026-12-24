@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { markdownToHtml } from '../../scripts/lib/markdown.ts';
+import { escapeHtml, markdownToHtml } from '../../scripts/lib/markdown.ts';
 import { GUIDE } from '../../scripts/lib/pages.ts';
 import { scanPage } from '../../scripts/lib/privacy.ts';
 import {
@@ -56,34 +56,19 @@ describe("the guide's links to GitHub", () => {
       expect(() => link(href), href).toThrow(`${GUIDE} links to ${href}, which isn't in`);
   });
 
-  it('stops on a heading or a file name that --guide would refuse, naming the link', () => {
-    const files = [...TRACKED, "docs/ana's.md", "docs/ana's/x.md", 'docs/a&b.md', 'docs/año.md'];
-    const to = (href: string) => repositoryLink(REPO, GUIDE, href, files);
-    for (const href of [
-      'process.md#1.2-versions',
-      'process.md#a b',
-      'process.md#a%20b',
-      'process.md#a#b',
-      "process.md#ana's",
-      "ana's.md",
-      "ana's/",
-      "ana's/x.md#a",
-    ])
-      expect(() => to(href), href).toThrow(`${GUIDE} links to ${href}, which --guide refuses`);
-    // What it doesn't stop on, --guide lets through.
-    for (const href of [
-      'process.md#10-privacy',
-      'process.md#canción_1',
-      'a&b.md',
-      'año.md#a',
-      'specs/',
-    ]) {
-      const { html } = markdownToHtml(`[x](${href})`, to);
+  it("stops on a link the page's privacy check would refuse, naming it", () => {
+    const tracked = [...TRACKED, "docs/ana's.md", "docs/ana's/x.md", 'docs/a & b.md'];
+    const to = (href: string) => repositoryLink(REPO, GUIDE, href, tracked);
+    for (const href of ['process.md#1.-privacy', 'process.md#a%20b', "ana's.md", "ana's/"])
+      expect(() => to(href), href).toThrow(
+        `${GUIDE} links to ${href}, which check:privacy --guide would refuse`,
+      );
+    // What it returns, the check lets through.
+    for (const href of ['process.md#', 'process.md#10-año_x', 'a & b.md', 'specs/'])
       expect(
-        scanPage('p', withoutRepositoryLinks(html, REPO, files), ['some-owner']),
+        withoutRepositoryLinks(`<a href="${escapeHtml(to(href)!)}">`, REPO, tracked),
         href,
-      ).toEqual([]);
-    }
+      ).not.toContain(REPO);
   });
 
   it('every relative link of the real guide is in the repository, and every document it names is a link', () => {
@@ -225,6 +210,16 @@ describe("the privacy check of the guide's page", () => {
       const html = readFileSync(join(d, 'page.html'), 'utf8');
       expect(html.split(`${REPO}/blob/main/a.md`)).toHaveLength(5); // four links
       expect(withoutRepositoryLinks(html, REPO, ['a.md'])).not.toContain(REPO);
+      // A link the check would refuse stops the script, and leaves no page.
+      writeFileSync(join(d, GUIDE), '# A\n\n[a](../a.md#1.-one)\n');
+      const stopped = spawnSync(
+        process.execPath,
+        ['scripts/render-guide.ts', '--out', 'refused.html'],
+        { cwd: d, encoding: 'utf8' },
+      );
+      expect(stopped.status).toBe(1);
+      expect(stopped.stderr).toContain('../a.md#1.-one');
+      expect(existsSync(join(d, 'refused.html'))).toBe(false);
     } finally {
       rmSync(d, { recursive: true, force: true });
     }

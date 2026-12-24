@@ -1,8 +1,11 @@
 import { execFile } from 'node:child_process';
 import {
+  closeSync,
   cpSync,
   existsSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -255,6 +258,7 @@ describe('backup', () => {
 
   it('BAK-2.3, BAK-2.4, BAK-2.5: on a FAT32 drive, a second backup with no changes copies and removes nothing', async () => {
     const h = await harness();
+    h.system.fat32 = true;
     const path = drive(h);
     await h.api('PUT', '/api/backup/target', { path });
     const id = makeVideo(h, 'A');
@@ -278,11 +282,19 @@ describe('backup', () => {
       writeFileSync(join(dir, f), 'x');
     expect((await backup(h)).result).toMatchObject({ copied: 0, removed: 0 });
 
-    // A file that left the library still counts, once.
-    rmSync(thumb);
-    writeFileSync(join(dir, '._thumb.jpg'), 'x');
+    // On any other drive, or when the format can't be told, those times mean that the file changed (BAK-2.4).
+    h.system.fat32 = false;
+    expect((await backup(h)).result).toMatchObject({ copied: 1, removed: 0 });
+    utimesSync(join(dir, 'video.mp4'), 1_750_000_000, 1_750_000_000);
+    h.system.fat32 = new Error('no answer');
+    expect((await backup(h)).result).toMatchObject({ copied: 1, removed: 0 });
+
+    // A file that left the library still counts, once: one kept as a link only, which has left the trash (BAK-6.14).
+    rmSync(file);
+    h.ctx.db.run("INSERT INTO purged_files (video_id, purged_at) VALUES (?, '2026-01-01')", id);
+    writeFileSync(join(dir, '._video.mp4'), 'x');
     expect((await backup(h)).result).toMatchObject({ copied: 0, removed: 1 });
-    expect(readdirSync(dir).sort()).toEqual(['video.json', 'video.mp4']);
+    expect(readdirSync(dir).sort()).toEqual(['thumb.jpg', 'video.json']);
   });
 
   it('BAK-2.2: a sidecar written again with the same content is not rewritten in the backup', async () => {
@@ -294,6 +306,42 @@ describe('backup', () => {
     const later = new Date(Date.now() + 60_000);
     utimesSync(h.ctx.paths.sidecar(id), later, later);
     expect((await backup(h)).result.copied).toBe(0);
+  });
+
+  it('BAK-3.3: every file of the backup is replaced in one step: the previous one is never written to', async () => {
+    const h = await harness({ startQueue: true });
+    const path = drive(h);
+    await h.api('PUT', '/api/backup/target', { path });
+    const id = await importTestVideo(h, 'a');
+    await backup(h);
+    const root = join(path, BACKUP_DIR_NAME);
+    const files = [
+      'backup-manifest.json',
+      'library.sqlite',
+      'README.txt',
+      `videos/${id}/video.json`,
+      `videos/${id}/video.mp4`,
+    ];
+    writeFileSync(join(root, 'README.txt'), 'of an earlier version');
+    // An open file goes on showing the previous content only if the new one was put in its place whole.
+    const before = files.map((f) => ({ f, fd: openSync(join(root, f), 'r') }));
+    const contents = files.map((f) => readFileSync(join(root, f)));
+    try {
+      await h.api('PATCH', `/api/videos/${id}`, { title: 'Renamed' });
+      const later = new Date(Date.now() + 60_000);
+      utimesSync(h.ctx.paths.videoFile(id), later, later);
+      await backup(h);
+      before.forEach(({ f, fd }, i) => {
+        expect(readFileSync(fd).equals(contents[i]!), f).toBe(true);
+        expect(statSync(join(root, f)).ino, f).not.toBe(fstatSync(fd).ino);
+      });
+    } finally {
+      for (const { fd } of before) closeSync(fd);
+    }
+    const left = (readdirSync(root, { recursive: true }) as string[]).filter((f) =>
+      f.includes('.partial'),
+    );
+    expect(left).toEqual([]);
   });
 
   it('BAK-3.1: the backup is one folder on the drive, named Dance Library Backup', async () => {

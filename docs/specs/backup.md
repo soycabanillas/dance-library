@@ -17,9 +17,9 @@
   (BAK-2.4 says when two times are the same).
 - `BAK-2.2` Sidecars are rewritten only when their content changed.
 - `BAK-2.3` A second backup with no changes copies nothing.
-- `BAK-2.4` This holds on a FAT32 drive too, which keeps times in steps of 2 seconds and in local time. A copy whose time
-  is on such a step has the same time as its file when they are up to 2 seconds apart, or the hour of a clock change
-  (give or take 2 seconds). Otherwise only 1 second is allowed.
+- `BAK-2.4` This holds on a FAT32 drive too, which keeps times in steps of 2 seconds and in local time: there, a copy has
+  the same time as its file when they are up to 2 seconds apart, or the hour of a clock change (give or take 2 seconds).
+  On a drive of any other format, or when the app can't tell the format, only 1 second is allowed.
 - `BAK-2.5` A run counts as removed the videos and files that left the library, not hidden or temporary files, such as the
   `._` files macOS adds to each copy on FAT32 and exFAT.
 
@@ -29,6 +29,9 @@
   `library.sqlite` (a consistent copy) and `videos/<id>/` with `video.mp4` (if local), `video.json`, `thumb.jpg` and
   `preview.mp4`.
 - `BAK-3.2` `video.json` contains title, categories, tags, notes, song, markers, loops, practice position and source.
+- `BAK-3.3` Every file of the backup is replaced in one step: if the drive is unplugged in the middle of a backup, each
+  file there is the previous one or the new one, never half of it. That includes `backup-manifest.json`, which says
+  whose backup it is.
 
 ### BAK-4 — Restore
 
@@ -43,16 +46,54 @@
 - `BAK-4.6` If that backup can't be restored (its `backup-manifest.json` is missing, damaged or of a newer format),
   the message says so and asks for another drive or folder, without the button.
 - `BAK-4.7` A restored library gets a new ID of its own and remembers the ID of the backup it came from, so the next
-  backup there runs normally and writes the new ID. The library that made that backup (the old Mac) is then refused
-  there (BAK-6.7), also when the restore used the `video.json` files.
+  backup there runs normally and writes the new ID (unless that backup is newer by then, BAK-6.12). The library that
+  made that backup (the old Mac) is then refused there (BAK-6.7), also when the restore used the `video.json` files.
 - `BAK-4.8` A restore doesn't bring back the backup drive: the one chosen in this library before restoring stays
   chosen; if there was none, none is, and no backup starts until I choose one.
 - `BAK-4.9` Backups made by earlier versions, without a library ID, still restore; and a backup with one keeps
   `formatVersion` 1, so the previous release can restore it.
-- `BAK-4.10` A video folder that the backup's database doesn't know (BAK-6.4) isn't restored, and stays in the backup. A
-  library rebuilt from the `video.json` files (BAK-4.2) gets every folder, also those.
-- `BAK-4.11` A rebuild from the `video.json` files that fails leaves the library empty and the backup as it was, so it's
-  still refused (BAK-4.5) and the restore can be tried again.
+- `BAK-4.10` A video folder that the backup's database doesn't know (BAK-6.4) isn't restored, and stays in the backup.
+  A library rebuilt from the `video.json` files (BAK-4.2) gets every folder whose `video.json` is usable (BAK-4.12),
+  also those.
+- `BAK-4.11` A restore that fails leaves the library empty, without the files it had copied, and the backup as it was,
+  so it's still refused (BAK-4.5) and the restore can be tried again. A rebuild from the `video.json` files that finds
+  no video it can read counts as failed.
+- `BAK-4.12` **Given** a rebuild from the `video.json` files (BAK-4.2) where some of them are missing, damaged or of
+  another format, **then** the other videos are restored, also the clips cut from a video that was left out. Settings ›
+  Backup says, where the offer to restore was, how many were left out and in which folders of the backup they are, and
+  that putting their `video.mp4` in the Inbox adds them again without their details. The message stays until I leave
+  the page. Those folders stay in the backup (BAK-6.4), also when this library had deleted those videos for good before
+  the restore, and the app's log names them too. A `video.json` that the drive fails to read isn't a damaged one: the
+  restore fails (BAK-4.11), because a later try may still read the video's details.
+- `BAK-4.13` **Given** a backup where the drive fails to read a `video.mp4`, a `thumb.jpg` or a `preview.mp4`, **when**
+  I restore, from the database or from the `video.json` files, **then** everything else is restored: the other videos,
+  and that video with its details, categories, tags, markers, loops and place in the practice list. A file that fails is
+  read a second time before it's given up, and no half-copied file stays in the library. A file of that video that is
+  still in the library's folder, because only the library's database was lost, is used instead and never removed; the
+  app's log names the drive's bad copy, and the next backup writes it again.
+- `BAK-4.14` It only counts as a file that can't be read if the drive still answers right after it: the backup's
+  `backup-manifest.json` can be read and says the same as before. If it doesn't (the drive was unplugged), if the Mac
+  can't write the copy (its disk is full), or if not one `video.mp4` of the backup can be copied, the restore fails and
+  the library stays empty (BAK-4.11).
+- `BAK-4.15` Settings › Backup then says, where the offer to restore was, how many files the drive couldn't read and that
+  everything else was restored. It lists each one with its video's title and its place in the backup
+  (`videos/<id>/video.mp4`), and says that they stay in the backup and that a video with a link can be downloaded again
+  from its page. The message stays until I leave the page, next to the one of BAK-4.12 if there are both. The app's log
+  and `scripts/restore.ts` name the files too.
+- `BAK-4.16` A video whose `video.mp4` couldn't be copied is in the library with the status "Error", and with its
+  thumbnail if that one was copied. Its page says, where the video would play, that the backup drive couldn't read its
+  file and that it's still in the backup, with a "Download" button there if the video has a link (not for a clip, whose
+  link is the whole original). A download that fails leaves the page like that, and the Queue says why; a new download
+  takes the place of the failed one there. Once downloaded, it plays with the details, markers and loops it had. The
+  library knows that the file is missing until it has one again, also after another restore from any of its backups.
+- `BAK-4.17` A thumbnail or a preview that couldn't be copied is made again from the video by itself, at the same moment
+  of the video as before. A video that is a link only, or whose `video.mp4` is missing too, shows no picture instead.
+  A file put back from the trash without its preview gets a new one too.
+- `BAK-4.18` A later restore from a backup of that library tries those files again: a video whose `video.mp4` can be read
+  this time has it back and plays, also if it was made a link in the meantime without being kept as a link only.
+- `BAK-4.19` When the backup's database is usable, a `video.json` that the drive fails to read isn't needed: the restore
+  goes on without a word, and the app writes it again from the database, in the library and, with the next backup, on the
+  drive.
 
 ### BAK-5 — Last backup and warning
 
@@ -63,24 +104,27 @@
 
 - `BAK-6.1` A video in the app trash stays in the backup.
 - `BAK-6.2` Only when it is purged from the trash does the next backup remove its folder.
-- `BAK-6.3` A file moved to the trash by "keep as link only" stays in the backup until purged.
-- `BAK-6.4` When a video is purged, the library keeps its ID for good, and each drive's next backup removes the folders
-  of those IDs. A video folder the library doesn't know and didn't purge stays in the backup.
+- `BAK-6.3` A file moved to the trash by "keep as link only" stays in the backup until purged, and if the video has more
+  than one file in the trash, until the last one is. A restore puts it back in the trash.
+- `BAK-6.4` When a video is purged, the library keeps its ID for good (unless a restore leaves that video out,
+  BAK-4.12), and each drive's next backup removes the folders of those IDs. A video folder the library doesn't know and
+  didn't purge stays in the backup.
 - Note: the IDs are kept from 1.3.0 on. A video purged before that, whose folder was still on a drive, may stay
   there: only some of those IDs are still known.
 - `BAK-6.5` **Given** a library whose videos were all purged, **when** its own backup runs, **then** their folders leave
   the backup, like any other deletion.
 - `BAK-6.6` Every library has an ID from the start: made with the library, or at the first start of 1.3.0. Each backup
-  writes it in `backup-manifest.json` (`libraryId`).
+  writes it in `backup-manifest.json` (`libraryId`); the first one on a drive writes it before anything else, so that
+  one cut short is still known as this library's. The first one over an empty backup without an ID (BAK-6.8) does too.
 - `BAK-6.7` **Given** a drive whose backup has another library's ID (not this one's, nor one it was restored from,
   BAK-4.7; BAK-6.8 has the one exception), **then** no backup runs, neither by itself nor with "Back up now", and
   nothing in that backup changes, however many videos either of them has.
-- `BAK-6.8` An ID can be missing or lost: the backup has none (made before 1.3.0, or a first backup cut short), or this
-  library got its own when it already had videos (it was updated, or its database went back to an older copy). The backup
-  is then this library's only if it holds at least one video this library has or deleted, and no restored library took
-  it over (BAK-4.7). A backup with no ID whose readable manifest says it has no
-  videos is free too. A library rebuilt from the `video.json` files (BAK-4.2) can't know the IDs it had, so its other
-  drives follow this rule as well. The next backup writes the ID.
+- `BAK-6.8` An ID can be missing or lost: the backup has none (made before 1.3.0, or a first backup cut short before
+  1.4.0), or this library got its own when it already had videos (it was updated, or its database went back to an older
+  copy). The backup is then this library's only if it holds at least one video this library has or deleted, and no
+  restored library took it over (BAK-4.7). A backup with no ID whose readable manifest says it has no videos is free
+  too. A library rebuilt from the `video.json` files (BAK-4.2), or restored from a backup without an ID, can't know the
+  IDs it had, so its other drives follow this rule as well. The next backup writes the ID.
 - `BAK-6.9` When a library with videos is refused, Settings › Backup says that the backup there is another library's,
   with its number of videos and its date (when known), that a library restored on another Mac may have taken it over,
   and asks for another drive or folder. An empty library gets BAK-4.5 or BAK-4.6 instead.
@@ -88,3 +132,19 @@
   as the last backup (BAK-5).
 - `BAK-6.11` A connected drive that can't be read isn't refused, because it isn't known whose backup it has: Settings
   still opens, and a backup there changes nothing and counts as a failed run.
+- `BAK-6.12` **Given** a restored library and a drive with a backup that it could go on with (BAK-4.7, BAK-6.8), but
+  which is newer than the last backup of that library this one was restored from (for an ID it had before the restore:
+  newer than the backup restored, or than the older date it already had for that ID), or has no date, **then** no backup
+  runs there, neither by itself nor with "Back up now", and nothing in that backup changes. This also holds when that
+  drive was already the chosen one (BAK-4.8).
+- `BAK-6.13` Settings › Backup then says that the drive has a newer backup of this library, with its number of videos
+  and its date (when known), and the date of the one this library was restored from; that nothing was backed up, so it
+  stays as it is; and that I can choose another drive or folder, or restore the newer one into an empty library.
+- `BAK-6.14` A backup never removes a file that the library is only missing: the `thumb.jpg` of any video, and its
+  `video.mp4` and `preview.mp4` unless I kept the video as a link only and they have left the trash (BAK-6.3), and any
+  other file of its folder that a restore couldn't read. A file I put back from the trash that isn't there counts as
+  missing, not as deleted. So a file that a restore couldn't read (BAK-4.13) stays as it is in the backup, on every
+  drive, until the library has that file again (downloaded, or made again); only then does the next backup put the new
+  one in its place, like any changed file (BAK-2.1). What I delete still leaves the backup as before (BAK-6.2, BAK-6.3).
+- Note: "newer" goes by the dates the Mac wrote in the backups, until they are numbered (#65). A library restored with
+  1.3.0 or 1.3.1 doesn't know which backup it came from, so BAK-6.12 starts with the first restore after this change.

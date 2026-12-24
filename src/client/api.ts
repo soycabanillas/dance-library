@@ -24,6 +24,7 @@ import type {
   Original,
   PhoneAccessStatus,
   QueueState,
+  RestoreResult,
   Settings,
   TailscaleDetection,
   Tag,
@@ -190,6 +191,7 @@ export const api = {
   originals: () => get<{ inboxPath: string; originals: Original[] }>('/api/originals'),
   removeOriginals: (ids: number[] | 'all') =>
     post<{ removed: number }>('/api/originals/remove', ids === 'all' ? { all: true } : { ids }),
+  useOriginal: (id: number) => post<{ videoId: string }>(`/api/originals/${id}/use`),
 
   settings: () => get<Settings>('/api/settings'),
   updateSettings: (
@@ -246,8 +248,7 @@ export const api = {
     post<{ result: { copied: number; skipped: number; removed: number }; status: BackupStatus }>(
       '/api/backup/run',
     ),
-  restoreBackup: (from: string) =>
-    post<{ count: number; method: string }>('/api/backup/restore', { from }),
+  restoreBackup: (from: string) => post<RestoreResult>('/api/backup/restore', { from }),
 
   // Phones (PHN-1)
   phones: () => get<PhoneAccessStatus>('/api/phones'),

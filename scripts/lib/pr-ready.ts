@@ -1,8 +1,11 @@
 // Whether a pull request may be merged (docs/process.md § 6 item 11, § 11): open, not a draft, CI green on its head,
-// and an independent review (/dl-review) recorded for exactly that head. Pure rules plus a lookup that takes the
-// GitHub call and the git history as parameters, so the guard in scripts/lib/guards.ts and scripts/check-pr-ready.ts
-// share them and tests/unit/pr-ready.test.ts covers success, failure and timeout without the network.
+// an independent review (/dl-review) recorded for exactly that head, what the review left named by its issues, and
+// no issue that the merge would close.
+// Pure rules plus a lookup that takes the GitHub call and the git history as parameters, so the guard in
+// scripts/lib/guards.ts and scripts/check-pr-ready.ts share them and tests/unit/pr-ready.test.ts covers success,
+// failure and timeout without the network.
 import { readArgs, valueOptions } from './cli-args.ts';
+import { releasedIssues } from './release.ts';
 
 export interface PrCheck {
   /** Check run name or status context. */
@@ -24,6 +27,8 @@ export interface PrFacts {
   files: string[];
   /** The branch the PR merges into, and its tip. */
   base: BaseRef;
+  /** The issues GitHub would close when the PR is merged: a closing word before them, or linked by hand. */
+  closes?: number[];
 }
 
 export interface BaseRef {
@@ -55,6 +60,7 @@ export interface History {
 }
 
 export const REVIEW_HEADING = '## Independent review';
+export const LATER_HEADING = '## Left for later';
 
 /** `gh pr view --json files` lists at most this many files; a longer list may hide code. */
 export const GH_FILES_CAP = 100;
@@ -101,21 +107,32 @@ function stripComments(line: string, open: boolean): { text: string; open: boole
 }
 
 /**
- * The text of the description's "Independent review" section (a line that is exactly the heading), up to the next
- * `## ` heading outside a code block, without HTML comments; null when missing.
+ * The description's section under `heading` (a line that is exactly the heading), up to the next `## ` heading
+ * outside a code block; null when missing. `text` is without HTML comments, its lines as they are indented; `raw`
+ * is every line as written, comments included, which is what GitHub and the deploy read. Only the first such
+ * section is read; `again` says the heading stands a second time further down.
  */
-export function reviewSection(body: string): string | null {
+function descriptionSection(
+  body: string,
+  heading: string,
+): { text: string; raw: string; again: boolean } | null {
   // Code fences as CommonMark reads them: up to 3 spaces of indent; a backtick fence's info string has no
   // backtick; the closing fence has the same character, at least as many, and nothing after it. HTML comments
   // outside code are dropped first, so a heading or a `Reviewed commit:` line inside one doesn't count.
   let fence: string | null = null; // the fence that opened the code block we are in
   let comment = false; // inside an HTML comment that started on an earlier line
   let section: string[] | null = null;
+  let ended = false; // past the section: only looking for the heading again
+  let again = false;
+  const written: string[] = [];
   for (const raw of body.replace(/\r\n/g, '\n').split('\n')) {
     let line = raw;
     if (fence === null) {
       ({ text: line, open: comment } = stripComments(raw, comment));
-      if (line.trim() === '' && raw.trim() !== '') continue; // all comment: no line at all
+      if (line.trim() === '' && raw.trim() !== '') {
+        if (section !== null && !ended) written.push(raw);
+        continue; // all comment: no line at all
+      }
     }
     const wasCode = fence !== null;
     if (fence === null) {
@@ -126,15 +143,96 @@ export function reviewSection(body: string): string | null {
       if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
     }
     if (!wasCode && fence === null) {
-      if (section === null && line.trimEnd() === REVIEW_HEADING) {
+      if (section === null && line.trimEnd() === heading) {
         section = [];
         continue;
       }
-      if (section !== null && line.startsWith('## ')) break;
+      if (section !== null && line.startsWith('## ')) {
+        ended = true;
+        if (line.trimEnd() === heading) again = true;
+      }
     }
-    section?.push(line);
+    if (section !== null && !ended) {
+      section.push(line);
+      written.push(raw);
+    }
   }
-  return section === null ? null : section.join('\n').trim();
+  return section === null ? null : { text: section.join('\n'), raw: written.join('\n'), again };
+}
+
+/** The text of the description's "Independent review" section; null when missing. */
+export function reviewSection(body: string): string | null {
+  return descriptionSection(body, REVIEW_HEADING)?.text.trim() ?? null;
+}
+
+/** An issue's number as GitHub links it: `#12`, not the end of an address or the start of a colour. */
+const ISSUE = /(?<![\w#/.-])#\d+(?!\w)/;
+
+/**
+ * The line with its tabs as the columns Markdown gives them: each reaches the next multiple of four, counted from
+ * the start of the line. That holds before a list marker and after it (`-<tab>text` has its text at column 4).
+ */
+const untab = (line: string): string => {
+  let out = '';
+  for (const c of line) out += c === '\t' ? ' '.repeat(4 - (out.length % 4)) : c;
+  return out;
+};
+
+/**
+ * What a review leaves is in an issue (docs/process.md § 6 › What happens to the findings): the description's "Left
+ * for later" section says "Nothing", or is a list whose every entry names one. An entry starts with a list marker at
+ * the section's own indent (GitHub shows a list indented as a whole as a normal one). A line indented as far as the
+ * entry's text, a sub-entry included, belongs to the entry above, as GitHub reads it; one indented less starts a
+ * new entry or is refused, so a leftover can't sit in a sentence beside an entry.
+ *
+ * These issues stay open, so the deploy must not close them: no line of this section, comments included, is one that
+ * the deploy reads as released (`releasedIssues` in scripts/lib/release.ts: `Issue: #12`). (What the merge itself
+ * would close, GitHub says: `evaluateReadiness`.) Null when all is well, else the first problem.
+ *
+ * It reads this section's words only. It can't tell whether a number is an issue, or an open one, and it doesn't
+ * compare the section with the rest of the description (the review section's `Later: #12` answers, an `Issue:` line
+ * elsewhere): prose can be written in too many ways for that to hold. Filling both alike is a step of /dl-review.
+ */
+export function leftForLaterProblem(body: string): string | null {
+  const how = 'write "Nothing." or one list entry per issue, such as "- #12: what it holds"';
+  const where = `the description's "${LATER_HEADING}" section`;
+  const section = descriptionSection(body, LATER_HEADING);
+  if (section === null) return `The description has no "${LATER_HEADING}" section: ${how}.`;
+  if (section.again)
+    return `The description has the "${LATER_HEADING}" heading more than once, and only the first section is read: keep one.`;
+  if (releasedIssues(section.raw).length > 0)
+    return `A line of ${where} starts with "Issue:", and the deploy would close that issue as released: ${how}.`;
+  const text = section.text;
+  if (text.trim() === '') return `${where[0]!.toUpperCase()}${where.slice(1)} is empty: ${how}.`;
+  if (!/^nothing\.?$/i.test(text.trim())) {
+    const written = text
+      .split('\n')
+      .filter((l) => l.trim() !== '')
+      .map(untab);
+    const indent = Math.min(...written.map((l) => /^ */.exec(l)![0].length));
+    // `inside`: the column where an entry's text starts. Lines at least that far in are part of the entry.
+    const items: { text: string; entry: boolean; inside: number }[] = [];
+    for (const line of written.map((l) => l.slice(indent))) {
+      const last = items[items.length - 1];
+      if (last?.entry && /^ */.exec(line)![0].length >= last.inside) {
+        last.text += ` ${line.trim()}`;
+        continue;
+      }
+      const marker = /^( {0,3}(?:[-*+]|\d+[.)]))([ \t]+)/.exec(line);
+      if (marker === null) items.push({ text: line.trim(), entry: false, inside: 0 });
+      else {
+        // Markdown: more than four spaces after the marker start a code block one space in.
+        const inside = marker[1]!.length + (marker[2]!.length > 4 ? 1 : marker[2]!.length);
+        items.push({ text: line.slice(marker[0].length).trim(), entry: true, inside });
+      }
+    }
+    const bad = items.find((item) => !item.entry || !ISSUE.test(item.text));
+    if (bad !== undefined) {
+      const shown = bad.text.length > 60 ? `${bad.text.slice(0, 60)}…` : bad.text;
+      return `"${shown}" in ${where} ${bad.entry ? 'names no issue' : "isn't a list entry"}: ${how}.`;
+    }
+  }
+  return null;
 }
 
 /** `Reviewed commit: <sha>` in the review section. */
@@ -234,6 +332,19 @@ export function evaluateReadiness(pr: PrFacts, history?: History): Readiness {
       );
   }
 
+  // docs/process.md § 4: the deploy closes issues (an `Issue:` line), so one that the merge would close is a slip,
+  // such as a closing word quoted before a number. GitHub says which, for the description as it reads it and for
+  // the linked issues. Not covered, here or anywhere (docs/process.md § 11, note 5): the PR's title (the squash
+  // commit's first line), and a closing word in code or in a comment of the description, which GitHub may not
+  // count while the squash commit's plain text does.
+  if (pr.closes?.length)
+    problems.push(
+      `Merging would close ${pr.closes.map((n) => `#${n}`).join(' and ')}: GitHub found a closing word such as "fixes" before the number in the description, or the issue is linked to the PR. Reword it, or unlink the issue; the deploy closes the issues of an "Issue:" line.`,
+    );
+
+  const later = leftForLaterProblem(pr.body);
+  if (later) problems.push(later);
+
   const markers = reviewMarkers(pr.comments);
   if (!markers.rules.some((s) => sameCommit(s, head)))
     problems.push(`No rules review comment for ${short} on the PR (run /dl-review).`);
@@ -254,7 +365,7 @@ export function evaluateReadiness(pr: PrFacts, history?: History): Readiness {
 export type GhRunner = (args: string[], timeoutMs: number) => string;
 
 export const PR_FIELDS =
-  'number,state,isDraft,headRefOid,baseRefName,baseRefOid,body,statusCheckRollup,comments,files';
+  'number,state,isDraft,headRefOid,baseRefName,baseRefOid,body,statusCheckRollup,comments,files,closingIssuesReferences';
 
 interface GhCheck {
   __typename?: string;
@@ -311,6 +422,12 @@ export function parsePrJson(json: string): PrFacts {
     comments: listOr(p.comments, 'comments').map((c) => textOf(c, 'body')),
     files: listOr(p.files, 'files').map((f) => textOf(f, 'path')),
     base: { name: p.baseRefName, oid: p.baseRefOid },
+    closes: listOr(p.closingIssuesReferences, 'closing issues').map((c) => {
+      const n = (c as Record<string, unknown> | null)?.number;
+      if (typeof n !== 'number')
+        throw new Error('GitHub answered with an entry without its number');
+      return n;
+    }),
   };
 }
 

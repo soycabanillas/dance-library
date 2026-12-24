@@ -166,11 +166,18 @@ export interface Original {
   size: number;
   videoId: string | null;
   videoTitle: string | null;
+  /** Of its video, of the one it duplicates, or of the one it's kept for (`missing`). */
   videoStatus: VideoStatus | null;
   duplicateOf: string | null;
   duplicateTitle: string | null;
   createdAt: string;
   removable: boolean;
+  /** The video it's kept for: one without its file and without a job, this original's own or a clip cut from it (ADD-6.4). */
+  missing?: { videoId: string; title: string } | null;
+  /** "Use this file" can give the file to that video: it's still in Originals (ADD-6.4). */
+  usable?: boolean;
+  /** Its video is in the trash (ADD-5.6). */
+  inTrash?: boolean;
 }
 
 export interface TrashItem {
@@ -230,11 +237,36 @@ export interface TailscaleDetection {
 
 /** Why no backup runs on the chosen drive: the backup that's already there isn't this library's (BAK-6.7). */
 export interface BackupRefusal {
-  /** The library is empty: restore that backup first, or it can't be restored; or it's another library's. */
-  reason: 'restore-first' | 'cannot-restore' | 'other-library';
+  /**
+   * The library is empty: restore that backup first, or it can't be restored; or it's another library's; or it's newer
+   * than the one this library was restored from (BAK-6.12).
+   */
+  reason: 'restore-first' | 'cannot-restore' | 'other-library' | 'newer-backup';
   videoCount: number;
   createdAt: string | null;
+  /** Only for `newer-backup`: the date of the backup this library was restored from, when known. */
+  restoredFrom?: string | null;
 }
+
+export interface RestoreResult {
+  count: number;
+  method: 'database' | 'sidecars';
+  /** The videos whose video.json couldn't be read, by the name of their folder in the backup (BAK-4.12). */
+  leftOut?: string[];
+  /** The files that the drive couldn't read, with their video; everything else was restored (BAK-4.15). */
+  notCopied?: NotCopiedFile[];
+}
+
+/** A file of the backup, `videos/<id>/<file>`, that a restore couldn't copy. */
+export interface NotCopiedFile {
+  id: string;
+  title: string;
+  file: string;
+}
+
+/** The `error` of a video whose file a restore couldn't read (BAK-4.16). The client has its own words for it. */
+export const FILE_NOT_RESTORED =
+  "The backup drive couldn't read this video's file when the library was restored. The file is still in the backup.";
 
 export interface BackupStatus {
   backupPath: string | null;

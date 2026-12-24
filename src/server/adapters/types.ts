@@ -114,6 +114,8 @@ export interface SystemInfo {
   volumes(): Promise<Volume[]>;
   /** Free bytes on the disk that holds `path` (PHN-2). */
   freeBytes(path: string): Promise<number>;
+  /** Whether `path` is on a drive formatted as FAT32 (BAK-2.4); false when the format can't be told. */
+  isFat32(path: string): Promise<boolean>;
 }
 
 export interface ToolUpdater {

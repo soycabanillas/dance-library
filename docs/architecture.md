@@ -100,25 +100,26 @@ doing a service's work by other means, a context under another name).
 
 ## Data model (SQLite)
 
-| Table                | Purpose                                                                                                                                                                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `videos`             | One row per library video. `kind` = `local` (has a file) or `linked` (LNK). Status, metadata, source, song, notes, media facts, preview settings, `practice_position`, `deleted_at` (app trash), `parent_id` (clips), `search_text`. |
-| `category_groups`    | Groups (Solo or Couple, Dance style, Video type, Teacher / artist). `key` marks built-in roles (e.g. `teacher` for search).                                                                                                          |
-| `category_values`    | Values with optional `parent_id` for nesting (Swing › Lindy Hop).                                                                                                                                                                    |
-| `video_categories`   | Video ↔ value.                                                                                                                                                                                                                       |
-| `tags`, `video_tags` | Free-form tags (case-insensitive unique).                                                                                                                                                                                            |
-| `markers`            | Time markers (`kind` = `user` or `chapter`).                                                                                                                                                                                         |
-| `loops`              | Saved A/B loops with a name.                                                                                                                                                                                                         |
-| `jobs`               | Background work: queue (`network`/`process`), type, payload, status, progress, attempts, error.                                                                                                                                      |
-| `originals`          | Inbox files moved to `Originals/` (hash, size, video, duplicate-of, removed-at). Permanent record of imported hashes (ADD-7).                                                                                                        |
-| `trash_items`        | App trash entries: a whole video, or just a file (LNK-5 "keep as link only").                                                                                                                                                        |
-| `settings`           | Key → JSON value (quality, language, inbox folder, backup drive, download spacing, the library's ID, …).                                                                                                                             |
-| `backup_runs`        | History of backups (BAK-5, diagnostics).                                                                                                                                                                                             |
-| `purged_videos`      | IDs of the videos deleted for good, filled by a trigger; a backup removes only their folders (BAK-6.4, ADR 0016).                                                                                                                    |
-| `schema_migrations`  | Applied migrations with checksums.                                                                                                                                                                                                   |
-| `collections`        | Phase 2: one row per list you browse (Liked videos, Watch later, Saved, a playlist, channel, account or saved collection): site, kind, URL, name, refresh status, visits, remembered pre-fill, hidden, gone from Instagram (COL-12). |
-| `collection_items`   | Phase 2: what the last listing showed, keyed by source key (`youtube:<id>`, `instagram:<shortcode>`), with title, author, account, thumbnail URL, first seen and removed.                                                            |
-| `account_teachers`   | Phase 2: account key (`youtube:channel:UC…`, `instagram:<user>`) → Teacher value. `videos.source_account` stores the account of each new video.                                                                                      |
+| Table                | Purpose                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `videos`             | One row per library video. `kind` = `local` (has a file) or `linked` (LNK). Status, metadata, source, song, notes, media facts, preview settings, `file_missing` (a restore couldn't read its file, BAK-4.16), `practice_position`, `deleted_at` (app trash), `parent_id` (clips), `search_text`.                                                                 |
+| `category_groups`    | Groups (Solo or Couple, Dance style, Video type, Teacher / artist). `key` marks built-in roles (e.g. `teacher` for search).                                                                                                                                                                                                                                       |
+| `category_values`    | Values with optional `parent_id` for nesting (Swing › Lindy Hop).                                                                                                                                                                                                                                                                                                 |
+| `video_categories`   | Video ↔ value.                                                                                                                                                                                                                                                                                                                                                    |
+| `tags`, `video_tags` | Free-form tags (case-insensitive unique).                                                                                                                                                                                                                                                                                                                         |
+| `markers`            | Time markers (`kind` = `user` or `chapter`).                                                                                                                                                                                                                                                                                                                      |
+| `loops`              | Saved A/B loops with a name.                                                                                                                                                                                                                                                                                                                                      |
+| `jobs`               | Background work: queue (`network`/`process`), type, payload, status, progress, attempts, error.                                                                                                                                                                                                                                                                   |
+| `originals`          | Inbox files moved to `Originals/` (hash, size, video, duplicate-of, removed-at). Permanent record of imported hashes (ADD-7).                                                                                                                                                                                                                                     |
+| `trash_items`        | App trash entries: a whole video, or just a file (LNK-5 "keep as link only").                                                                                                                                                                                                                                                                                     |
+| `settings`           | Key → JSON value (quality, language, inbox folder, backup drive, download spacing, the library's ID, …).                                                                                                                                                                                                                                                          |
+| `backup_runs`        | History of backups (BAK-5, diagnostics).                                                                                                                                                                                                                                                                                                                          |
+| `purged_videos`      | IDs of the videos deleted for good, filled by a trigger; a backup removes only their folders (BAK-6.4, ADR 0016). A rebuild from the `video.json` files takes the videos it leaves out off that list (BAK-4.12).                                                                                                                                                  |
+| `purged_files`       | IDs of the videos kept as a link only whose last file has left the trash; a backup removes only their `video.mp4` and `preview.mp4` (BAK-6.14, ADR 0016). A trigger takes a video off once it has a file again. A video that is only missing its file (`videos.file_missing`, also `fileMissing` in its `video.json`: a restore couldn't read it) is never on it. |
+| `schema_migrations`  | Applied migrations with checksums.                                                                                                                                                                                                                                                                                                                                |
+| `collections`        | Phase 2: one row per list you browse (Liked videos, Watch later, Saved, a playlist, channel, account or saved collection): site, kind, URL, name, refresh status, visits, remembered pre-fill, hidden, gone from Instagram (COL-12).                                                                                                                              |
+| `collection_items`   | Phase 2: what the last listing showed, keyed by source key (`youtube:<id>`, `instagram:<shortcode>`), with title, author, account, thumbnail URL, first seen and removed.                                                                                                                                                                                         |
+| `account_teachers`   | Phase 2: account key (`youtube:channel:UC…`, `instagram:<user>`) → Teacher value. `videos.source_account` stores the account of each new video.                                                                                                                                                                                                                   |
 
 ## Library folder layout
 
@@ -152,8 +153,11 @@ chapters as markers → mode download: `download` job → `.work/<id>/source.*` 
 small `thumb.jpg`.
 
 **Inbox (ADD-5…7):** scanner polls the Inbox folder; a file whose size is stable across two scans is hashed →
-duplicate? record as duplicate original : create video, move the file to `Originals/`, enqueue `transcode`.
-"Confirm & remove originals" sends ready originals to the Mac Trash.
+move the file to `Originals/` → by its hash, `domain/originals.ts` says where it goes: a new video; back into its
+own video, when that one has no file and no job; a new video again, for a clip without its file whose longer video was
+deleted for good; or a duplicate original → enqueue `transcode`, except for a duplicate. "Use this file" and the check
+before a phone upload ask the same function. "Confirm & remove originals" sends the originals to the Mac Trash whose video
+has its file or was deleted for good.
 
 **Practice tools (PLY):** all in the browser (`<video>`, CSS mirror, `playbackRate` with pitch preserved,
 A/B loop by time checks). Markers and loops are saved through the API.
@@ -164,8 +168,12 @@ copy metadata and shifted markers → original goes to app trash; practice list 
 **Backup (BAK):** drive watcher notices the chosen drive → backup copies new/changed video folders, rewrites
 sidecars, snapshots the DB with `VACUUM INTO`, removes folders only for videos purged from the app trash (their IDs are
 in `purged_videos`). Before anything is written, `backupRefusal` (`domain/backup.ts`) compares the library's ID with
-the one in the backup's manifest and refuses another library's backup. Restore copies back and reopens the database (or
-rebuilds it from sidecars), and gives the library a new ID that may go on with that backup. See ADR 0016.
+the one in the backup's manifest and refuses another library's backup, or one newer than the backup this library was
+restored from. Every file is replaced in one step (`replaceFile`). A file the library is only missing stays in the backup
+(`filesToKeep`). Restore copies back and swaps the database (or rebuilds it from the sidecars it can read), gives the
+library a new ID that may go on with that backup, and undoes all of it when it fails. A file that the drive can't read is
+skipped while the drive still answers (`copyFromDrive` in `services/drive-copy.ts`), and `settleFiles` makes the rows
+match what was copied. See ADR 0016.
 
 **Collections (COL, phase 2):** opening a collection records a visit and lists it if it was never listed. A
 `collection-refresh` job (network queue) asks the sign-in service for cookies (one Keychain prompt per session, then
@@ -218,10 +226,11 @@ tailscale serve on the Mac ──► http://127.0.0.1:4747 (same server; adds Ta
   are in `scripts/lib/guards.ts`; the privacy patterns are in `scripts/lib/privacy.ts`. CI is
   `.github/workflows/ci.yml`.
 - **Merge readiness (`docs/process.md` § 6 item 11):** `scripts/lib/pr-ready.ts` decides whether a PR may be merged
-  (open, CI green on its head, independent review of that head); the GitHub call and the git history are passed
-  in, so the Claude Code hook (`scripts/guards/gh-helpers.ts`: GitHub within 10 s, git within 12 s in all, refusing
-  when either doesn't answer) and `npm run check:pr` share it. `scripts/lib/cli-args.ts` reads gh's arguments as
-  gh does.
+  (open, CI green on its head, independent review of that head, a "Left for later" that says "Nothing" or lists an
+  issue in each entry, and no issue that the merge would close; § 11, note 5 has the details); the GitHub call and
+  the git history are passed in, so the Claude Code hook (`scripts/guards/gh-helpers.ts`: GitHub within 10 s, git
+  within 12 s in all, refusing when either doesn't answer) and `npm run check:pr` share it. `scripts/lib/cli-args.ts`
+  reads gh's arguments as gh does.
 
 ## Recipes
 
