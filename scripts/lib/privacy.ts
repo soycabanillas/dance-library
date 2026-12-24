@@ -7,12 +7,15 @@
 // - a private denylist of your own terms (collection names, usernames, the Mac's name), kept outside the repository
 //   in `<git common dir>/info/privacy-denylist`, one term per line, `#` for comments.
 //
-// Each line is read as written and with its addresses decoded (`%C3%B3`, a query's `+`); a page also as shown.
+// Each line is read as written and with its addresses decoded (`%C3%B3`, a query's `+`); a page also as shown. The
+// names of the repository's files are checked too.
 //
-// Reports never print the matched text in full, so CI logs don't repeat what they found.
+// Reports never print the matched text in full, nor a path of the repository that holds some, so CI logs don't repeat
+// what they found.
 
 export interface Finding {
   file: string;
+  /** 0 for the file's name. */
   line: number;
   rule: string;
   /** The match with most of it masked: `ghp_…(40)`. */
@@ -47,27 +50,32 @@ function isSafeEmail(local: string, domain: string): boolean {
   return false;
 }
 
+// Most start and end at anything that isn't a letter or a digit, not at a `\b`: for that a `_` is a letter too, and
+// `backup_tail…` would hide the name.
 export const RULES: readonly Rule[] = [
   {
     name: 'Tailscale name',
-    re: /\b[a-z0-9-]+\.([a-z0-9-]+)\.ts\.net\b/gi,
+    re: /(?<![a-z0-9])[a-z0-9-]+\.([a-z0-9-]+)\.ts\.net(?![a-z0-9])/gi,
     allow: (m) => PLACEHOLDER_TAILNETS.has(m[1]!.toLowerCase()),
   },
-  { name: 'Tailscale tailnet', re: /\btail[0-9a-f]{5,}\b/gi },
+  { name: 'Tailscale tailnet', re: /(?<![a-z0-9])tail[0-9a-f]{5,}(?![a-z0-9])/gi },
   {
     name: 'email address',
-    re: /\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b/g,
+    re: /\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![A-Za-z0-9])/g,
     allow: (m) => isSafeEmail(m[1]!, m[2]!),
   },
-  { name: 'GitHub token', re: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})/g },
-  { name: 'Anthropic key', re: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
-  { name: 'AWS key', re: /\bAKIA[0-9A-Z]{16}\b/g },
-  { name: 'Google key', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  { name: 'Slack token', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
+  {
+    name: 'GitHub token',
+    re: /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})/g,
+  },
+  { name: 'Anthropic key', re: /(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{20,}/g },
+  { name: 'AWS key', re: /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g },
+  { name: 'Google key', re: /(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9])/g },
+  { name: 'Slack token', re: /(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g },
   { name: 'private key', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   {
     name: 'cookie value',
-    re: /\b(?:sessionid|ds_user_id|csrftoken|SAPISID|APISID|LOGIN_INFO|__Secure-[0-9A-Za-z]*PSID[A-Za-z]*)\b["']?\s*[=:\t,]\s*["']?[A-Za-z0-9%._:/+-]{20,}/g,
+    re: /(?<![A-Za-z0-9])(?:sessionid|ds_user_id|csrftoken|SAPISID|APISID|LOGIN_INFO|__Secure-[0-9A-Za-z]*PSID[A-Za-z]*)\b["']?\s*[=:\t,]\s*["']?[A-Za-z0-9%._:/+-]{20,}/g,
   },
   {
     name: 'cookie file line',
@@ -80,6 +88,9 @@ export const SELF_FILES: readonly string[] = [
   'scripts/lib/privacy.ts',
   'tests/unit/privacy.test.ts',
 ];
+
+/** The rule of a term of the private denylist. */
+export const PRIVATE = 'private denylist';
 
 function mask(s: string): string {
   return s.length <= 4 ? '…' : `${s.slice(0, 3)}…(${s.length})`;
@@ -196,7 +207,7 @@ export function scanLines(
     }
     const lower = comparable(text);
     for (let i = 0; i < terms.length; i++)
-      if (lower.includes(terms[i]!)) add(n, 'private denylist', `${i}`, `term #${i + 1}`);
+      if (lower.includes(terms[i]!)) add(n, PRIVATE, `${i}`, `term #${i + 1}`);
   }
   return findings;
 }
@@ -205,14 +216,65 @@ export function scanLines(
 const lineReadings = (n: number, line: string) =>
   addressReadings(line).map((text) => ({ n, text }));
 
-/** Scans a whole file's text. */
-export function scanText(file: string, text: string, denylist: readonly string[] = []): Finding[] {
-  return scanLines(
-    file,
-    text.split('\n').flatMap((t, i) => lineReadings(i + 1, t)),
-    denylist,
-  );
+const textReadings = (text: string) =>
+  text.split('\n').flatMap((line, i) => lineReadings(i + 1, line));
+
+/** A picture's scale in its name (`icon@2x.png`), which with the ending looks like an email address. */
+const SCALE = /@\d+(?:\.\d+)?x(?![a-z0-9])/gi;
+
+/**
+ * Each private term as it can be in a file's name: with any signs, or none, between its words (`lindy-friends`,
+ * `LindyFriends`). Undefined for one that is almost only signs (`C++`), which would be in every name.
+ */
+const namePatterns = (denylist: readonly string[]) =>
+  denylist.map((term) => {
+    const words = comparable(term).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+    if (words.join('').length < 3) return undefined;
+    return new RegExp(words.join('[^\\p{L}\\p{M}\\p{N}/]*'), 'u');
+  });
+
+/** What the names of files (whole paths) hold, as line 0. Reports mask them: `shown`. */
+function nameFindings(paths: readonly string[], denylist: readonly string[]): Finding[] {
+  const patterns = namePatterns(denylist);
+  return paths.flatMap((path) => {
+    if (SELF_FILES.includes(path)) return [];
+    const texts = addressReadings(path).map((text) => text.replace(SCALE, ''));
+    const found = scanLines(
+      path,
+      texts.map((text) => ({ n: 0, text })),
+      denylist,
+    );
+    const names = texts.map(comparable);
+    patterns.forEach((pattern, i) => {
+      const hint = `term #${i + 1}`;
+      if (pattern && !found.some((f) => f.hint === hint) && names.some((t) => pattern.test(t)))
+        found.push({ file: path, line: 0, rule: PRIVATE, hint });
+    });
+    return found;
+  });
 }
+
+/** Findings as a report shows them: a path that holds a finding itself only as its length; `label` goes before it. */
+function shown(findings: Finding[], denylist: readonly string[], label = ''): Finding[] {
+  const paths = [...new Set(findings.map((f) => f.file))];
+  const masked = new Set(nameFindings(paths, denylist).map((f) => f.file));
+  return findings.map((f) => ({
+    ...f,
+    file: label + (masked.has(f.file) ? `…(${f.file.length})` : f.file),
+  }));
+}
+
+/** Scans the names of files (whole paths). `label` as in `scanDiff`. */
+export const scanNames = (paths: readonly string[], denylist: readonly string[] = [], label = '') =>
+  shown(nameFindings(paths, denylist), denylist, label);
+
+/** Scans a whole file's text. */
+export const scanText = (file: string, text: string, denylist: readonly string[] = []) =>
+  shown(scanLines(file, textReadings(text), denylist), denylist);
+
+/** Scans a commit's message. */
+export const scanMessage = (commit: string, text: string, denylist: readonly string[] = []) =>
+  scanLines(`${commit} (message)`, textReadings(text), denylist);
 
 /** HTML's names are case-sensitive: `&rarr;` is →, `&Rarr;` is ↠. */
 const ENTITIES = new Map(
@@ -405,9 +467,7 @@ export function scanDiff(diff: string, denylist: readonly string[] = [], label =
   let batch: { n: number; text: string }[] = [];
   const flush = () => {
     if (file && batch.length)
-      findings.push(
-        ...scanLines(file, batch, denylist).map((f) => ({ ...f, file: label + f.file })),
-      );
+      findings.push(...shown(scanLines(file, batch, denylist), denylist, label));
     batch = [];
   };
   for (const line of diff.split('\n')) {
@@ -425,7 +485,9 @@ export function scanDiff(diff: string, denylist: readonly string[] = [], label =
     if (hunk) n = Number(hunk[2]);
     else if (line.startsWith('+++ ')) {
       flush();
-      file = line === '+++ /dev/null' ? '' : line.slice(4).replace(/^b\//, '');
+      // Git ends a path that has spaces with a tab.
+      const path = line.slice(4).replace(/\t$/, '');
+      file = path === '/dev/null' ? '' : path.replace(/^b\//, '');
     }
   }
   flush();
@@ -433,7 +495,8 @@ export function scanDiff(diff: string, denylist: readonly string[] = [], label =
 }
 
 export function formatFindings(findings: readonly Finding[]): string {
-  return findings.map((f) => `  ${f.file}:${f.line}  ${f.rule}  ${f.hint}`).join('\n');
+  const place = (f: Finding) => (f.line === 0 ? `${f.file} (file name)` : `${f.file}:${f.line}`);
+  return findings.map((f) => `  ${place(f)}  ${f.rule}  ${f.hint}`).join('\n');
 }
 
 // ---------------------------------------------------------------------------------------------------------------
