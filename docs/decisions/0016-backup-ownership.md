@@ -38,7 +38,8 @@ A backup made the drive look like the library: it removed every video folder the
   lack a file whose only copy is in the backup. A backup used to remove what the library's folder didn't have. Now a
   file is given up only when a video was kept as a link and its file left the trash, which is recorded (`purged_files`),
   like the deletions above. The kind of the video isn't enough: a collection's "Add as link", a rebuild or the Trash can
-  make a link of a video that only lost its file.
+  make a link of a video that only lost its file. That a file is missing is recorded too (`videos.file_missing`, and
+  `fileMissing` in the `video.json`), because the video's status, error and kind change with what is tried next.
 - **A file fails alone only while the drive answers** (1.5.0): the manifest, read again after the failure, tells one bad
   file from an unplugged drive, whose restore fails as a whole.
 

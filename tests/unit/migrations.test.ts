@@ -81,6 +81,23 @@ describe('database migrations', () => {
     db.close();
   });
 
+  it('BAK-4.16: a video is marked as missing its file until it has one', () => {
+    const db = new Db(join(tmp(), 'm.sqlite'));
+    migrate(db, { upTo: 7 });
+    db.run(
+      "INSERT INTO videos (id, kind, status, title, created_at, updated_at) VALUES ('aaaaaaaaaaaa', 'local', 'error', 'V', '2025-01-01', '2025-01-01')",
+    );
+    migrate(db);
+    const missing = () => db.get<{ m: number }>('SELECT file_missing AS m FROM videos')?.m;
+    expect(missing()).toBe(0);
+    db.run('UPDATE videos SET file_missing = 1');
+    db.run("UPDATE videos SET title = 'W', has_file = 0");
+    expect(missing()).toBe(1);
+    db.run('UPDATE videos SET has_file = 1');
+    expect(missing()).toBe(0);
+    db.close();
+  });
+
   it('BAK-6.4: videos deleted before the list of deletions existed are on it when another table still names them', () => {
     const db = new Db(join(tmp(), 'p.sqlite'));
     migrate(db, { upTo: 5 });

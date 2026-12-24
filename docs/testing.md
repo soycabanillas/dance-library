@@ -138,6 +138,8 @@ browser blocks so that nothing cached changes a picture.
   and ffprobe versions, the free disk space. Their labels stay in the picture; the values take no room, since under
   a box they would still set the columns' widths (a build at 12:41 PM, wider than one at 1:25 PM, moved the rows
   beside them). Its warnings and errors show "None": one logged while seeding fails the picture, as it should.
+- **The video page and the Trash get a fixed file size:** ffmpeg makes the seeded videos on each run, and their size
+  depends on how many processor cores the machine has (184 KB on one, 187 KB on another).
 - **One run at a time on a machine:** the server's port (4794) and folder are fixed, and a second server refuses to
   start while the first one runs.
 - **Linux only.** The pictures are Linux Chromium with Linux fonts, made in Playwright's Docker image

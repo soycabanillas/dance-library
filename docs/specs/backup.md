@@ -84,9 +84,11 @@
   thumbnail if that one was copied. Its page says, where the video would play, that the backup drive couldn't read its
   file and that it's still in the backup, with a "Download" button there if the video has a link (not for a clip, whose
   link is the whole original). A download that fails leaves the page like that, and the Queue says why; once downloaded,
-  it plays with the details, markers and loops it had.
+  it plays with the details, markers and loops it had. The library knows that the file is missing until it has one again,
+  also after another restore from any of its backups.
 - `BAK-4.17` A thumbnail or a preview that couldn't be copied is made again from the video by itself, at the same moment
   of the video as before. A video that is a link only, or whose `video.mp4` is missing too, shows no picture instead.
+  A file put back from the trash without its preview gets a new one too.
 - `BAK-4.18` A later restore from a backup of that library tries those files again: a video whose `video.mp4` can be read
   this time has it back and plays, also if it was made a link in the meantime without being kept as a link only.
 - `BAK-4.19` When the backup's database is usable, a `video.json` that the drive fails to read isn't needed: the restore
@@ -103,7 +105,7 @@
 - `BAK-6.1` A video in the app trash stays in the backup.
 - `BAK-6.2` Only when it is purged from the trash does the next backup remove its folder.
 - `BAK-6.3` A file moved to the trash by "keep as link only" stays in the backup until purged, and if the video has more
-  than one file in the trash, until the last one is.
+  than one file in the trash, until the last one is. A restore puts it back in the trash.
 - `BAK-6.4` When a video is purged, the library keeps its ID for good (unless a restore leaves that video out,
   BAK-4.12), and each drive's next backup removes the folders of those IDs. A video folder the library doesn't know and
   didn't purge stays in the backup.

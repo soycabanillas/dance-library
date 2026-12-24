@@ -27,6 +27,8 @@ export interface VideoRow {
   fps: number | null;
   file_size: number | null;
   has_file: number;
+  /** 1: a restore couldn't read its file (BAK-4.16). Cleared by a trigger once it has one. */
+  file_missing: number;
   thumb_version: number;
   thumb_time_ms: number | null;
   preview_version: number;

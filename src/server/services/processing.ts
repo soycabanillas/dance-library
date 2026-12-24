@@ -17,12 +17,7 @@ import { FILE_NOT_RESTORED, type ClipPart } from '../../shared/types.ts';
 import type { SourceSite } from '../../shared/source-url.ts';
 import type { JobControl, JobRow } from './queue.ts';
 
-/** `notRestored`: a restore couldn't read the video's file, and it stays so until this work succeeds (BAK-4.16). */
-export interface DownloadPayload {
-  notRestored?: boolean;
-}
-
-export interface TranscodePayload extends DownloadPayload {
+export interface TranscodePayload {
   input: string;
   deleteInput: boolean;
 }
@@ -68,9 +63,8 @@ export function createProcessingService(ctx: AppContext) {
     if (!job.video_id) return;
     const v = videos().get(job.video_id);
     if (!v) return;
-    const { notRestored } = JSON.parse(job.payload) as DownloadPayload;
-    if (notRestored && v.kind === 'local' && !v.has_file) {
-      // Its page still says so and offers the download. The Queue says what went wrong.
+    if (v.file_missing && v.kind === 'local') {
+      // Its page still says so and offers the download (BAK-4.16). The Queue says what went wrong.
       videos().patch(v.id, { status: 'error', error: FILE_NOT_RESTORED });
       // A linked video whose download failed stays a usable link.
     } else if (job.type === 'download' && v.kind === 'linked') {
@@ -102,11 +96,9 @@ export function createProcessingService(ctx: AppContext) {
         ),
     );
     videos().patch(v.id, { status: 'processing' });
-    const { notRestored } = ctl.payload<DownloadPayload>();
     ctx.services.queue.enqueue('transcode', v.id, {
       input: file,
       deleteInput: true,
-      ...(notRestored ? { notRestored } : {}),
     } satisfies TranscodePayload);
     return file;
   }
@@ -385,10 +377,12 @@ export function createProcessingService(ctx: AppContext) {
       );
       if (pending) throw conflict('Download already queued');
       videos().patch(id, { status: 'pending', error: null });
-      const notRestored = v.error === FILE_NOT_RESTORED;
-      return ctx.services.queue.enqueue('download', id, {
-        ...(notRestored ? { notRestored } : {}),
-      } satisfies DownloadPayload);
+      // The new download takes the place of one that failed, whose files it removes: that one can't be retried any more.
+      ctx.db.run(
+        "DELETE FROM jobs WHERE video_id = ? AND type IN ('download', 'transcode') AND status = 'error'",
+        id,
+      );
+      return ctx.services.queue.enqueue('download', id);
     },
   };
   return service;

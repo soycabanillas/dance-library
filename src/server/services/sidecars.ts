@@ -16,6 +16,8 @@ export interface SidecarV1 {
   kind: 'local' | 'linked';
   title: string;
   file: string | null;
+  /** A restore couldn't read its file, so another backup may have the only copy (BAK-6.14). */
+  fileMissing?: true;
   categories: { group: string; path: string[] }[];
   tags: string[];
   notes: string;
@@ -115,6 +117,7 @@ export function createSidecarService(ctx: AppContext) {
         kind: r.kind,
         title: r.title,
         file: r.has_file ? 'video.mp4' : null,
+        ...(r.file_missing ? { fileMissing: true as const } : {}),
         categories: cats.map((c) => ({
           group: c.group_name,
           path: (paths.get(c.id) ?? c.name).split(PATH_SEPARATOR),

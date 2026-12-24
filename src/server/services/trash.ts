@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { daysLeft, isExpired } from '../domain/trash.ts';
 import { badRequest, notFound } from '../errors.ts';
-import type { TrashItem } from '../../shared/types.ts';
+import { FILE_NOT_RESTORED, type TrashItem } from '../../shared/types.ts';
 import { mediaUrls, type VideoRow } from './video-rows.ts';
 
 interface TrashRow {
@@ -52,7 +52,7 @@ export function createTrashService(ctx: AppContext) {
       // or when it's only missing its file (BAK-6.14).
       ctx.db.run(
         `INSERT OR IGNORE INTO purged_files (video_id, purged_at)
-         SELECT id, ? FROM videos WHERE id = ? AND kind = 'linked' AND has_file = 0
+         SELECT id, ? FROM videos WHERE id = ? AND kind = 'linked' AND has_file = 0 AND file_missing = 0
            AND NOT EXISTS (SELECT 1 FROM trash_items WHERE video_id = videos.id AND kind = 'file' AND id <> ?)`,
         now().toISOString(),
         item.video_id,
@@ -149,19 +149,36 @@ export function createTrashService(ctx: AppContext) {
       }
       const v = ctx.services.videos.get(item.video_id);
       const dir = ctx.paths.trashItemDir(item.id);
-      if (v && !v.has_file && existsSync(join(dir, 'video.mp4'))) {
+      const inTrash = existsSync(join(dir, 'video.mp4'));
+      if (v && !v.has_file && inTrash) {
         moveAll(dir, ctx.paths.videoDir(item.video_id));
         const size = statSync(ctx.paths.videoFile(item.video_id)).size;
+        const preview = existsSync(ctx.paths.preview(item.video_id));
         ctx.services.videos.patch(item.video_id, {
           kind: 'local',
           status: 'ready',
+          error: null,
           has_file: 1,
           file_size: size,
-          preview_version: ctx.services.videos.nextPictureVersion(v.preview_version),
+          preview_version: preview ? ctx.services.videos.nextPictureVersion(v.preview_version) : 0,
         });
+        if (!preview) ctx.services.queue.enqueue('preview', item.video_id);
       }
       rmSync(dir, { recursive: true, force: true });
       ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
+      // A restore couldn't read it: the backup keeps the file I want back (BAK-6.14).
+      const other = ctx.db.get(
+        "SELECT 1 FROM trash_items WHERE video_id = ? AND kind = 'file'",
+        item.video_id,
+      );
+      if (v && !v.has_file && !inTrash && !other) {
+        const busy = ['pending', 'downloading', 'processing'].includes(v.status);
+        ctx.services.videos.patch(item.video_id, {
+          kind: 'local',
+          file_missing: 1,
+          ...(busy ? {} : { status: 'error', error: FILE_NOT_RESTORED }),
+        });
+      }
     },
 
     /** Deletes items older than 30 days for good. Returns how many. */

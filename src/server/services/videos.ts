@@ -59,6 +59,7 @@ const COLUMNS = [
   'fps',
   'file_size',
   'has_file',
+  'file_missing',
   'thumb_version',
   'thumb_time_ms',
   'preview_version',

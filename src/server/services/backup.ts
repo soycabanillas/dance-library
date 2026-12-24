@@ -347,6 +347,8 @@ export function createBackupService(ctx: AppContext) {
       const sc: SidecarV1 | null = ctx.services.sidecars.read(dir, id);
       if (!sc) throw new Error(`The copy of videos/${id}/video.json can't be read`);
       const hasFile = existsSync(join(dir, 'video.mp4'));
+      const missing =
+        !hasFile && (sc.fileMissing === true || (lost.has(id) && sc.kind === 'local'));
       db.tx(() => {
         // This database may have given it up before the restore.
         if (hasFile) db.run('DELETE FROM purged_files WHERE video_id = ?', id);
@@ -354,10 +356,10 @@ export function createBackupService(ctx: AppContext) {
           `INSERT INTO videos (id, kind, status, title, notes, song_title, song_artist, source_url, source_site, source_key,
             source_title, source_channel, source_upload_date, source_description, recorded_at, duration_ms, width, height, fps,
             file_size, has_file, thumb_version, thumb_time_ms, preview_version, preview_start_ms, preview_duration_ms,
-            parent_id, created_at, updated_at, deleted_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            parent_id, created_at, updated_at, deleted_at, file_missing)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           sc.id,
-          hasFile || (lost.has(id) && sc.kind === 'local') ? 'local' : 'linked',
+          hasFile || (missing && sc.kind === 'local') ? 'local' : 'linked',
           hasFile ? 'ready' : sc.source.url ? 'linked' : 'error',
           sc.title,
           sc.notes,
@@ -386,6 +388,7 @@ export function createBackupService(ctx: AppContext) {
           sc.createdAt,
           sc.updatedAt,
           sc.deletedAt,
+          missing ? 1 : 0,
         );
         for (const c of sc.categories) {
           db.run(
@@ -434,45 +437,67 @@ export function createBackupService(ctx: AppContext) {
   }
 
   /**
+   * The file of a video kept as a link only was in the trash when the backup was made, and goes back there: from the
+   * video's own folder it would never leave the library nor its backups (BAK-6.3).
+   */
+  function backToTrash(id: string, adds: (path: string) => void): void {
+    const item = ctx.db.get<{ id: number }>(
+      `SELECT t.id FROM trash_items t JOIN videos v ON v.id = t.video_id
+       WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' ORDER BY t.id DESC LIMIT 1`,
+      id,
+    );
+    if (!item) return;
+    const dir = ctx.paths.trashItemDir(item.id);
+    if (existsSync(join(dir, 'video.mp4'))) return;
+    adds(dir);
+    mkdirSync(dir, { recursive: true });
+    for (const f of ['video.mp4', 'preview.mp4']) {
+      const file = join(ctx.paths.videoDir(id), f);
+      if (existsSync(file)) renameSync(file, join(dir, f));
+    }
+  }
+
+  /**
    * Makes the restored rows say what the library's folder has, after a drive that couldn't read some files: a video without
    * its file (BAK-4.16), one that has it back since an earlier restore (BAK-4.18), and the pictures to make again
    * (BAK-4.17).
    */
-  function settleFiles(ids: string[], notCopied: Omit<NotCopiedFile, 'title'>[]): void {
+  function settleFiles(
+    ids: string[],
+    notCopied: Omit<NotCopiedFile, 'title'>[],
+    adds: (path: string) => void,
+  ): void {
     const missing = (file: string) =>
       new Set(notCopied.filter((f) => f.file === file).map((f) => f.id));
     const lost = missing('video.mp4');
     const noThumb = missing('thumb.jpg');
     const noPreview = missing('preview.mp4');
+    for (const id of lost)
+      ctx.db.run(
+        "UPDATE videos SET file_missing = 1, has_file = 0 WHERE id = ? AND kind = 'local'",
+        id,
+      );
+    // Whatever was being tried when the backup was made, a missing file is missing, unless its download goes on after the
+    // restore. Nobody gave it up (BAK-6.14).
+    ctx.db.run(
+      `UPDATE videos SET status = 'error', error = ?, file_size = NULL WHERE file_missing = 1 AND kind = 'local'
+         AND NOT (status IN ('pending', 'downloading') AND source_url IS NOT NULL)`,
+      FILE_NOT_RESTORED,
+    );
+    ctx.db.run(
+      'DELETE FROM purged_files WHERE video_id IN (SELECT id FROM videos WHERE file_missing = 1)',
+    );
     for (const id of ids) {
       let makePictures = noThumb.has(id) || noPreview.has(id);
-      if (lost.has(id)) {
-        ctx.db.run(
-          "UPDATE videos SET status = 'error', error = ?, has_file = 0, file_size = NULL WHERE id = ? AND kind = 'local'",
-          FILE_NOT_RESTORED,
-          id,
-        );
-        // This database may have given it up before the restore. Now it's only missing (BAK-6.14).
-        ctx.db.run(
-          "DELETE FROM purged_files WHERE video_id IN (SELECT id FROM videos WHERE id = ? AND kind = 'local')",
-          id,
-        );
-        // Nor does an older file of it, kept in the trash of the library backed up, say anything about this one.
-        ctx.db.run(
-          "DELETE FROM trash_items WHERE kind = 'file' AND video_id IN (SELECT id FROM videos WHERE id = ? AND kind = 'local')",
-          id,
-        );
-      } else if (existsSync(ctx.paths.videoFile(id))) {
-        // Also one that became a link while its file was missing, but not one I kept as a link.
+      if (!lost.has(id) && existsSync(ctx.paths.videoFile(id))) {
         const back = ctx.db.run(
           `UPDATE videos SET kind = 'local', status = 'ready', error = NULL, has_file = 1, file_size = ?
-           WHERE id = ? AND has_file = 0 AND duration_ms IS NOT NULL AND (kind = 'local' OR (
-             id NOT IN (SELECT video_id FROM purged_files)
-             AND id NOT IN (SELECT video_id FROM trash_items WHERE kind = 'file')))`,
+           WHERE id = ? AND has_file = 0 AND duration_ms IS NOT NULL AND (kind = 'local' OR file_missing = 1)`,
           statSync(ctx.paths.videoFile(id)).size,
           id,
         ).changes;
         if (back) makePictures = true;
+        else backToTrash(id, adds);
       }
       // A picture that's there shows, also one that an earlier restore couldn't read; one that couldn't be read doesn't.
       const thumb = existsSync(ctx.paths.thumb(id));
@@ -582,6 +607,8 @@ export function createBackupService(ctx: AppContext) {
     /** Whether the drive is still there, after it failed to read a file (BAK-4.14). */
     const answers = () => says(manifestFile, said);
     const notCopied: Omit<NotCopiedFile, 'title'>[] = [];
+    /** The library's own files of which the drive has a bad copy. */
+    const badOnDrive: string[] = [];
     let videoFiles = 0;
     /** Copies what the drive can read of a video's folder (BAK-4.13). */
     const copyFolder = (id: string) => {
@@ -604,10 +631,9 @@ export function createBackupService(ctx: AppContext) {
         const copied = copyFromDrive(s, join(dest, f), answers);
         if (f === 'video.mp4' && existsSync(join(dest, f))) videoFiles++;
         if (copied) continue;
-        // One that was already here, from before this library's database was lost, does as well. The next backup writes it
-        // to the drive again, where the bad one may have the same size and time.
+        // One that was already here, from before this library's database was lost, does as well.
         if (existsSync(join(dest, f))) {
-          utimesSync(join(dest, f), now(), now());
+          badOnDrive.push(join(dest, f));
           ctx.log.warn(
             { file: `videos/${id}/${f}` },
             "restore: the drive can't read this file; the library already had it",
@@ -638,7 +664,7 @@ export function createBackupService(ctx: AppContext) {
           becomeNewLibrary();
           // Work that was in flight when the backup was taken can't continue: re-queue downloads.
           ctx.db.run("DELETE FROM jobs WHERE status <> 'done'");
-          settleFiles(ids, notCopied);
+          settleFiles(ids, notCopied, adds);
           for (const v of ctx.db.all<{ id: string }>(
             "SELECT id FROM videos WHERE status IN ('pending', 'downloading') AND source_url IS NOT NULL",
           )) {
@@ -655,7 +681,7 @@ export function createBackupService(ctx: AppContext) {
         ctx.db.tx(() => {
           becomeNewLibrary();
           rebuildFromSidecars(ids, lost);
-          settleFiles(ids, notCopied);
+          settleFiles(ids, notCopied, adds);
           // This database may be the one that deleted them for good, before the restore. Now they stay in the backup.
           for (const id of leftOut) ctx.db.run('DELETE FROM purged_videos WHERE video_id = ?', id);
           writeSidecars();
@@ -665,6 +691,8 @@ export function createBackupService(ctx: AppContext) {
       for (const path of added) rmSync(path, { recursive: true, force: true });
       throw e;
     }
+    // The next backup writes them again: the bad one may have the same size and time.
+    for (const file of badOnDrive) if (existsSync(file)) utimesSync(file, now(), now());
     return {
       count: videoIds().size,
       method: inDatabase ? 'database' : 'sidecars',
