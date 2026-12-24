@@ -326,8 +326,9 @@ from the browser is found too. The names of files and folders are checked as wel
 words of a term (`lindy-friends`): of new and renamed files in the commit hook, of every tracked file in CI. A path that
 holds a finding is reported only as its length (`…(21)`). A term of your private list can also be an ordinary name (a
 collection called like one of the app's parts), so the hook refuses it in a new name only when no name in the last
-commit, or in a commit being merged, picked, reverted or rebased, holds it yet. The others, and all those in the whole
-tree, are only noted, as numbers, for a person to check: a real one is a leak to rename. `--history` lists every one.
+commit, or in a commit being merged, picked, reverted or rebased, holds it yet (after `cherry-pick -n` or
+`merge --squash` git doesn't say which commit that is, so its names count as new). The others, and all those in the whole tree, are
+only noted, as numbers, for a person to check: a real one is a leak to rename. `--history` lists every one.
 
 **Private Claude pages** (artifacts) are another copy outside the Mac: the guide `docs/working-with-claude.md`, and
 the spec gate's mockups (`docs/mockups.md`). They follow the same rules. Before a page is created or updated, its

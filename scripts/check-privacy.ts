@@ -53,12 +53,17 @@ const paths = (args: string[]) =>
 /** The names a change adds: new files, also empty or binary ones, and a renamed file's new name. */
 const newNames = (command: string[]) =>
   paths([...command, '--name-only', '--no-renames', '--diff-filter=A']);
+const rebasing = () =>
+  ['rebase-merge', 'rebase-apply'].some((d) =>
+    existsSync(git(['rev-parse', '--git-path', d]).trim()),
+  );
 /**
  * The names the repository has before the commit being made: the last commit's (none before the first one), and those
- * of the commit that waits to be committed by hand. A revert brings back what was there before its commit.
+ * of the commit that waits to be committed by hand. A revert brings back what was there before its commit. Git keeps
+ * `REBASE_HEAD` after a rebase, so it counts only during one.
  */
 const namesBefore = () =>
-  ['HEAD', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD^', 'REBASE_HEAD']
+  ['HEAD', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD^', ...(rebasing() ? ['REBASE_HEAD'] : [])]
     .filter((c) => spawnSync('git', ['rev-parse', '-q', '--verify', c]).status === 0)
     .flatMap((c) => paths(['ls-tree', '-r', '--name-only', '--full-tree', c]));
 

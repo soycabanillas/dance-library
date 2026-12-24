@@ -219,8 +219,11 @@ const lineReadings = (n: number, line: string) =>
 const textReadings = (text: string) =>
   text.split('\n').flatMap((line, i) => lineReadings(i + 1, line));
 
-/** A picture's scale in its name (`icon@2x.png`), which with the ending looks like an email address. */
-const SCALE = /@\d+(?:\.\d+)?x(?![a-z0-9])/gi;
+/**
+ * A picture's scale in its name (`icon@2x.png`), which with the ending looks like an email address. An address there
+ * at such a domain (`me@2x.gmail.com`) is still found when it ends as most do; with another ending it isn't.
+ */
+const SCALE = /@\d+(?:\.\d+)?x(?![a-z0-9]|[^/]*\.(?:com|net|org|io)(?![a-z0-9]))/gi;
 
 /**
  * Each private term as it can be in a file's name: with any signs, or none, between its words (`lindy-friends`,
@@ -448,6 +451,18 @@ export function scanPage(file: string, html: string, denylist: readonly string[]
   return found.sort((a, b) => a.line - b.line);
 }
 
+/**
+ * The path in a `+++ ` line. Git ends one that has spaces with a tab, and quotes one with quotes, backslashes or
+ * characters nobody sees (`"b/a\tb.md"`); those are read as a space.
+ */
+function headerPath(line: string): string {
+  const path = line.slice(4).replace(/\t$/, '');
+  const quoted = /^"(.*)"$/.exec(path)?.[1];
+  return (
+    quoted?.replace(/\\(?:[abfnrtv]|[0-7]{3}|(.))/g, (_m, sign?: string) => sign ?? ' ') ?? path
+  );
+}
+
 /** A hunk's header: `@@ -3,2 +4 @@`; in a merge, one `@` more and one old range for each parent after the first. */
 const HUNK = /^@(@+)(?: -\d+(?:,\d+)?)+ \+(\d+)(?:,\d+)? @\1/;
 
@@ -485,8 +500,7 @@ export function scanDiff(diff: string, denylist: readonly string[] = [], label =
     if (hunk) n = Number(hunk[2]);
     else if (line.startsWith('+++ ')) {
       flush();
-      // Git ends a path that has spaces with a tab.
-      const path = line.slice(4).replace(/\t$/, '');
+      const path = headerPath(line);
       file = path === '/dev/null' ? '' : path.replace(/^b\//, '');
     }
   }

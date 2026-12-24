@@ -173,24 +173,23 @@ browser blocks so that nothing cached changes a picture.
 These cover the protocol's own scripts and carry no requirement ID: `guards.test.ts` (git and Claude Code hooks,
 including the hooks run on a temp repository), `pr-ready.test.ts` (whether a PR may be merged: CI, the independent
 review of its head, and GitHub failing or timing out, which refuses the merge), `privacy.test.ts` (also `--file` on a
-rendered page, and files' names in a temp repository), `markdown.test.ts` (the converter behind the guide's private page), `repo-links.test.ts` (that
-page's links to GitHub, that the guide names every document with a link, never as code, and what
-`check:privacy --guide` lets through), `mockup.test.ts` (the spec gate's
-mockup: what a drawing may hold, the two frames' styles, the example drawing against the app's menu and classes, and no
-file left when it holds personal data; `tests/e2e/mockup.spec.ts` clicks through the page in Chrome and WebKit),
-`boundaries.test.ts` (the layer rules and their lint rule), `design.test.ts` (`check:design`: colours, spacing,
-`design-allow`, the page and manifest colours, `docs/design.md` naming every variable), `checks-in-step.test.ts` (CI
-runs what `check:fast` and `verify` run; lint leaves out the sessions' worktrees), `screenshots.test.ts` (CI's
-Playwright image follows `@playwright/test`; the screenshot tests stay out of `verify`; every picture belongs to a
-screen), `release.test.ts` (versions, changelog, deploy copies, rollback), `health.test.ts` (the health report's rules,
-and `readTail` on temp files), the integration test `health-report.test.ts` (the real `npm run health`,
-`printService()` and `processElapsed()`, against a fake `launchctl` and `ps` first on `PATH` with a temp home and
-library), `runbook-skills.test.ts` (the runbook and the `dl-` skills agree; the npm scripts and files they name exist),
-`drift.test.ts` (the monthly drift audit: what counts as a name of a file, command or skill, the lists that have to be
-complete, and `npm run audit:drift` on this repository and on a temporary one) and the rollback test in
-`migrations.test.ts` (an older release starts on a database a newer one migrated). `tests/setup/safety.ts` removes
-git's `GIT_*` variables, so tests that create git repositories in temp folders never reach this one, even when the
-pre-commit hook runs them.
+rendered page, and files' names in a temp repository), `markdown.test.ts` (the converter behind the guide's private
+page), `repo-links.test.ts` (that page's links to GitHub, that the guide names every document with a link, never as
+code, and what `check:privacy --guide` lets through), `mockup.test.ts` (the spec gate's mockup: what a drawing may hold,
+the two frames' styles, the example drawing against the app's menu and classes, and no file left when it holds personal
+data; `tests/e2e/mockup.spec.ts` clicks through the page in Chrome and WebKit), `boundaries.test.ts` (the layer rules
+and their lint rule), `design.test.ts` (`check:design`: colours, spacing, `design-allow`, the page and manifest colours,
+`docs/design.md` naming every variable), `checks-in-step.test.ts` (CI runs what `check:fast` and `verify` run; lint
+leaves out the sessions' worktrees), `screenshots.test.ts` (CI's Playwright image follows `@playwright/test`; the
+screenshot tests stay out of `verify`; every picture belongs to a screen), `release.test.ts` (versions, changelog,
+deploy copies, rollback), `health.test.ts` (the health report's rules, and `readTail` on temp files), the integration
+test `health-report.test.ts` (the real `npm run health`, `printService()` and `processElapsed()`, against a fake
+`launchctl` and `ps` first on `PATH` with a temp home and library), `runbook-skills.test.ts` (the runbook and the `dl-`
+skills agree; the npm scripts and files they name exist), `drift.test.ts` (the monthly drift audit: what counts as a
+name of a file, command or skill, the lists that have to be complete, and `npm run audit:drift` on this repository and
+on a temporary one) and the rollback test in `migrations.test.ts` (an older release starts on a database a newer one
+migrated). `tests/setup/safety.ts` removes git's `GIT_*` variables, so tests that create git repositories in temp
+folders never reach this one, even when the pre-commit hook runs them.
 
 ## Adding a feature
 

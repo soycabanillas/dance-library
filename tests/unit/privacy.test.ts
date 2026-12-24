@@ -122,7 +122,14 @@ describe('privacy patterns', () => {
       'a%402x.md',
     ])
       expect(scanNames([`public/${name}`]), name).toEqual([]);
-    for (const name of ['some_one@gmail.com', 'someone.real@gmail.com.txt', 'someone.real@mail.md'])
+    for (const name of [
+      'some_one@gmail.com',
+      'someone.real@gmail.com.txt',
+      'someone.real@mail.md',
+      'me@2x.com',
+      'me@2x.gmail.com.txt',
+      'me@3x.io',
+    ])
       expect(
         scanNames([`docs/${name}`]).map((f) => f.rule),
         name,
@@ -142,7 +149,9 @@ describe('privacy patterns', () => {
     const inDiff = (path: string) =>
       scanDiff(`+++ ${path}\n@@ -0,0 +7 @@\n+my message`, terms, 'abc1234:').map((f) => f.file);
     expect(inDiff('b/docs/Lindy Friends.md\t')).toEqual(['abc1234:…(21)']);
-    expect(inDiff('"b/docs/Lindy \\"Friends\\".md"\t')[0]).toMatch(/^abc1234:…\(\d+\)$/);
+    expect(inDiff('"b/docs/Lindy \\"Friends\\".md"\t')).toEqual(['abc1234:…(23)']);
+    expect(inDiff('"b/docs/Lindy\\tFriends\\001.md"')).toEqual(['abc1234:…(22)']);
+    expect(inDiff('"b/docs/a\\\\b.md"')).toEqual(['abc1234:docs/a\\b.md']);
     expect(inDiff('b/docs/a b.md\t')).toEqual(['abc1234:docs/a b.md']);
     // A commit's message isn't a file: its label stays.
     expect(scanMessage('abc1234', 'x\nLindy Friends', terms)).toMatchObject([
@@ -654,6 +663,15 @@ describe("the names of a repository's files", { timeout: 30_000 }, () => {
       git('checkout', '-q', 'main');
       stops('rebase', 'work');
       git('rebase', '--abort');
+      // Git keeps the name of a rebase's last commit after the rebase: it says nothing about a later commit.
+      expect(tryGit('rebase', 'work').status).toBe(1);
+      git('rm', '-q', '-r', '-f', 'test-media');
+      write('c.md', 'both');
+      git('-c', 'core.editor=true', 'rebase', '--continue');
+      expect(git('rev-parse', '--verify', 'REBASE_HEAD')).not.toBe('');
+      write('test-media/y.ts');
+      expect(check('--staged')).toEqual({ refused: [name(15, 1)], noted: [] });
+      git('reset', '-q', '--hard', 'ORIG_HEAD');
       // A revert brings back what its commit took away.
       git('rm', '-q', '-r', 'test-media');
       write('c.md', 'without');
