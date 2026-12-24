@@ -535,8 +535,8 @@ describe('privacy patterns', () => {
   it('notes each private term once, with how many more names hold it', () => {
     const names = ['src/test-media/a.ts', 'src/test-media/b.ts', 'src/lab.ts', 'src/lab/c.ts'];
     expect(formatNotes(scanNames(names, ['Test Media', 'lab', 'other'])).split('\n')).toEqual([
-      '  src/…(10)/a.ts (file name)  private denylist  term #1, and 1 more',
-      '  src/…(6) (file name)  private denylist  term #2, and 1 more',
+      '  src/…(10)/a.ts (file name)  private denylist  term #1, and 1 more with this term',
+      '  src/…(6) (file name)  private denylist  term #2, and 1 more with this term',
     ]);
   });
 
@@ -563,7 +563,11 @@ describe('privacy patterns', () => {
             .sort();
         const [refused, notes] = [lines(r.stderr), lines(r.stdout)];
         expect(r.status, output).toBe(refused.length ? 1 : 0);
-        expect(output.includes('stands for a name of')).toBe(/…\(\d+\)[/ :]/.test(output));
+        // What a mask stands for, and where to look the name up.
+        const masked = /…\(\d+\)[/ :]/.test(output.replace(/^In a path.*$/m, ''));
+        const where = a.includes('--history') ? 'git show --name-only' : 'git status';
+        expect(output.includes('In a path')).toBe(masked);
+        if (a.length && masked) expect(output).toContain(where);
         return { refused, notes };
       };
       const check = (...a: string[]) => {
@@ -584,7 +588,20 @@ describe('privacy patterns', () => {
       writeFileSync(join(d, 'docs/a.md'), 'fine\nand more\n');
       git('add', '-A');
       expect(check('--staged')).toEqual([]);
+      // Before the first commit the repository has no names.
+      writeFileSync(join(d, 'Lindy Friends'), '');
+      git('add', '-A');
+      expect(check('--staged')).toEqual([name('…(13)')]);
+      git('rm', '-q', '-f', 'Lindy Friends');
       commit();
+
+      // A file only announced to git isn't a name the repository has.
+      writeFileSync(join(d, 'lindy friends 1'), '');
+      writeFileSync(join(d, 'lindy friends 2'), '');
+      git('add', '-N', 'lindy friends 1');
+      git('add', 'lindy friends 2');
+      expect(check('--staged')).toEqual([name('…(15)')]);
+      git('rm', '-q', '-f', 'lindy friends 1', 'lindy friends 2');
 
       // An empty file, a binary one and a renamed one, whose name git quotes.
       writeFileSync(join(d, 'docs/Lindy Friends.md'), '');
@@ -598,7 +615,7 @@ describe('privacy patterns', () => {
       // In the whole tree a private term in a name is a note, so an ordinary name doesn't stop every check.
       expect(run()).toEqual({
         refused: [],
-        notes: [name('docs/…(10)', 2), `${name('docs/…(16)')}, and 1 more`],
+        notes: [name('docs/…(10)', 2), `${name('docs/…(16)')}, and 1 more with this term`],
       });
 
       // A line in such a file: the path is masked, and the name, not new, isn't reported again.
@@ -627,7 +644,7 @@ describe('privacy patterns', () => {
       git('mv', 'test-media', 'test_media');
       expect(run('--staged')).toEqual({
         refused: [],
-        notes: [`${name('…(10)/a.ts', 3)}, and 1 more`],
+        notes: [`${name('…(10)/a.ts', 3)}, and 1 more with this term`],
       });
       // Another term in such a path is refused, and so is a term in a text of the whole tree.
       writeFileSync(join(d, 'test_media/Canción.ts'), 'fine\n');

@@ -2,10 +2,11 @@
 //   npm run check:privacy                 every tracked file, with its name (CI runs this); a private term in a name is
 //                                         only noted
 //   npm run check:privacy -- --staged     only the lines being committed, and the names of new and renamed files (the
-//                                         pre-commit hook); a private term that the names in the repository
-//                                         hold already is only noted
-//   npm run check:privacy -- --history    the same of every commit reachable from the given refs (default: HEAD), with
-//                                         messages
+//                                         pre-commit hook); a private term that the names in the last commit hold
+//                                         already is only noted
+//   npm run check:privacy -- --history    the added lines and the names of new and renamed files of every commit
+//                                         reachable from the given refs (default: HEAD), with messages; a private term
+//                                         in a name is always a finding
 //   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
 //                                         also as a browser shows them (tags removed, `&amp;` and `%20`
 //                                         decoded, a line break read as a space, and as nothing in an address);
@@ -17,7 +18,7 @@
 //                                         so is every such link when the page has markup the guide never writes.
 //                                         `--guide=<f>` works too.
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
@@ -43,8 +44,7 @@ const git = (args: string[]) =>
 /** How a diff is asked for. The paths in it start with `a/` and `b/`, whatever the user's git settings say. */
 const DIFF = ['-U0', '--no-color', '--no-ext-diff', '--text', '--src-prefix=a/', '--dst-prefix=b/'];
 /** The names a change adds: new files, also empty or binary ones, and a renamed file's new name. */
-const NAMES = ['--name-only', '-z', '--no-renames'];
-const NEW_NAMES = [...NAMES, '--diff-filter=A'];
+const NEW_NAMES = ['--name-only', '-z', '--no-renames', '--diff-filter=A'];
 /** The paths in the output of a git command with `-z`, which quotes none. */
 const paths = (output: string) => output.split('\0').filter(Boolean);
 const isTerm = (f: Finding) => f.rule === PRIVATE;
@@ -95,9 +95,13 @@ let notes: Finding[] = [];
 let scanned: string;
 if (mode === 'staged') {
   const added = paths(git(['diff', '--cached', ...NEW_NAMES]));
-  const removed = paths(git(['diff', '--cached', ...NAMES, '--diff-filter=D']));
-  const before = [...paths(git(['ls-files', '-z'])).filter((f) => !added.includes(f)), ...removed];
-  // A term that the repository's names hold already is refused no more: every new file in such a folder would be.
+  // The last commit's names, not the index's: that one also has files only announced (`git add -N`). None before the
+  // first commit.
+  const born = spawnSync('git', ['rev-parse', '-q', '--verify', 'HEAD']).status === 0;
+  const before = born
+    ? paths(git(['ls-tree', '-r', '-z', '--name-only', '--full-tree', 'HEAD']))
+    : [];
+  // A term that the repository's names hold already isn't refused: every new file in such a folder would be.
   const held = new Set(
     scanNames(before, denylist)
       .filter(isTerm)
@@ -177,10 +181,16 @@ if (notes.length) {
   );
   console.log(formatNotes(notes));
 }
-const masked = [...findings, ...notes].map((f) => /…\((\d+)\)/.exec(f.file)?.[1]).find(Boolean);
-if (masked)
+// Where to look up a masked name. The path of a page given by hand isn't masked.
+const LISTS: Partial<Record<typeof mode, string>> = {
+  staged: 'git status',
+  history: 'git show --name-only <commit>',
+  tree: 'git ls-files',
+};
+const masked = [...findings, ...notes].some((f) => /…\(\d+\)/.test(f.file));
+if (masked && LISTS[mode])
   console.log(
-    `In a path, …(${masked}) stands for a name of ${masked} characters that holds a finding; \`git ls-files\` lists the names.`,
+    `In a path, …(n) stands for a name of n characters that holds a finding; \`${LISTS[mode]}\` lists the names.`,
   );
 if (findings.length) {
   console.error(`Personal data check: ${findings.length} finding(s) in ${scanned}${where}:`);

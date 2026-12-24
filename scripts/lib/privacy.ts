@@ -543,7 +543,7 @@ export function formatNotes(notes: readonly Finding[]): string {
   const terms = Map.groupBy(notes, (f) => f.hint);
   return [...terms.values()]
     .map((found) => {
-      const more = found.length > 1 ? `, and ${found.length - 1} more` : '';
+      const more = found.length > 1 ? `, and ${found.length - 1} more with this term` : '';
       return formatFindings(found.slice(0, 1)) + more;
     })
     .join('\n');

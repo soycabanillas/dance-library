@@ -23,7 +23,8 @@ answers, don't trigger the Keychain prompt, and put everything that needs the us
    that asks the Keychain, so it runs only when the user is there and asks for it. If they fail, follow
    `/dl-fix-downloads` steps 1–3 for the report, without changing anything.
 3. **Privacy list:** `npm run privacy:refresh`, then `npm run check:privacy`. Terms the repository already contains
-   are listed in the report as a number only (check them with `--show` only if the user is there).
+   are listed in the report as a number only (check them with `--show` only if the user is there). The same for the
+   private terms the check notes in files' names: how many, for the user to check that they are ordinary names.
 4. **Dependencies:** `npm outdated` and `npm audit --omit=dev`. If anything is outdated or vulnerable, do
    `/dl-update-dependencies` in its own worktree and branch (`deps/<YYYY-MM>`), up to an open PR. Never merge it.
    Node itself: report the installed and latest 24.x versions; upgrading Node is the user's call.
