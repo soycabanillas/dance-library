@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MessageKey } from '../shared/i18n/index.ts';
 import type { Locale, Settings } from '../shared/types.ts';
 import { api } from './api.ts';
@@ -79,12 +79,22 @@ function Shell({ ready, onSettings }: { ready: boolean; onSettings: (s: Settings
   const offline = useOffline();
   const backup = useLoad(() => api.backup(), []);
   useInterval(() => void backup.reload(), 60_000);
+  // The top bar's height changes with the width, the language and its notices: what sticks under it reads it.
+  const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = header.current!;
+    const observer = new ResizeObserver(() =>
+      document.documentElement.style.setProperty('--header-h', `${el.offsetHeight}px`),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const switchLanguage = (lang: Locale) =>
     void api.updateSettings({ language: lang }).then(onSettings);
 
   return (
     <>
-      <header className="app-header">
+      <header className="app-header" ref={header}>
         <a className="brand" href={href('/')}>
           {t('app.name')}
         </a>

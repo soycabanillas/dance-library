@@ -31,6 +31,7 @@ a colour is `var(--name)`; `transparent`, `currentColor` and `inherit` are fine.
 | `--accent-ink`       | `#1b1407`                | text on `--accent`                                                       |
 | `--accent-soft`      | `rgb(245 185 66 / 0.3)`  | the loop range on the timeline                                           |
 | `--danger`           | `#ff6b6b`                | errors, delete buttons, error and "gone" badges                          |
+| `--danger-ink`       | `#1f0606`                | text on `--danger` (error and "gone" badges)                             |
 | `--ok`               | `#5fd39a`                | success, the "offline" badge                                             |
 | `--ok-ink`           | `#06210f`                | text on `--ok`                                                           |
 | `--link`             | `#7cc4ff`                | links, link-style buttons, markers on the timeline                       |
@@ -53,7 +54,8 @@ a colour is `var(--name)`; `transparent`, `currentColor` and `inherit` are fine.
   which. Character references (`&#8217;`) and links to a fragment (`href="#top"`) aren't colours. These files can't
   carry a `design-allow`. Changing `--bg` or `--panel` changes them too.
 - **Contrast:** text stays at least 4.5:1 on its background (WCAG AA). Today the lowest pair that meets it is white
-  badge text on `--badge-link`, 5.2:1. Not yet: white badge text on `--danger` (error and "gone" badges) is 2.8:1.
+  badge text on `--badge-link`, 5.2:1. The text on `--danger` badges is
+  `--danger-ink`, not white, which would be 2.8:1.
 - **One exception today:** the arrow of the menus drawn on touch screens is a data URL, which can't read variables,
   so its grey is written out (marked `design-allow`).
 
@@ -96,7 +98,10 @@ screens don't move.
 ## Layout
 
 - Phone first: the styles start at a phone's width; `@media (min-width: 720px)` (tablet) and `(min-width: 1024px)`
-  (desktop) add room and columns.
+  (desktop) add room and columns. From 1600 px the top bar is one row.
+- The top bar: on a phone, the menu is one row under the brand and scrolls sideways. From 720 px every link shows,
+  the menu wrapping if it has to; from 1600 px it shares the first row with the brand. A window under 500 px tall
+  (a phone held sideways) keeps one row with the menu scrolling. What sticks below the bar uses `--header-h`.
 - A page the phones use never scrolls sideways (the E2E tests check it with `expectNoHorizontalScroll`).
 - Wide pages cap their width inline (`maxWidth` 760–1000 px) so lines stay readable on the Mac.
 
