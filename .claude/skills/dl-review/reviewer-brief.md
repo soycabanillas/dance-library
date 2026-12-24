@@ -112,7 +112,7 @@ Then answer with the same text.
   marker and its second the `**Rules review**` / `**Bug review**` header. The latest bug review must cover the head,
   or be followed only by Markdown (renames and merges' own edits count as code).
 - The guard also reads shell options, `sh -c '…'`, `eval …`, `env -S`, `. scripts/gh.sh`, wrappers such as
-  `timeout 60` or `xargs`, `$(…)`, backticks and `<(…)`, and accepts only `scripts/gh.sh` of the folder the command
+  `timeout 60` or `xargs`, `$(…)`, backticks, `<(…)` and `( … )` groups, and accepts only `scripts/gh.sh` of the folder the command
   runs in. Here-document bodies are text, except the `$(…)` and backticks of one with an unquoted delimiter. It
   refuses merging by URL; GraphQL queries, gh subcommands, merge words and `gh api` endpoints the shell fills in;
   unquoted variables in `gh api`; changing a branch through the API; commands whose program the shell fills in; a

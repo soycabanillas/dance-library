@@ -141,22 +141,31 @@ describe('shell parsing', () => {
   });
 
   it('checks a $(…) in the folder cd moved to', () => {
+    // The split at every `;` also follows the `cd` inside the first `$(…)`, so only the other one is in /elsewhere.
     const c = ctx({ branchAt: (dir) => (dir === '/elsewhere' ? 'main' : 'feat/1-thing') });
-    expect(decision('cd /elsewhere; x=$(git commit -m y | cat)', c)).toBe('deny');
-    expect(decision('x=$(git commit -m y | cat)', c)).toBe('allow');
+    const command = 'x=$(true; cd /other); echo $(true; git commit -m y)';
+    expect(decision(`cd /elsewhere; ${command}`, c)).toBe('deny');
+    expect(decision(command, c)).toBe('allow');
   });
 
-  it('asks GitHub about a merge inside $(…) once', () => {
-    let calls = 0;
-    const c = ctx({
-      prReady: () => {
-        calls++;
-        return { ready: true, problems: [], number: 3, head: HEAD };
-      },
-    });
+  it('asks GitHub about one merge once, however it is wrapped', () => {
     const merge = `sh scripts/gh.sh pr merge 3 --squash --match-head-commit ${HEAD}`;
-    expect(decision(`echo $(echo $(${merge} ) )`, c)).toBe('ask');
-    expect(calls).toBe(1);
+    for (const command of [
+      `(${merge})`,
+      `x=$(${merge} | cat)`,
+      `x=$(${merge}; echo done)`,
+      `echo $(echo $(${merge} ) )`,
+    ]) {
+      let calls = 0;
+      const c = ctx({
+        prReady: () => {
+          calls++;
+          return { ready: true, problems: [], number: 3, head: HEAD };
+        },
+      });
+      expect(decision(command, c), command).toBe('ask');
+      expect(calls, command).toBe(1);
+    }
   });
 
   it('reads the command before the ) that closes a ( … ) group', () => {
@@ -165,11 +174,24 @@ describe('shell parsing', () => {
       '(cd sub && gh pr merge)',
       '( (true; gh pr merge) )',
       'x=$(true; (gh pr merge))',
+      '(gh pr merge) 2>&1',
+      '(gh pr merge)>/dev/null',
+      '(gh pr merge) 2>&1 | tee log',
+      '(gh pr merge) # done',
+      'x=$( (gh pr merge) 2>&1 )',
       '(git push origin main)',
+      '(git push origin main) 2>&1',
+      '(git commit --no-verify) > log',
     ])
       expect(decision(command), command).toBe('deny');
     expect(decision('x=$(which bash)')).toBe('allow');
-    expect(decision('(cd sub && npm test)')).toBe('allow');
+    expect(decision('(cd sub && npm test) 2>&1')).toBe('allow');
+    expect(decision('echo $((1+2))')).toBe('allow');
+  });
+
+  it('goes into the folder of a cd that ends a group, once', () => {
+    const c = ctx({ branchAt: (dir) => (dir === '/repo/wt/sub' ? 'main' : 'feat/1-thing') });
+    expect(decision('(cd sub); git commit -m y', c)).toBe('deny');
   });
 
   it('splits command lines outside quotes and keeps redirections', () => {

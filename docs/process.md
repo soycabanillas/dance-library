@@ -417,8 +417,8 @@ asks you to allow the merge.
 - **The guard reads the command as gh would:**
   - gh's options before the subcommand, and clustered short options;
   - a shell's own options (`bash -euo pipefail …`), and `. scripts/gh.sh` or `source scripts/gh.sh`;
-  - the command string of `sh -c '…'`, `eval …` or `env -S '…'`, and the commands inside `$(…)`, backticks and
-    `<(…)`;
+  - the command string of `sh -c '…'`, `eval …` or `env -S '…'`, and the commands inside `$(…)`, backticks,
+    `<(…)` and `( … )` groups;
   - commands after `if`, `then`, `do` and the like, and after `env`, `sudo`, `timeout 60`, `nice`, `xargs` and
     their options (`command -v sh` only looks a program up);
   - here-documents (`<<'EOF'`) as text, not commands, so a commit message or PR body may mention any command; in

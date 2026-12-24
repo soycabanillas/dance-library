@@ -998,10 +998,13 @@ function resolveDir(cwd: string, home: string, to: string): string {
   return posix.resolve(cwd, to);
 }
 
-/** `part` without the `)` at its end that don't close a `$(…)`, `<(…)` or `>(…)` opened in it. */
+/**
+ * `part` without the `)` that close a `( … )` group, or nothing opened in it: they end a command and aren't part of
+ * its words. Those of `$(…)`, `<(…)` and `>(…)` stay.
+ */
 function withoutGroupEnd(part: string): string {
   const open: boolean[] = []; // whether each open parenthesis is a substitution's
-  const groupEnds = new Set<number>();
+  const out = [...part.split('')];
   let quote: '"' | "'" | null = null;
   for (let i = 0; i < part.length; i++) {
     const c = part[i]!;
@@ -1013,11 +1016,9 @@ function withoutGroupEnd(part: string): string {
       open.push(true);
       i++;
     } else if (c === '(') open.push(false);
-    else if (c === ')' && !open.pop()) groupEnds.add(i);
+    else if (c === ')' && !open.pop()) out[i] = ' ';
   }
-  let out = part;
-  while (groupEnds.has(out.trimEnd().length - 1)) out = out.trimEnd().slice(0, -1);
-  return out;
+  return out.join('').trim();
 }
 
 /** The folder `cd` or `pushd` with these arguments goes to. */
@@ -1028,6 +1029,18 @@ function cdTarget(cwd: string, home: string, args: string[]): string {
 
 /** The verdict for one Bash tool call: the strictest verdict of its simple commands. */
 export function checkBash(command: string, ctx: BashContext): Verdict {
+  // A command line may be read more than once. GitHub is asked about each PR once: its time budget is per question.
+  const answers = new Map<string, Readiness>();
+  const prReady: BashContext['prReady'] = (dir, selector) => {
+    const key = JSON.stringify([dir, selector]);
+    let r = answers.get(key);
+    if (!r) answers.set(key, (r = ctx.prReady(dir, selector)));
+    return r;
+  };
+  return checkLine(command, { ...ctx, prReady });
+}
+
+function checkLine(command: string, ctx: BashContext): Verdict {
   let result: Verdict = ALLOW;
   let cwd = ctx.cwd;
   const outer = ctx.outerExpands === true;
@@ -1035,7 +1048,7 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
   // The shell expands `$(…)` and backticks in the body of an unquoted here-document: those commands run.
   for (const body of docs.expanded)
     for (const sub of substitutions(body, true)) {
-      const v = checkBash(sub, { ...ctx, outerExpands: outer });
+      const v = checkLine(sub, { ...ctx, outerExpands: outer });
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }
@@ -1044,7 +1057,7 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
   const checkSub = (sub: string, dir: string): Verdict => {
     const key = `${dir}\0${sub}`;
     let v = checked.get(key);
-    if (!v) checked.set(key, (v = checkBash(sub, { ...ctx, cwd: dir, outerExpands: outer })));
+    if (!v) checked.set(key, (v = checkLine(sub, { ...ctx, cwd: dir, outerExpands: outer })));
     return v;
   };
   // The second split also cuts at a `;` or `|` inside `$(…)`, where no substitution can be read whole. So they are
@@ -1056,15 +1069,12 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }
-    const p = program(words(part));
+    // Emptied of what runs inside them: `x=$(true; cd sub)` doesn't move this shell.
+    const own = substitutions(part).reduce((text, inner) => text.replace(inner, ''), part);
+    const p = program(words(withoutGroupEnd(own)));
     if (p?.name === 'cd' || p?.name === 'pushd') subCwd = cdTarget(subCwd, ctx.home, p.args);
   }
-  // A part that ends a `( … )` group is read as written and without the `)`: `(gh pr merge)` merges.
-  const parts = splitCommands(docs.text).flatMap((part) => {
-    const inGroup = withoutGroupEnd(part);
-    return inGroup === part ? [part] : [part, inGroup];
-  });
-  for (const part of parts) {
+  for (const part of splitCommands(docs.text).map(withoutGroupEnd)) {
     for (const sub of substitutions(part)) {
       const v = checkSub(sub, cwd);
       if (v.decision === 'deny') return v;
@@ -1090,7 +1100,7 @@ export function checkBash(command: string, ctx: BashContext): Verdict {
         v = checkGit(call, ctx.branchAt(dir), () => ctx.remoteHasMain(dir));
       }
     } else if (p.script !== undefined) {
-      v = checkBash(p.script, { ...ctx, cwd, outerExpands: outer || expands(part) });
+      v = checkLine(p.script, { ...ctx, cwd, outerExpands: outer || expands(part) });
     } else if (p.name === 'gh') {
       const dir = cwd;
       const own = resolveDir(cwd, ctx.home, 'scripts/gh.sh');
