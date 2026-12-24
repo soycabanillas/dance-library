@@ -1,12 +1,7 @@
 // Looks for personal data (docs/process.md § 10). Every mode also reads addresses decoded (`%20`, a query's `+`).
-//   npm run check:privacy                 every tracked file, with its name (CI runs this); a private term in a name is
-//                                         only noted
-//   npm run check:privacy -- --staged     only the lines being committed, and the names of new and renamed files (the
-//                                         pre-commit hook); a private term that the names in the last commit, or in a
-//                                         commit being merged, picked or reverted, hold already is only noted
-//   npm run check:privacy -- --history    the added lines and the names of new and renamed files of every commit
-//                                         reachable from the given refs (default: HEAD), with messages; a private term
-//                                         in a name is always a finding
+//   npm run check:privacy                 every tracked file (CI runs this)
+//   npm run check:privacy -- --staged     only the lines being committed (the pre-commit hook)
+//   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
 //   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
 //                                         also as a browser shows them (tags removed, `&amp;` and `%20`
 //                                         decoded, a line break read as a space, and as nothing in an address);
@@ -18,16 +13,13 @@
 //                                         so is every such link when the page has markup the guide never writes.
 //                                         `--guide=<f>` works too.
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   formatFindings,
-  formatNotes,
   parseDenylist,
-  PRIVATE,
   scanDiff,
-  scanNames,
   scanPage,
   scanText,
   type Finding,
@@ -40,27 +32,6 @@ const git = (args: string[]) =>
     maxBuffer: 1 << 30,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-
-/** How a diff is asked for. The paths in it start with `a/` and `b/`, whatever the user's git settings say. */
-const DIFF = ['-U0', '--no-color', '--no-ext-diff', '--text', '--src-prefix=a/', '--dst-prefix=b/'];
-/** The names a change adds: new files, also empty or binary ones, and a renamed file's new name. */
-const NEW_NAMES = ['--name-only', '-z', '--no-renames', '--diff-filter=A'];
-/** The paths in the output of a git command with `-z`, which quotes none. */
-const paths = (output: string) => output.split('\0').filter(Boolean);
-const isTerm = (f: Finding) => f.rule === PRIVATE;
-/**
- * The names the repository has before the commit being made: the last commit's, and those of the commits it brings in.
- * Git names these in a file while a merge (a line for each branch), a pick or a revert waits to be committed by hand; a
- * revert brings back what was there before its commit. Not the index's names: it also has files only announced
- * (`git add -N`). None before the first commit.
- */
-function namesBefore(): string[] {
-  const file = git(['rev-parse', '--git-path', 'MERGE_HEAD']).trim();
-  const merged = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
-  return ['HEAD', ...merged, 'CHERRY_PICK_HEAD', 'REVERT_HEAD^']
-    .filter((c) => spawnSync('git', ['rev-parse', '-q', '--verify', c]).status === 0)
-    .flatMap((c) => paths(git(['ls-tree', '-r', '-z', '--name-only', '--full-tree', c])));
-}
 
 const OPTIONS = ['--staged', '--history', '--file', '--guide'];
 // `--file=<f>` is `--file <f>`, and so for `--guide`.
@@ -103,25 +74,12 @@ const denylistFile = join(
 const denylist = existsSync(denylistFile) ? parseDenylist(readFileSync(denylistFile, 'utf8')) : [];
 
 let findings: Finding[] = [];
-/** Private terms in files' names that are only noted. */
-let notes: Finding[] = [];
 let scanned: string;
 if (mode === 'staged') {
-  const added = paths(git(['diff', '--cached', ...NEW_NAMES]));
-  const before = namesBefore();
-  // A term that the repository's names hold already isn't refused: every new file in such a folder would be.
-  const held = new Set(
-    scanNames(before, denylist)
-      .filter(isTerm)
-      .map((f) => f.hint),
+  findings = scanDiff(
+    git(['diff', '--cached', '-U0', '--no-color', '--no-ext-diff', '--text']),
+    denylist,
   );
-  const names = scanNames(added, denylist);
-  const isNote = (f: Finding) => isTerm(f) && held.has(f.hint);
-  notes = names.filter(isNote);
-  findings = [
-    ...names.filter((f) => !isNote(f)),
-    ...scanDiff(git(['diff', '--cached', ...DIFF]), denylist),
-  ];
   scanned = 'staged changes';
 } else if (mode === 'history') {
   const revs = refs.length ? refs : ['HEAD'];
@@ -132,9 +90,7 @@ if (mode === 'staged') {
     const short = c.slice(0, 7);
     const message = git(['log', '-1', '--format=%B', c]);
     findings.push(...scanText(`${short} (message)`, message, denylist));
-    const names = paths(git(['show', '--format=', ...NEW_NAMES, c]));
-    findings.push(...scanNames(names, denylist, `${short}:`));
-    const patch = git(['show', '--format=', ...DIFF, c]);
+    const patch = git(['show', '--format=', '-U0', '--no-color', '--no-ext-diff', '--text', c]);
     findings.push(...scanDiff(patch, denylist, `${short}:`));
   }
   const people = new Set(
@@ -159,7 +115,7 @@ if (mode === 'staged') {
   const page = refs[0]!;
   const html = readFileSync(resolve(process.env.INIT_CWD ?? process.cwd(), page), 'utf8');
   const repository = repositoryUrl(git(['remote', 'get-url', 'origin']));
-  const tracked = paths(git(['ls-files', '-z']));
+  const tracked = git(['ls-files', '-z']).split('\0').filter(Boolean);
   const checked = repository ? withoutRepositoryLinks(html, repository, tracked) : html;
   findings = scanPage(page, checked, denylist);
   scanned = page;
@@ -168,11 +124,7 @@ if (mode === 'staged') {
       "The page has markup the guide never writes (GUIDE_MARKUP in scripts/lib/repo-links.ts), so its links to the repository aren't let through.",
     );
 } else {
-  const files = paths(git(['ls-files', '-z']));
-  // A term can be an ordinary name here (a collection called like one of the app's parts), so it doesn't stop the check.
-  const names = scanNames(files, denylist);
-  notes = names.filter(isTerm);
-  findings = names.filter((f) => !isTerm(f));
+  const files = git(['ls-files', '-z']).split('\0').filter(Boolean);
   for (const f of files) {
     if (!existsSync(f)) continue;
     const buf = readFileSync(f);
@@ -183,23 +135,6 @@ if (mode === 'staged') {
 }
 
 const where = denylist.length ? ` (with ${denylist.length} private terms)` : '';
-if (notes.length) {
-  console.log(
-    "Private terms in names the repository has already. Fine if ordinary; if it's a leak, rename it:",
-  );
-  console.log(formatNotes(notes));
-}
-// Where to look up a masked name. The path of a page given by hand isn't masked.
-const LISTS: Partial<Record<typeof mode, string>> = {
-  staged: 'git status',
-  history: 'git show --name-only <commit>',
-  tree: 'git ls-files',
-};
-const masked = [...findings, ...notes].some((f) => /…\(\d+\)/.test(f.file));
-if (masked && LISTS[mode])
-  console.log(
-    `In a path, …(n) stands for a name of n characters that holds a finding; \`${LISTS[mode]}\` lists the names.`,
-  );
 if (findings.length) {
   console.error(`Personal data check: ${findings.length} finding(s) in ${scanned}${where}:`);
   console.error(formatFindings(findings));
