@@ -345,7 +345,7 @@ a deploy.
 address holds the account's name. You asked for them (2026-12-22): the repository is private, and the page is only
 opened from places that already know the account. `npm run check:privacy -- --guide <page.html>` lets through only
 the exact address of a file or folder of this repository's `main`, with or without a `#heading` of letters, digits, `_`
-and `-`, as the target of a link written as the page writes them. The path and the heading are still checked, and the
+and `-`, as the target of a link written as the page writes its links. The path and the heading are still checked, and the
 name anywhere else on the page is still a finding. It also refuses a page with any markup the guide's template and
 converter never write (a comment, `<xmp>`, `<noscript>`, `<iframe>`, CDATA, another declaration, a broken tag), where an
 address may not be a link: `GUIDE_MARKUP` in `scripts/lib/repo-links.ts` lists what they write, and a new element goes

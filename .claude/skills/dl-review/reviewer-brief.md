@@ -124,7 +124,7 @@ Then answer with the same text.
   (`scripts/render-guide.ts`), pass `npm run check:privacy -- --file <page>` before every publish (the guide
   `--guide`, which lets the account's name through only in the exact address of a file or folder of this repository's
   `main`, with or without a `#heading` of letters, digits, `_` and `-`, as the target of a link written as the page
-  writes them: never in the repository, a mockup or the page's text. Path and heading are still checked, and a page
+  writes its links: never in the repository, a mockup or the page's text. Path and heading are still checked, and a page
   with markup that isn't in `GUIDE_MARKUP` is refused, so a new element in the template or the converter goes there
   too; `scripts/lib/repo-links.ts`; every mode of the check also
   reads `%XX` and a query's `+` decoded, and the modes for the repository check files' names), and their ids stay

@@ -182,7 +182,7 @@ if (mode === 'staged') {
   if (foreign)
     findings.unshift({
       file: page,
-      rule: "markup the guide never writes, so its links to the repository aren't let through (GUIDE_MARKUP in scripts/lib/repo-links.ts)",
+      rule: 'markup the guide never writes: take it out, or add it to GUIDE_MARKUP (scripts/lib/repo-links.ts); until then no link to the repository is let through',
       ...foreign,
     });
   scanned = page;

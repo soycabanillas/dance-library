@@ -42,7 +42,7 @@ Markdown on GitHub is readable in the GitHub app; a page in Claude is one tap fr
   repository, or one the privacy check below would refuse, stops it, and a test checks the guide's links on every PR.
 - **A narrow exception:** `check:privacy -- --guide` lets through only the exact address of a file or folder of this
   repository's `main`, with or without a `#heading` of letters, digits, `_` and `-`, as the target of a link written as
-  the page writes them; its path and heading are still checked. It refuses a page with any markup the template and the
+  the page writes its links; its path and heading are still checked. It refuses a page with any markup the template and the
   converter never write (a comment, `<xmp>`, `<noscript>`, CDATA, a broken tag…), where an address may not be a link: a
   short list of what they write (`GUIDE_MARKUP`), instead of reading HTML as a browser does. `--file` (mockups), the
   commit hook and the whole-tree check have no exception.
