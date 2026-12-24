@@ -77,25 +77,13 @@ const oldBranch = (b: string) =>
 // ---------------------------------------------------------------------------------------------------------------
 // Shell parsing: enough for the commands Claude runs. The git hooks are the backstop for anything it misses.
 
-/**
- * Splits a command line into simple commands at `&&`, `||`, `;`, `|`, `&` and new lines, outside quotes. With
- * `keepSubstitutions`, a `$(…)`, `<(…)`, `>(…)` or backtick span stays whole, so what is inside can be read as the
- * command line it is.
- */
-export function splitCommands(line: string, keepSubstitutions = false): string[] {
+/** Splits a command line into simple commands at `&&`, `||`, `;`, `|`, `&` and new lines, outside quotes. */
+export function splitCommands(line: string): string[] {
   const out: string[] = [];
   let cur = '';
   let quote: '"' | "'" | null = null;
   for (let i = 0; i < line.length; i++) {
     const c = line[i]!;
-    if (keepSubstitutions && quote !== "'") {
-      const end = substitutionEnd(line, i, quote === null);
-      if (end !== null) {
-        cur += line.slice(i, end + 1);
-        i = end;
-        continue;
-      }
-    }
     if (quote) {
       if (c === quote) quote = null;
       else if (c === '\\' && quote === '"' && i + 1 < line.length) {
@@ -128,19 +116,6 @@ export function splitCommands(line: string, keepSubstitutions = false): string[]
   }
   out.push(cur);
   return out.map((s) => s.trim()).filter(Boolean);
-}
-
-/** The index where the substitution starting at `i` ends, or null if none starts there. */
-function substitutionEnd(s: string, i: number, unquoted: boolean): number | null {
-  const c = s[i]!;
-  if ((c === '$' || (unquoted && (c === '<' || c === '>'))) && s[i + 1] === '(')
-    return closingParen(s, i + 2);
-  if (c !== '`') return null;
-  for (let j = i + 1; j < s.length; j++) {
-    if (s[j] === '\\') j++;
-    else if (s[j] === '`') return j;
-  }
-  return s.length;
 }
 
 /** One word of a simple command: its text without quotes, and whether the shell fills in part of it. */
@@ -999,12 +974,14 @@ function resolveDir(cwd: string, home: string, to: string): string {
 }
 
 /**
- * `part` without the `)` that close a `( … )` group, or nothing opened in it: they end a command and aren't part of
- * its words. Those of `$(…)`, `<(…)` and `>(…)` stay.
+ * `part` without what only opens or closes a group, or a substitution cut in two: the `(` and `)` of `( … )`, a `)`
+ * whose `$(` is in an earlier part, and a lone backtick. They aren't part of the command's words:
+ * `(env gh pr merge)` and the end of `x=$(git fetch; gh pr merge)` both merge.
  */
-function withoutGroupEnd(part: string): string {
-  const open: boolean[] = []; // whether each open parenthesis is a substitution's
-  const out = [...part.split('')];
+function withoutGroups(part: string): string {
+  const open: boolean[] = []; // whether each open parenthesis belongs to a substitution
+  const out = part.split('');
+  const ticks: number[] = [];
   let quote: '"' | "'" | null = null;
   for (let i = 0; i < part.length; i++) {
     const c = part[i]!;
@@ -1012,13 +989,38 @@ function withoutGroupEnd(part: string): string {
     else if (quote) {
       if (c === quote) quote = null;
     } else if (c === '"' || c === "'") quote = c;
+    else if (c === '`') ticks.push(i);
     else if ((c === '$' || c === '<' || c === '>') && part[i + 1] === '(') {
       open.push(true);
       i++;
-    } else if (c === '(') open.push(false);
-    else if (c === ')' && !open.pop()) out[i] = ' ';
+      if (part[i + 1] === '(') {
+        open.push(true); // `$((` is arithmetic
+        i++;
+      }
+    } else if (c === '(') {
+      open.push(false);
+      if (i === 0 || /[\s(]/.test(part[i - 1]!)) out[i] = ' '; // not `a=(…)` or `f()`
+    } else if (c === ')' && !open.pop()) out[i] = ' ';
   }
+  if (ticks.length % 2 === 1) out[ticks.at(-1)!] = ' ';
   return out.join('').trim();
+}
+
+/**
+ * How many subshells `part` starts and ends: `(`, `$(` and a backtick open one, and a `cd` in it ends with it. A
+ * substitution that is whole in the part doesn't count.
+ */
+function subshells(part: string, inBackticks: boolean): { opens: number; closes: number } {
+  let text = part.replace(/\\./g, '').replace(/'[^']*'|"[^"]*"/g, '');
+  for (let before = ''; before !== text;) {
+    before = text;
+    text = text.replace(/[$<>]\([^()]*\)|`[^`]*`/g, '');
+  }
+  const tick = text.includes('`') ? 1 : 0;
+  return {
+    opens: (text.match(/\(/g)?.length ?? 0) + (inBackticks ? 0 : tick),
+    closes: (text.match(/\)/g)?.length ?? 0) + (inBackticks ? tick : 0),
+  };
 }
 
 /** The folder `cd` or `pushd` with these arguments goes to. */
@@ -1052,31 +1054,18 @@ function checkLine(command: string, ctx: BashContext): Verdict {
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }
-  // A substitution both splits below read whole is checked once per folder: GitHub and git have a time budget.
-  const checked = new Map<string, Verdict>();
-  const checkSub = (sub: string, dir: string): Verdict => {
-    const key = `${dir}\0${sub}`;
-    let v = checked.get(key);
-    if (!v) checked.set(key, (v = checkLine(sub, { ...ctx, cwd: dir, outerExpands: outer })));
-    return v;
-  };
-  // The second split also cuts at a `;` or `|` inside `$(…)`, where no substitution can be read whole. So they are
-  // read first from a split that keeps them, following `cd`.
-  let subCwd = ctx.cwd;
-  for (const part of splitCommands(docs.text, true)) {
+  const saved: string[] = []; // the folders to go back to as subshells end
+  let closes = 0;
+  let inBackticks = false;
+  for (const raw of splitCommands(docs.text)) {
+    for (; closes > 0; closes--) cwd = saved.pop() ?? cwd;
+    const shells = subshells(raw, inBackticks);
+    closes = shells.closes;
+    for (let n = 0; n < shells.opens; n++) saved.push(cwd);
+    if ((raw.match(/`/g)?.length ?? 0) % 2 === 1) inBackticks = !inBackticks;
+    const part = withoutGroups(raw);
     for (const sub of substitutions(part)) {
-      const v = checkSub(sub, subCwd);
-      if (v.decision === 'deny') return v;
-      if (v.decision === 'ask') result = v;
-    }
-    // Emptied of what runs inside them: `x=$(true; cd sub)` doesn't move this shell.
-    const own = substitutions(part).reduce((text, inner) => text.replace(inner, ''), part);
-    const p = program(words(withoutGroupEnd(own)));
-    if (p?.name === 'cd' || p?.name === 'pushd') subCwd = cdTarget(subCwd, ctx.home, p.args);
-  }
-  for (const part of splitCommands(docs.text).map(withoutGroupEnd)) {
-    for (const sub of substitutions(part)) {
-      const v = checkSub(sub, cwd);
+      const v = checkLine(sub, { ...ctx, cwd, outerExpands: outer });
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }

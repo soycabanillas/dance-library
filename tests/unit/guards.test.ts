@@ -140,14 +140,6 @@ describe('shell parsing', () => {
     expect(decision(`echo '$(true; gh pr merge)'`)).toBe('allow');
   });
 
-  it('checks a $(…) in the folder cd moved to', () => {
-    // The split at every `;` also follows the `cd` inside the first `$(…)`, so only the other one is in /elsewhere.
-    const c = ctx({ branchAt: (dir) => (dir === '/elsewhere' ? 'main' : 'feat/1-thing') });
-    const command = 'x=$(true; cd /other); echo $(true; git commit -m y)';
-    expect(decision(`cd /elsewhere; ${command}`, c)).toBe('deny');
-    expect(decision(command, c)).toBe('allow');
-  });
-
   it('asks GitHub about one merge once, however it is wrapped', () => {
     const merge = `sh scripts/gh.sh pr merge 3 --squash --match-head-commit ${HEAD}`;
     for (const command of [
@@ -171,6 +163,10 @@ describe('shell parsing', () => {
   it('reads the command before the ) that closes a ( … ) group', () => {
     for (const command of [
       '(gh pr merge)',
+      '(env gh pr merge)',
+      '(nohup gh pr merge)',
+      '(GH_TOKEN=x gh pr merge 3)',
+      '(timeout 60 git push origin main)',
       '(cd sub && gh pr merge)',
       '( (true; gh pr merge) )',
       'x=$(true; (gh pr merge))',
@@ -189,9 +185,23 @@ describe('shell parsing', () => {
     expect(decision('echo $((1+2))')).toBe('allow');
   });
 
-  it('goes into the folder of a cd that ends a group, once', () => {
-    const c = ctx({ branchAt: (dir) => (dir === '/repo/wt/sub' ? 'main' : 'feat/1-thing') });
-    expect(decision('(cd sub); git commit -m y', c)).toBe('deny');
+  it('keeps a cd inside ( … ), $(…) or backticks to that subshell', () => {
+    const c = ctx({ branchAt: (dir) => (dir === '/main' ? 'main' : 'feat/1-thing') });
+    for (const command of [
+      '(cd /main); git commit -m y',
+      'x=$(true; cd /main); git commit -m y',
+      'x=`true; cd /main`; git commit -m y',
+      'echo "$(cd /main)"; git commit -m y',
+    ])
+      expect(decision(command, c), command).toBe('allow');
+    for (const command of [
+      '(cd /main && git commit -m y)',
+      'x=$(true; cd /main; git commit -m y)',
+      'cd /main; (cd /other); git commit -m y',
+      'cd /main; x=$(true; cd /other); git commit -m y',
+      'cd /main; x=$(date); git commit -m y',
+    ])
+      expect(decision(command, c), command).toBe('deny');
   });
 
   it('splits command lines outside quotes and keeps redirections', () => {
