@@ -45,18 +45,41 @@
 - `ADD-5.2` Hidden files, partial downloads (`.part`, `.crdownload`, `.download`) and non-video extensions are ignored.
 - `ADD-5.3` **Given** Settings, **when** I choose another Inbox folder (e.g. Downloads), **then** that folder is scanned
   instead.
+- `ADD-5.4` **Given** a local video without its file and with no job waiting, paused or running (a restore couldn't read
+  its file, BAK-4.16, or its shrinking failed), **when** the file it was imported from (the same content) arrives in the
+  Inbox, **then** no new video is created: the file moves to `Originals/` and is shrunk into that same video, which
+  keeps its title and details, categories, tags, markers, loops, place in the practice list, and the moments of its
+  thumbnail and preview. A failed job of that video leaves the Queue.
+- `ADD-5.5` If that shrinking fails, the video is without its file as before: its page says the same, the Queue says
+  why, and the original is kept (ADD-6.2).
+- `ADD-5.6` A video in the trash gets its file back in the same way and stays in the trash, with the days it had left.
+  The Inbox page says "In the trash" next to it, and restoring it from the trash brings it back with its file.
+- `ADD-5.7` **Given** a clip without its file, cut from a longer video that has been deleted for good, **when** the
+  longer video's file arrives in the Inbox, **then** it's imported as a new video, so I can cut it again. The clip stays
+  as it is, because the app doesn't keep where in the longer video it was cut. The same file once more is a duplicate
+  of that new video. While the longer video is still in the library or the trash, ADD-5.4 or ADD-7.1 applies to it.
+- Note: the app knows a file again by the list of originals in its database. A library rebuilt from the `video.json`
+  files (BAK-4.2) has no such list, so there the file is imported as a new video.
 
 ### ADD-6 — Confirm & remove originals
 
 - `ADD-6.1` **Given** imported originals, **then** the Inbox page lists them with their video and status.
 - `ADD-6.2` **When** I press "Confirm & remove originals" for one video or for all, **then** each original whose video
-  is ready (or that was a duplicate) goes to the Mac Trash and is marked removed; originals still processing are kept.
+  has its file, or has been deleted for good, goes to the Mac Trash and is marked removed; the others are kept, also
+  the ones still processing. A duplicate counts as an original of the video it duplicates.
+- `ADD-6.3` The original of a longer video that has been deleted for good is kept too while a clip cut from it has no
+  file and the original hasn't been imported again (ADD-5.7).
+- `ADD-6.4` An original that is kept because of a missing file, with no job for its video, says "Kept: its video has no
+  file" on the Inbox page, with the video's name and status, instead of "Already in library" and its removal. If the
+  original is still in `Originals/`, it has the button "Use this file", which does the same as putting the file in the
+  Inbox again (ADD-5.4 to ADD-5.7). This includes originals recorded as duplicates by earlier versions, and ones whose
+  shrinking failed.
 
 ### ADD-7 — Duplicate warning
 
-- `ADD-7.1` **Given** a file whose content (SHA-256) was imported before, **when** it arrives in the Inbox, **then** no
-  new video is created, the original is listed as "Already in library" with the existing video, and it can be removed
-  like other originals.
+- `ADD-7.1` **Given** a file whose content (SHA-256) was imported before, and which no video is missing (ADD-5.4,
+  ADD-5.7), **when** it arrives in the Inbox, **then** no new video is created, the original is listed as "Already in
+  library" with the existing video, and it can be removed like other originals.
 - `ADD-7.2` **Given** a link already in the library, **then** the Add result says "Already in library" with the title.
 
 ### ADD-8 — New view

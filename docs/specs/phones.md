@@ -63,12 +63,16 @@ Words used below:
 - **Duplicate warning (ADD-7):**
   - `PHN-2.12` Before uploading, the page computes a **quick fingerprint**: SHA-256 of the file size, its first MiB and its last
     MiB (or of the whole file when it's 2 MiB or less). If an Inbox file or upload with the same fingerprint and size
-    was imported before, nothing is uploaded and the file shows **Already in library**.
+    was imported before, nothing is uploaded and the file shows **Already in library**, unless a video is missing that
+    file (PHN-2.27).
   - `PHN-2.13` After the upload, the Mac computes the full SHA-256, like the Inbox. A match is recorded as a duplicate original,
-    as for the Inbox, and the file shows **Already in library**.
+    as for the Inbox, and the file shows **Already in library**, unless a video is missing that file (PHN-2.27).
   - `PHN-2.14` Inbox files imported from now on also get a quick fingerprint. When the app starts, it computes the fingerprint
     of older originals that are still in `Originals/`. Originals that were already removed only match by full hash
     after an upload.
+  - `PHN-2.27` **Given** a file that a video in the library or the trash is missing (ADD-5.4 to ADD-5.7), **when** I
+    choose it on the Upload page, **then** it's uploaded and does what it would do in the Inbox. It shows **Added** with
+    a link to the video it went into (`status: 'imported'` with that `videoId`), so the previous phone app shows it too.
 - `PHN-2.15` **Import:** a finished upload is imported exactly like an Inbox file: it goes to `Originals/` (kept until "Confirm
   & remove originals", ADD-6), the video is shrunk (SHR), and it shows up in the New view (ADD-8). Its title is the
   file name without the extension.
