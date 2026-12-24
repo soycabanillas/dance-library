@@ -16,6 +16,7 @@ import {
   packageJsonRuntimeChanged,
   previousTag,
   releasedIssues,
+  closeReleasedIssues,
 } from '../../scripts/lib/release.ts';
 
 const CHANGELOG = `# Changelog
@@ -173,5 +174,50 @@ describe('deploy and rollback helpers', () => {
         'feat: x (MAC-3)\n\nIssue: #12\n\nfix: y\n\nIssues: #15, #3\nnot an Issue: #99',
       ),
     ).toEqual([3, 12, 15]);
+  });
+
+  it('counts only the numbers listed right after "Issue:", not those in the text after them', () => {
+    expect(releasedIssues('Issue: #75 (the two app points; the other two are #80)')).toEqual([75]);
+    expect(releasedIssues('Issues: #1, #2 (follow-up to #3), #4')).toEqual([1, 2]);
+    expect(releasedIssues('Issue: #5. Left: #6')).toEqual([5]);
+    expect(releasedIssues('Issue: none (what the reviews of #66 and #70 left)')).toEqual([]);
+    expect(releasedIssues('Issue: see #7')).toEqual([]);
+    expect(releasedIssues('Issue:\n#8 is a note on the next line')).toEqual([]);
+    expect(releasedIssues('Issues:#9,#10\r\nmore about #11')).toEqual([9, 10]);
+  });
+
+  it('closes the open issues of a release, never a pull request', () => {
+    const github: Record<string, string> = {
+      '1': '{"state":"OPEN","url":"https://github.com/o/r/issues/1"}',
+      '2': '{"state":"OPEN","url":"https://github.com/o/r/pull/2"}',
+      '3': '{"state":"CLOSED","url":"https://github.com/o/r/issues/3"}',
+    };
+    const closed: string[][] = [];
+    const lines = closeReleasedIssues([1, 2, 3, 4], 'v1.2.3', (...args) => {
+      if (args[1] === 'view') return github[args[2]!] ?? null;
+      closed.push(args);
+      return '';
+    });
+    expect(closed).toEqual([['issue', 'close', '1', '--comment', 'Released in v1.2.3.']]);
+    expect(lines).toEqual([
+      'closed #1',
+      '! #2 is a pull request: left as it is',
+      '! could not read #4: not closed',
+    ]);
+  });
+
+  it('goes on to the next issue when gh answers with something that is not JSON', () => {
+    const lines = closeReleasedIssues([1, 2], 'v1.2.3', (...args) => {
+      if (args[1] !== 'view') return '';
+      return args[2] === '1' ? '' : '{"state":"OPEN","url":"https://github.com/o/r/issues/2"}';
+    });
+    expect(lines).toEqual(['! could not read #1: not closed', 'closed #2']);
+  });
+
+  it('says so when an issue could not be closed', () => {
+    const lines = closeReleasedIssues([1], 'v1.2.3', (...args) =>
+      args[1] === 'view' ? '{"state":"OPEN","url":"https://github.com/o/r/issues/1"}' : null,
+    );
+    expect(lines).toEqual(['! could not close #1']);
   });
 });

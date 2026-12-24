@@ -169,10 +169,53 @@ export function addedMigrations(before: readonly string[], after: readonly strin
   return after.filter((f) => /\.sql$/.test(f) && !had.has(f)).sort();
 }
 
-/** Issue numbers named as `Issue: #12` (or `Issues: #12, #15`) in commit or PR messages. */
+/**
+ * Issue numbers listed right after `Issue:` / `Issues:` at the start of a line of commit or PR messages
+ * (`Issue: #12`, `Issues: #12, #15`). The list ends at the first thing that isn't a comma or another number, so a
+ * number in the text after it (`Issue: #12 (the rest is #15)`) doesn't count.
+ */
 export function releasedIssues(messages: string): number[] {
   const found = new Set<number>();
-  for (const m of messages.matchAll(/^\s*Issues?:\s*(.+)$/gim))
-    for (const n of m[1]!.matchAll(/#(\d+)/g)) found.add(Number(n[1]));
+  for (const m of messages.matchAll(/^[ \t]*Issues?:[ \t]*(#\d+(?:[ \t]*,[ \t]*#\d+)*)/gim))
+    for (const n of m[1]!.matchAll(/\d+/g)) found.add(Number(n[0]));
   return [...found].sort((a, b) => a - b);
+}
+
+/** What `gh issue view --json state,url` answered; null when it failed or isn't that. */
+function issueView(json: string | null): { state: string; url: string } | null {
+  try {
+    const view = JSON.parse(json ?? 'null') as { state?: unknown; url?: unknown } | null;
+    return typeof view?.state === 'string' && typeof view.url === 'string'
+      ? { state: view.state, url: view.url }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Closes the open issues among `numbers` as released in `tag`, and says what it did. `gh` runs the GitHub CLI and
+ * returns its output, or null when it fails. GitHub numbers issues and pull requests together and
+ * `gh issue close` closes either, so only a number whose address is an issue's is closed.
+ */
+export function closeReleasedIssues(
+  numbers: readonly number[],
+  tag: string,
+  gh: (...args: string[]) => string | null,
+): string[] {
+  const lines: string[] = [];
+  for (const n of numbers) {
+    const view = issueView(gh('issue', 'view', String(n), '--json', 'state,url'));
+    if (view === null) {
+      lines.push(`! could not read #${n}: not closed`);
+      continue;
+    }
+    const { state, url } = view;
+    if (!url.includes('/issues/')) lines.push(`! #${n} is a pull request: left as it is`);
+    else if (state === 'OPEN') {
+      const closed = gh('issue', 'close', String(n), '--comment', `Released in ${tag}.`);
+      lines.push(closed === null ? `! could not close #${n}` : `closed #${n}`);
+    }
+  }
+  return lines;
 }
