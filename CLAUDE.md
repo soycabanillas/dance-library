@@ -15,9 +15,10 @@ login. The real library is `~/Movies/Dance Library`.
   screen changes (`docs/mockups.md`), then **stop for the user's OK**. Every change: build on a branch, open a PR,
   then **stop until the user says "merge"** in the chat. Only then merge
   (`sh scripts/gh.sh pr merge <N> --squash --match-head-commit <head>`), deploy (`/dl-deploy`), tag and check health.
-- **Independent review before every merge gate** (`/dl-review`): fresh reviewers (a rules reviewer on Fable, plus
-  `/code-review` when the PR has code) post their findings on the PR; fix each or say why not in the description.
-  The guard refuses `gh pr merge` until `npm run check:pr` passes for the PR's head.
+- **Independent review before every merge gate** (`/dl-review`): fresh reviewers (a rules reviewer on a model other
+  than the session's, plus `/code-review` when the PR has code) post their findings on the PR. Every serious finding
+  the PR caused is fixed and the fix reviewed; what's left goes into an issue (`docs/process.md` § 6). The guard
+  refuses `gh pr merge` until `npm run check:pr` passes for the PR's head.
 - **Never on `main`.** Work in a worktree on its own branch; the main checkout stays on `main` and only the deploy
   and rollback scripts change it. Never force-push, never `--no-verify`, never push the old `claude/phase-…` or
   `claude/ig-…` branches.
@@ -50,7 +51,7 @@ login. The real library is `~/Movies/Dance Library`.
 | `npm run check:privacy`     | Personal-data patterns in the tracked files (`--staged`, `--history`, `--file <f>`, `--guide <f>` also exist)              |
 | `npm run privacy:refresh`   | Rebuilds the private denylist (`.git/info/privacy-denylist`) from the running app and Tailscale                            |
 | `npm run check:release`     | The app changed → higher version and a changelog section (CI runs it on PRs)                                               |
-| `npm run check:pr -- <N>`   | Open, CI green and reviewed at its head: ready for "merge" (the merge guard runs it)                                       |
+| `npm run check:pr -- <N>`   | Open, CI green, reviewed at its head, leftovers in an issue: ready for "merge" (the merge guard runs it)                   |
 | `npm run health`            | Read-only report on the running app: login item, version, backups, disk, tools, log errors                                 |
 | `npm run audit:drift`       | Report: guides, specs and code that stopped matching; `-- --compared <commit> <spec>…` remembers specs (`/dl-maintenance`) |
 | `npm run deploy`            | Main checkout only, after "merge": preflight, DB copy, install, health checks, tag (`/dl-deploy`)                          |
