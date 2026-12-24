@@ -106,9 +106,12 @@ answer.
   whose earlier rounds were under the old words, `blocking` and `should` are serious. Don't dig out the nits
   `/code-review` leaves out of its result.
 - Whose: `older` (rules reviewer) and `pre_existing` (`/code-review`) are **older**; everything else is **this
-  PR's**, also when you think `main` had it. A `pre_existing` finding is serious. In a delta round `/code-review`
-  reads only the new commits, so it calls the PR's own earlier commits pre-existing too: check each such finding
-  with `git show origin/main:<file>`, and when `main` doesn't have the problem (or you can't tell), it is this PR's.
+  PR's**, also when you think `main` had it. A `pre_existing` finding is serious. You will seldom see one: on Fable
+  and recent Opus models, `/code-review` leaves bugs that were there before the change out of its result below the
+  `max` level, and this skill doesn't pass `--include-pre-existing`. When one is reported in a delta round:
+  `/code-review` reads only the new commits there, so it calls the PR's own earlier commits pre-existing too. Check
+  each such finding with `git show origin/main:<file>`, and when `main` doesn't have the problem (or you can't
+  tell), it is this PR's.
 
 **Each finding:**
 
@@ -176,15 +179,18 @@ rules reviewer can check each "Not fixed" reason against the code.
     **Fixed in `<sha>`**, **Later: #<issue>**, **Not fixed: <why it's a false alarm>**, **Asked: <the user's
     answer>** (for one they said to leave as it is). "No findings" when there were none.
 - Fill in `## Left for later`: "Nothing.", or a list with one entry per issue (`- #12: what it holds`). The merge
-  check refuses an entry that names no issue, a line that isn't a list entry, and a line of that section that starts
-  with `Issue:`. It reads that section only, so two things are yours to check by reading the description once more:
+  check refuses an entry that names no issue, a line that isn't a list entry, a line of that section that starts
+  with `Issue:`, and a description with that heading twice. It reads that section only, so two things are yours to
+  check by reading the description once more:
   - every issue of a **Later: #…** answer above has its entry, and "Nothing." stands only when there is no such
     answer;
   - no `Issue:` line of the description names one of these issues (the deploy would close it as released).
 - Neither the description nor the PR's title may make the merge close an issue: a closing word ("fixes", "closes",
   "resolves") before a number does, also inside a quoted example. After editing the description,
   `sh scripts/gh.sh pr view <N> --json closingIssuesReferences` must list none; the merge check refuses otherwise.
-  Nothing checks the title (it becomes the first line of the squash commit): read it.
+  Two places nothing checks, so read them: the title (it becomes the first line of the squash commit), and code
+  spans, code blocks and comments of the description (GitHub may not list a closing word there, while the squash
+  commit holds it as plain text). Write a closing word before a number in neither.
 - `npm run check:pr -- <N>` must pass; it prints the head it checked. The merge names that head
   (`--match-head-commit <H>`, `/dl-deploy`), so nothing pushed later can slip in. Then go back to the build skill's
   merge gate, and tell the user the counts: found, fixed, left (with the issue numbers), and each serious finding

@@ -270,6 +270,37 @@ describe('PR readiness: what is left for later is in an issue', () => {
     expect(later('1. #12: one, with\n\ta wrapped line')).toBeNull();
   });
 
+  it("a tab after the list marker moves the entry's text to the next multiple of four columns too", () => {
+    expect(later('-\t#12: one\n  - the drive bug, for a follow-up')).toContain(
+      '"the drive bug, for a follow-up" in the description\'s "## Left for later" section names no issue',
+    );
+    expect(later('1.\t#12: one\n   2. the drive bug')).toContain('"the drive bug"');
+    expect(later('-\t#12: one\n    - a detail of it')).toBeNull();
+    expect(later('-\t#12: one, with\n\ta wrapped line\n-\t#15: two')).toBeNull();
+    // In a list indented as a whole, the tab still counts from the line's start.
+    expect(later('  -\t#12: one\n    - a detail of it')).toBeNull();
+    expect(later('  -\t#12: one\n   - the drive bug')).toContain('"the drive bug"');
+  });
+
+  it('refuses a description with the heading twice: only one section can say what is left', () => {
+    const twice = (first: string, second: string) =>
+      `## Left for later\n\n${first}\n\n## Independent review\n\nNo findings.\n\n## Left for later\n\n${second}\n`;
+    expect(leftForLaterProblem(twice('Nothing.', '- the drive bug, later'))).toContain(
+      'has the "## Left for later" heading more than once',
+    );
+    expect(leftForLaterProblem(twice('Nothing.', 'Nothing.'))).toContain('more than once');
+    expect(leftForLaterProblem(twice('- #12: nits', '- #15: more'))).toContain('more than once');
+    // A heading inside a code block or a comment is not a second one.
+    expect(
+      leftForLaterProblem(
+        '## Left for later\n\nNothing.\n\n## Notes\n\n```\n## Left for later\n```\n<!-- ## Left for later -->\n<!--\n## Left for later\n-->',
+      ),
+    ).toBeNull();
+    expect(problems({ body: `${BODY}\n\n## Left for later\n\n- For the follow-up.` })).toContain(
+      'more than once',
+    );
+  });
+
   it('refuses a line that starts with "Issue:", which the deploy would close as released', () => {
     for (const text of ['Issue: #12', 'Issues: #12, #15', '- #9: nits\n\n  issue: #12'])
       expect(later(text)).toContain('the deploy would close');

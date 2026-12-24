@@ -109,22 +109,28 @@ function stripComments(line: string, open: boolean): { text: string; open: boole
 /**
  * The description's section under `heading` (a line that is exactly the heading), up to the next `## ` heading
  * outside a code block; null when missing. `text` is without HTML comments, its lines as they are indented; `raw`
- * is every line as written, comments included, which is what GitHub and the deploy read.
+ * is every line as written, comments included, which is what GitHub and the deploy read. Only the first such
+ * section is read; `again` says the heading stands a second time further down.
  */
-function descriptionSection(body: string, heading: string): { text: string; raw: string } | null {
+function descriptionSection(
+  body: string,
+  heading: string,
+): { text: string; raw: string; again: boolean } | null {
   // Code fences as CommonMark reads them: up to 3 spaces of indent; a backtick fence's info string has no
   // backtick; the closing fence has the same character, at least as many, and nothing after it. HTML comments
   // outside code are dropped first, so a heading or a `Reviewed commit:` line inside one doesn't count.
   let fence: string | null = null; // the fence that opened the code block we are in
   let comment = false; // inside an HTML comment that started on an earlier line
   let section: string[] | null = null;
+  let ended = false; // past the section: only looking for the heading again
+  let again = false;
   const written: string[] = [];
   for (const raw of body.replace(/\r\n/g, '\n').split('\n')) {
     let line = raw;
     if (fence === null) {
       ({ text: line, open: comment } = stripComments(raw, comment));
       if (line.trim() === '' && raw.trim() !== '') {
-        if (section !== null) written.push(raw);
+        if (section !== null && !ended) written.push(raw);
         continue; // all comment: no line at all
       }
     }
@@ -141,14 +147,17 @@ function descriptionSection(body: string, heading: string): { text: string; raw:
         section = [];
         continue;
       }
-      if (section !== null && line.startsWith('## ')) break;
+      if (section !== null && line.startsWith('## ')) {
+        ended = true;
+        if (line.trimEnd() === heading) again = true;
+      }
     }
-    if (section !== null) {
+    if (section !== null && !ended) {
       section.push(line);
       written.push(raw);
     }
   }
-  return section === null ? null : { text: section.join('\n'), raw: written.join('\n') };
+  return section === null ? null : { text: section.join('\n'), raw: written.join('\n'), again };
 }
 
 /** The text of the description's "Independent review" section; null when missing. */
@@ -159,13 +168,15 @@ export function reviewSection(body: string): string | null {
 /** An issue's number as GitHub links it: `#12`, not the end of an address or the start of a colour. */
 const ISSUE = /(?<![\w#/.-])#\d+(?!\w)/;
 
-/** Leading tabs as the columns Markdown gives them: each reaches the next multiple of four. */
-const untab = (line: string): string =>
-  line.replace(/^[ \t]+/, (space) => {
-    let column = 0;
-    for (const c of space) column = c === '\t' ? column + 4 - (column % 4) : column + 1;
-    return ' '.repeat(column);
-  });
+/**
+ * The line with its tabs as the columns Markdown gives them: each reaches the next multiple of four, counted from
+ * the start of the line. That holds before a list marker and after it (`-<tab>text` has its text at column 4).
+ */
+const untab = (line: string): string => {
+  let out = '';
+  for (const c of line) out += c === '\t' ? ' '.repeat(4 - (out.length % 4)) : c;
+  return out;
+};
 
 /**
  * What a review leaves is in an issue (docs/process.md § 6 › What happens to the findings): the description's "Left
@@ -187,6 +198,8 @@ export function leftForLaterProblem(body: string): string | null {
   const where = `the description's "${LATER_HEADING}" section`;
   const section = descriptionSection(body, LATER_HEADING);
   if (section === null) return `The description has no "${LATER_HEADING}" section: ${how}.`;
+  if (section.again)
+    return `The description has the "${LATER_HEADING}" heading more than once, and only the first section is read: keep one.`;
   if (releasedIssues(section.raw).length > 0)
     return `A line of ${where} starts with "Issue:", and the deploy would close that issue as released: ${how}.`;
   const text = section.text;
@@ -320,9 +333,10 @@ export function evaluateReadiness(pr: PrFacts, history?: History): Readiness {
   }
 
   // docs/process.md § 4: the deploy closes issues (an `Issue:` line), so one that the merge would close is a slip,
-  // such as a closing word quoted before a number. GitHub says which, so no pattern here can miss a form of it.
-  // Its list is of the description and the linked issues: the PR's title (the squash commit's first line) is not
-  // covered, here or anywhere (docs/process.md § 11, note 5).
+  // such as a closing word quoted before a number. GitHub says which, for the description as it reads it and for
+  // the linked issues. Not covered, here or anywhere (docs/process.md § 11, note 5): the PR's title (the squash
+  // commit's first line), and a closing word in code or in a comment of the description, which GitHub may not
+  // count while the squash commit's plain text does.
   if (pr.closes?.length)
     problems.push(
       `Merging would close ${pr.closes.map((n) => `#${n}`).join(' and ')}: GitHub found a closing word such as "fixes" before the number in the description, or the issue is linked to the PR. Reword it, or unlink the issue; the deploy closes the issues of an "Issue:" line.`,

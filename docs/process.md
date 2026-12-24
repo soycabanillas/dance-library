@@ -64,8 +64,9 @@ skill has the prefix and is named in `docs/runbook.md`, and that the runbook nam
   are short enough to fill in on a phone.
 - `/dl-new-feature 12` or `/dl-fix-bug 15` starts from issue #12 or #15: Claude reads it with `gh issue view`.
 - The PR description says `Issue: #12` (not "Closes", so merging alone doesn't close it). The deploy closes the
-  issue with a comment naming the release. A PR that GitHub would close an issue for is refused at the merge (§ 11,
-  note 5): a closing word such as "fixes" before a number counts for GitHub even inside a quoted example.
+  issue with a comment naming the release. A PR whose description or linked issues would make GitHub close an issue
+  is refused at the merge: a closing word such as "fixes" before a number counts even inside a quoted example, so
+  write none, in the title either (§ 11, note 5 says what the check can't see).
 - An issue may contain personal details you typed on the phone. Claude never copies those into the repository or
   the PR (§ 10).
 - What a review leaves (§ 6 › What happens to the findings) goes into an issue before the merge gate: one per PR,
@@ -192,7 +193,9 @@ The reviewer gives each finding two labels. The session that built the change ne
   _older_ (`main` has the same problem without this PR; the rules reviewer writes `older`, and `/code-review`
   writes `pre_existing`, which counts as serious). A finding the reviewer didn't mark as older is this PR's. So is
   a `pre_existing` one of a later round when `main` doesn't have the problem: there `/code-review` reads only the
-  new commits, and calls the PR's own earlier ones pre-existing too.
+  new commits, and calls the PR's own earlier ones pre-existing too. Such findings are rare: on Fable and recent
+  Opus models, `/code-review` leaves bugs that were there before the change out of its result below the `max`
+  level. So a later round reports on its new commits, and the earlier ones had their own round.
 
 Then:
 
@@ -374,18 +377,21 @@ asks you to allow the merge.
     fixes) and a merge of any other branch count.
 - **Docs-only** (the rules review alone) needs GitHub's file list and git to agree that only Markdown changed.
 - **"Left for later"** in the description says "Nothing", or is a list whose every entry names an issue
-  (`- #12: what it holds`): § 6 › What happens to the findings. Without that section, with an entry that names
-  none, or with a line that isn't a list entry, the merge is refused. These issues stay open, so the deploy must not
-  close them: a line that starts with `Issue:` may not stand in that section, a comment included. The check reads
-  that section's words and nothing else:
+  (`- #12: what it holds`): § 6 › What happens to the findings. Without that section, with its heading twice, with
+  an entry that names none, or with a line that isn't a list entry, the merge is refused. These issues stay open, so
+  the deploy must not close them: a line that starts with `Issue:` may not stand in that section, a comment
+  included. The check reads that section's words and nothing else:
   - it can't tell whether a number is an issue or an open one, nor read a sub-entry apart from the entry above it;
   - it doesn't compare the section with the review section's `Later: #12` answers, nor with an `Issue:` line
     elsewhere in the description. Prose can be written in too many ways for a check to compare it reliably, so
     filling both alike is a step of `/dl-review`, and you see both at the merge gate.
 - **Merging closes no issue** (§ 4): the check asks GitHub which issues the merge would close, and refuses when
   there is one. GitHub decides that from the description (a closing word before a number, in any form) and from the
-  issues linked to the PR by hand. The PR's title isn't covered: it becomes the first line of the squash commit, so
-  a closing word before a number doesn't belong there either, and nothing checks that.
+  issues linked to the PR by hand. Two places aren't covered and nothing checks them, so a closing word before a
+  number belongs nowhere in the title or the description, quoted or not:
+  - the PR's title, which becomes the first line of the squash commit;
+  - a closing word in a code span, a code block or a comment of the description. GitHub may not count it for the
+    PR, while the squash commit holds the description as plain text, where it may count (not tried).
 - **The merge names the checked head** (`--match-head-commit <sha>`), so a commit pushed while you approve can't be
   merged. It goes through `scripts/gh.sh` of the folder the command runs in, the folder whose PR the check reads;
   the script ignores `GH_REPO`.

@@ -101,10 +101,10 @@ Then answer with the same text.
   fixed, left as it is on the user's word, answered as a false alarm, or in an issue. The rules reviewer runs on a
   model other than the building session's (the first of Fable, Opus and Sonnet that isn't its own). Merging closes no
   issue: the check refuses a PR for which GitHub lists one (`closingIssuesReferences`; `docs/process.md` § 4).
-  That list doesn't cover the PR's title, which becomes the first line of the squash commit, and no check reads it:
-  a closing word ("fixes", "closes", "resolves") before a number there is a finding. A guide, skill or template that
-  still describes the old rule (one more round, then the rest to the user; "fix each finding or say why not") is a
-  finding.
+  That list doesn't cover the PR's title, which becomes the first line of the squash commit, nor for certain a code
+  span, a code block or a comment of the description (plain text in that commit), and no check reads them: a closing
+  word ("fixes", "closes", "resolves") before a number in either is a finding. A guide, skill or template that still
+  describes the old rule (one more round, then the rest to the user; "fix each finding or say why not") is a finding.
 - Merging needs the review of the PR's exact head: `npm run check:pr -- <N>` (`scripts/lib/pr-ready.ts`), also run
   by the guard on `gh pr merge` (`docs/process.md` § 6 item 11, § 11, note 5). The merge goes through
   `sh scripts/gh.sh` and names the checked head with `--match-head-commit`; `-R/--repo`, `GH_REPO=`, merges through
