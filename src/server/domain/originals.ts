@@ -48,3 +48,9 @@ export function isRemovable(to: Destination<VideoFile>): boolean {
 export function missingFor<V>(to: Destination<V>): V | null {
   return to.kind === 'back' ? to.video : to.kind === 'again' ? to.clip : null;
 }
+
+/** Whether two paths are one place on the Mac's disk, where capitals and how an accent is stored don't count (ADD-6.5). */
+export function samePlace(a: string, b: string): boolean {
+  const key = (path: string) => path.normalize('NFC').toLowerCase();
+  return key(a) === key(b);
+}

@@ -60,7 +60,8 @@
   of that new video. While the longer video is still in the library or the trash, ADD-5.4 or ADD-7.1 applies to it.
   What a cut that failed leaves behind isn't a clip that lost its file.
 - `ADD-5.8` If the app can't take a file in (for example, the disk is full), nothing is left half done: the file is in
-  the Inbox again and is tried again, no video is added, and a video without its file is as it was.
+  the Inbox again, no video is added, and a video without its file is as it was, also its `video.json`. The file is tried
+  again after 5 minutes, or as soon as its size changes.
 - Note: the app knows a file again by the list of originals in its database. A library rebuilt from the `video.json`
   files (BAK-4.2) has no such list, so there the file is imported as a new video.
 
@@ -78,7 +79,8 @@
   Inbox again (ADD-5.4 to ADD-5.7). This includes originals recorded as duplicates by earlier versions, and ones whose
   shrinking failed. An original whose place can't be read has no button, and the rest of the page works.
 - `ADD-6.5` A file in `Originals/` belongs to one original. A new file never gets the place of a listed original whose
-  own file isn't there (as after a restore on another Mac): it gets a numbered name. If an earlier version gave two
+  own file isn't there (as after a restore on another Mac): it gets a numbered name. Names that differ only in capitals
+  or in how an accent is stored are the same place, as on the Mac's disk. If an earlier version gave two
   originals the same place, removing one only marks it removed, and the file stays for the other.
 - `ADD-6.6` "Use this file" compares the file's whole content with the original's first. With another file in its place,
   it says that the original is no longer in the Originals folder. Then, or if it fails (for example, the disk is full),

@@ -387,7 +387,8 @@ describe('the original of a video without its file', () => {
     const [o] = await originals(h);
     expect(o).toMatchObject({ usable: false, missing: { videoId: id } });
     await use(h, o!.id, 409);
-    writeFileSync(place, Buffer.alloc(size)); // even with the same size
+    writeFileSync(place, Buffer.alloc(size)); // the page only compares the sizes
+    expect((await originals(h))[0]).toMatchObject({ usable: true });
     await use(h, o!.id, 409);
     expect(await detail(h, id)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
   });
@@ -411,6 +412,35 @@ describe('the original of a video without its file', () => {
     expect(h.trash.trashed).toEqual([]);
     expect(await originals(h)).toMatchObject([{ videoId: other, usable: true }]);
     expect(await detail(h, id)).toMatchObject({ status: 'ready' });
+  });
+
+  it('ADD-6.5: names that differ only in capitals or in how an accent is stored are the same place', async () => {
+    const h = await harness();
+    await importTestVideo(h, 'Clásico');
+    const place = join(h.ctx.paths.originals, 'Clásico.mp4');
+    const put = async (name: string) => {
+      const file = join(h.base, name);
+      await makeTestVideo(file, { seconds: 3, tag: name });
+      const id = (await h.ctx.services.inbox.importFile(file))!;
+      await h.drain();
+      return id;
+    };
+    rmSync(place); // as after a restore on another Mac
+    const other = await put('clásico.mp4');
+    await put('Cla\u0301sico.mp4');
+    const names = readdirSync(h.ctx.paths.originals).map((n) => n.normalize('NFC'));
+    expect(names.sort()).toEqual(['Clásico (2).mp4', 'clásico (1).mp4']);
+    // Earlier versions did give the missing one's place to another.
+    const taken = join(h.ctx.paths.originals, 'clásico.mp4');
+    renameSync(join(h.ctx.paths.originals, 'clásico (1).mp4'), taken);
+    h.ctx.db.run('UPDATE originals SET path = ? WHERE video_id = ?', taken, other);
+    lose(h, other);
+    const [, , first] = await originals(h);
+    expect(await h.api('POST', '/api/originals/remove', { ids: [first!.id] })).toEqual({
+      removed: 1,
+    });
+    expect(h.trash.trashed).toEqual([]);
+    expect(existsSync(taken)).toBe(true);
   });
 
   it('ADD-5.7, ADD-6.2, ADD-7.1: what a failed cut leaves behind does not count as a clip without its file', async () => {
@@ -493,8 +523,9 @@ describe('the original of a video without its file', () => {
     expect(readdirSync(c.ctx.paths.videos)).toEqual(folders);
   });
 
-  it('ADD-5.8: a file that cannot be taken in is in the Inbox again, and goes in later', async () => {
-    const h = await harness();
+  it('ADD-5.8: a file that cannot be taken in is in the Inbox again, and goes in 5 minutes later', async () => {
+    const h = await harness({ clock: 'fake' });
+    const clock = h.clock as FakeClock;
     const id = await importTestVideo(h, 'Class');
     const file = copyOf(h, 'Class');
     const fresh = join(h.base, 'New one.mp4');
@@ -505,12 +536,19 @@ describe('the original of a video without its file', () => {
     copyFileSync(file, join(inbox, 'Class again.mp4'));
     copyFileSync(fresh, join(inbox, 'New one.mp4'));
     const list = await originals(h);
+    const json = readFileSync(h.ctx.paths.sidecar(id), 'utf8');
+    clock.advanceMs(1000);
     const folders = readdirSync(h.ctx.paths.videos);
     const spy = vi.spyOn(h.ctx.services.queue, 'enqueue').mockImplementation(() => {
       throw new Error('database or disk is full');
     });
     await h.ctx.services.inbox.scanOnce();
     expect(await h.ctx.services.inbox.scanOnce()).toBe(0);
+    expect(spy).toHaveBeenCalledTimes(2);
+    // It isn't read again on every scan.
+    clock.advanceMs(4 * 60_000);
+    for (let i = 0; i < 4; i++) await h.ctx.services.inbox.scanOnce();
+    expect(spy).toHaveBeenCalledTimes(2);
     spy.mockRestore();
     expect(readdirSync(inbox).sort()).toEqual(['Class again.mp4', 'New one.mp4']);
     expect(readdirSync(h.ctx.paths.originals)).toEqual(['Class.mp4']);
@@ -518,12 +556,55 @@ describe('the original of a video without its file', () => {
     expect(await total(h)).toBe(1);
     expect(readdirSync(h.ctx.paths.videos)).toEqual(folders);
     expect(await detail(h, id)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
+    expect(readFileSync(h.ctx.paths.sidecar(id), 'utf8')).toBe(json);
+    clock.advanceMs(60_000);
     await h.ctx.services.inbox.scanOnce();
     expect(await h.ctx.services.inbox.scanOnce()).toBe(2);
     await h.drain();
     expect(await detail(h, id)).toMatchObject({ status: 'ready' });
     expect(await total(h)).toBe(2);
     expect(readdirSync(inbox)).toEqual([]);
+  });
+
+  it('ADD-5.8: a file that could not be taken in is tried again at once when its size changes', async () => {
+    const h = await harness({ clock: 'fake' });
+    const inbox = h.ctx.services.settings.inboxPath();
+    mkdirSync(inbox, { recursive: true });
+    const file = join(inbox, 'Class.mp4');
+    await makeTestVideo(file, { tag: 'a' });
+    const spy = vi.spyOn(h.ctx.services.queue, 'enqueue').mockImplementationOnce(() => {
+      throw new Error('database or disk is full');
+    });
+    await h.ctx.services.inbox.scanOnce();
+    expect(await h.ctx.services.inbox.scanOnce()).toBe(0);
+    expect(spy).toHaveBeenCalledTimes(1);
+    await makeTestVideo(file, { seconds: 3, tag: 'a' });
+    await h.ctx.services.inbox.scanOnce();
+    expect(await h.ctx.services.inbox.scanOnce()).toBe(1);
+  });
+
+  it('ADD-5.8: also when the database cannot be read any more, the file goes back where it was', async () => {
+    const h = await harness({ startQueue: false });
+    const file = join(h.base, 'Class.mp4');
+    await makeTestVideo(file, { tag: 'a' });
+    const { db } = h.ctx;
+    const all = db.all.bind(db);
+    let broken = false;
+    const fail = () => {
+      throw new Error('disk I/O error');
+    };
+    vi.spyOn(db, 'all').mockImplementation((sql, ...params) => {
+      if (sql.includes('WHERE hash = ?')) broken = true;
+      return broken ? fail() : all(sql, ...params);
+    });
+    const get = db.get.bind(db);
+    vi.spyOn(db, 'get').mockImplementation((sql, ...params) =>
+      broken ? fail() : get(sql, ...params),
+    );
+    await expect(h.ctx.services.inbox.importFile(file)).rejects.toThrow('disk I/O error');
+    vi.restoreAllMocks();
+    expect(existsSync(file)).toBe(true);
+    expect(readdirSync(h.ctx.paths.originals)).toEqual([]);
   });
 
   it('ADD-6.4: an original whose own file is gone says so but has no button', async () => {
@@ -576,6 +657,31 @@ describe('the same from a phone', () => {
     expect(up.videoId).not.toBe(clip);
     await h.drain();
     expect(await total(h)).toBe(2);
+  });
+
+  it('ADD-5.8, PHN-2.28: an upload that cannot be taken in fails, leaves nothing on the Mac and can be sent again', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    const file = copyOf(h, 'Class');
+    lose(h, id);
+    const before = await detail(h, id);
+    const list = await originals(h);
+    const spy = vi.spyOn(h.ctx.services.queue, 'enqueue').mockImplementationOnce(() => {
+      throw new Error('database or disk is full');
+    });
+    expect(await upload(h, file)).toMatchObject({
+      status: 'failed',
+      videoId: null,
+      error: 'database or disk is full',
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(readdirSync(h.ctx.paths.uploads)).toEqual([]);
+    expect(readdirSync(h.ctx.paths.originals)).toEqual(['Class.mp4']);
+    expect(await originals(h)).toEqual(list);
+    expect(await detail(h, id)).toEqual(before);
+    expect(await upload(h, file)).toMatchObject({ status: 'imported', videoId: id });
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ status: 'ready' });
   });
 
   it('PHN-2.27: a video in the trash gets its file from the phone and stays there', async () => {

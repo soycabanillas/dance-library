@@ -3,6 +3,7 @@ import {
   destination,
   isRemovable,
   missingFor,
+  samePlace,
   type KnownFile,
 } from '../../src/server/domain/originals.ts';
 
@@ -65,5 +66,12 @@ describe('where an imported file belongs', () => {
     expect(removable({ video: row('a', 0) })).toBe(false);
     expect(removable({ video: row('a', 0), hasJob: true })).toBe(false);
     expect(removable({ clip: row('c', 0) })).toBe(false);
+  });
+
+  it('ADD-6.5: places that differ only in capitals or in how an accent is stored are the same one', () => {
+    expect(samePlace('/o/Class.mp4', '/o/class.MP4')).toBe(true);
+    expect(samePlace('/o/Cl\u00e1sico.mp4', '/o/Cla\u0301sico.mp4')).toBe(true);
+    expect(samePlace('/o/Class.mp4', '/o/Class (1).mp4')).toBe(false);
+    expect(samePlace('/o/Cl\u00e1sico.mp4', '/o/Clasico.mp4')).toBe(false);
   });
 });

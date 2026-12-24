@@ -6,7 +6,13 @@ import { basename, dirname, extname, join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { conflict, errorMessage, notFound } from '../errors.ts';
 import { newVideoId } from '../paths.ts';
-import { destination, isRemovable, missingFor, type Destination } from '../domain/originals.ts';
+import {
+  destination,
+  isRemovable,
+  missingFor,
+  samePlace,
+  type Destination,
+} from '../domain/originals.ts';
 import { fileStem } from '../domain/text.ts';
 import type { Original } from '../../shared/types.ts';
 import type { TranscodePayload } from './processing.ts';
@@ -24,6 +30,8 @@ export const VIDEO_EXTENSIONS = new Set([
   '.mts',
   '.hevc',
 ]);
+/** How long a file that couldn't be taken in waits for its next try (ADD-5.8): every try reads it whole. */
+const RETRY_MS = 5 * 60_000;
 const PARTIAL = /\.(part|crdownload|download|tmp)$/i;
 
 export function isImportable(name: string): boolean {
@@ -75,6 +83,16 @@ async function moveFile(from: string, to: string): Promise<void> {
   }
 }
 
+/** Whether both paths lead to one file. Names that look like the same place aren't on a disk that tells capitals apart. */
+function isSameFile(a: string, b: string): boolean {
+  try {
+    const [x, y] = [statSync(a), statSync(b)];
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+}
+
 interface OriginalRow {
   id: number;
   path: string;
@@ -90,21 +108,29 @@ interface OriginalRow {
 export function createInboxService(ctx: AppContext) {
   /** Sizes seen on the previous scan; a file is imported once its size is stable across two scans. */
   const lastSizes = new Map<string, number>();
+  /** Files that couldn't be taken in: their size then, and when that was. */
+  const failures = new Map<string, { size: number; at: number }>();
   let scanning = false;
   let timer: NodeJS.Timeout | null = null;
 
-  /** A free path. One that an original still names isn't free, although its file is gone, as after a restore. */
-  function uniquePath(dir: string, name: string): string {
-    const taken = (path: string) =>
-      existsSync(path) ||
-      !!ctx.db.get('SELECT 1 FROM originals WHERE path = ? AND removed_at IS NULL', path);
+  /** `dir/name`, or with a number when there's already a file, or the place is `taken` in another way. */
+  function uniquePath(dir: string, name: string, taken = (_path: string) => false): string {
     let p = join(dir, name);
     let i = 1;
-    while (taken(p)) {
+    while (existsSync(p) || taken(p)) {
       const ext = extname(name);
       p = join(dir, `${fileStem(name)} (${i++})${ext}`);
     }
     return p;
+  }
+
+  /** The originals that weren't removed and have this place, also one whose file isn't there, as after a restore (ADD-6.5). */
+  function listedAt(path: string): Pick<OriginalRow, 'id' | 'path'>[] {
+    return ctx.db
+      .all<Pick<OriginalRow, 'id' | 'path'>>(
+        'SELECT id, path FROM originals WHERE removed_at IS NULL',
+      )
+      .filter((o) => samePlace(o.path, path));
   }
 
   /** Where the file with this content belongs, going by every time it was imported. */
@@ -174,15 +200,14 @@ export function createInboxService(ctx: AppContext) {
             videoId,
           );
         record(videoId);
-        if (back) {
-          // The file takes the place of a job that failed, which can't be retried any more.
-          ctx.db.run("DELETE FROM jobs WHERE video_id = ? AND status = 'error'", back);
-          ctx.services.videos.patch(back, { status: 'processing', error: null });
-        }
+        // The file takes the place of a job that failed, which can't be retried any more.
+        if (back) ctx.db.run("DELETE FROM jobs WHERE video_id = ? AND status = 'error'", back);
         ctx.services.queue.enqueue('transcode', videoId, {
           input: file.path,
           deleteInput: false,
         } satisfies TranscodePayload);
+        // Last, because it writes video.json, which a rollback wouldn't undo.
+        if (back) ctx.services.videos.patch(back, { status: 'processing', error: null });
       });
     } catch (e) {
       // The new video's folder, with only its video.json.
@@ -206,7 +231,7 @@ export function createInboxService(ctx: AppContext) {
     const quick = opts.quickHash ?? (await quickHashFile(path));
     const ts = ctx.adapters.clock.now().toISOString();
     mkdirSync(ctx.paths.originals, { recursive: true });
-    const dest = uniquePath(ctx.paths.originals, name);
+    const dest = uniquePath(ctx.paths.originals, name, (p) => listedAt(p).length > 0);
     await moveFile(path, dest);
     try {
       // Nothing waits from here on, so two copies that arrive together can't both go into the same video.
@@ -235,7 +260,8 @@ export function createInboxService(ctx: AppContext) {
       );
       return { kind: 'imported', videoId };
     } catch (e) {
-      // It may be the only copy: it goes back where it was, to be tried again (ADD-5.8).
+      // It may be the only copy: it goes back where it was, to be tried again (ADD-5.8). Nothing here needs the database,
+      // which may be what failed.
       await moveFile(dest, uniquePath(dirname(path), basename(path))).catch((err: unknown) =>
         ctx.log.error(
           { file: name, err: errorMessage(err) },
@@ -352,20 +378,28 @@ export function createInboxService(ctx: AppContext) {
             continue;
           }
           present.add(p);
+          const failed = failures.get(p);
+          if (failed?.size === size) {
+            const waited = ctx.adapters.clock.now().getTime() - failed.at;
+            if (waited >= 0 && waited < RETRY_MS) continue;
+          }
           const prev = lastSizes.get(p);
           if (size > 0 && prev === size) {
             lastSizes.delete(p);
             try {
               await importFile(p);
+              failures.delete(p);
               imported++;
             } catch (e) {
+              failures.set(p, { size, at: ctx.adapters.clock.now().getTime() });
               ctx.log.error({ file: name, err: errorMessage(e) }, 'inbox: import failed');
             }
           } else {
             lastSizes.set(p, size);
           }
         }
-        for (const p of lastSizes.keys()) if (!present.has(p)) lastSizes.delete(p);
+        for (const seen of [lastSizes, failures])
+          for (const p of seen.keys()) if (!present.has(p)) seen.delete(p);
       } finally {
         scanning = false;
       }
@@ -430,10 +464,8 @@ export function createInboxService(ctx: AppContext) {
         const row = ctx.db.get<OriginalRow>('SELECT * FROM originals WHERE id = ?', o.id);
         if (!row) continue;
         // Versions before 1.6.0 could give two originals the same place: the file goes with the last one.
-        const shared = ctx.db.get(
-          'SELECT 1 FROM originals WHERE path = ? AND id <> ? AND removed_at IS NULL',
-          row.path,
-          row.id,
+        const shared = listedAt(row.path).some(
+          (o) => o.id !== row.id && isSameFile(o.path, row.path),
         );
         if (!shared && existsSync(row.path)) await ctx.adapters.trash.trash([row.path]);
         ctx.db.run(

@@ -76,6 +76,9 @@ Words used below:
 - `PHN-2.15` **Import:** a finished upload is imported exactly like an Inbox file: it goes to `Originals/` (kept until "Confirm
   & remove originals", ADD-6), the video is shrunk (SHR), and it shows up in the New view (ADD-8). Its title is the
   file name without the extension.
+  - `PHN-2.28` If the Mac can't take a finished upload in (for example, the disk is full), the upload says that it failed,
+    nothing of it stays on the Mac, no video is added, and a video without its file is as it was (ADD-5.8). The file is
+    still on the phone and can be uploaded again.
 - **Limits:**
   - `PHN-2.16` At most 20 GB per file.
   - `PHN-2.17` The name must have a video extension from the Inbox list. A name without one gets an extension from the file's
