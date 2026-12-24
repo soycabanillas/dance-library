@@ -1,7 +1,9 @@
 // Looks for personal data (docs/process.md § 10). Every mode also reads addresses decoded (`%20`, a query's `+`).
-//   npm run check:privacy                 every tracked file (CI runs this)
-//   npm run check:privacy -- --staged     only the lines being committed (the pre-commit hook)
-//   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
+//   npm run check:privacy                 every tracked file, with its name (CI runs this)
+//   npm run check:privacy -- --staged     only the lines being committed, and the names of new and renamed files (the
+//                                         pre-commit hook)
+//   npm run check:privacy -- --history    the same of every commit reachable from the given refs (default: HEAD), with
+//                                         messages
 //   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
 //                                         also as a browser shows them (tags removed, `&amp;` and `%20`
 //                                         decoded, a line break read as a space, and as nothing in an address);
@@ -20,6 +22,7 @@ import {
   formatFindings,
   parseDenylist,
   scanDiff,
+  scanNames,
   scanPage,
   scanText,
   type Finding,
@@ -32,6 +35,13 @@ const git = (args: string[]) =>
     maxBuffer: 1 << 30,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
+
+/** How a diff is asked for, whatever the user's git settings say: the paths in it start with `a/` and `b/`. */
+const DIFF = ['-U0', '--no-color', '--no-ext-diff', '--text', '--src-prefix=a/', '--dst-prefix=b/'];
+/** The names a change adds: new files, also empty or binary ones, and a renamed file's new name. */
+const NEW_NAMES = ['--name-only', '-z', '--no-renames', '--diff-filter=A'];
+/** The paths in the output of a git command with `-z`, which quotes none. */
+const paths = (output: string) => output.split('\0').filter(Boolean);
 
 const OPTIONS = ['--staged', '--history', '--file', '--guide'];
 // `--file=<f>` is `--file <f>`, and so for `--guide`.
@@ -76,10 +86,10 @@ const denylist = existsSync(denylistFile) ? parseDenylist(readFileSync(denylistF
 let findings: Finding[] = [];
 let scanned: string;
 if (mode === 'staged') {
-  findings = scanDiff(
-    git(['diff', '--cached', '-U0', '--no-color', '--no-ext-diff', '--text']),
-    denylist,
-  );
+  findings = [
+    ...scanNames(paths(git(['diff', '--cached', ...NEW_NAMES])), denylist),
+    ...scanDiff(git(['diff', '--cached', ...DIFF]), denylist),
+  ];
   scanned = 'staged changes';
 } else if (mode === 'history') {
   const revs = refs.length ? refs : ['HEAD'];
@@ -90,7 +100,9 @@ if (mode === 'staged') {
     const short = c.slice(0, 7);
     const message = git(['log', '-1', '--format=%B', c]);
     findings.push(...scanText(`${short} (message)`, message, denylist));
-    const patch = git(['show', '--format=', '-U0', '--no-color', '--no-ext-diff', '--text', c]);
+    const names = paths(git(['show', '--format=', ...NEW_NAMES, c]));
+    findings.push(...scanNames(names, denylist, `${short}:`));
+    const patch = git(['show', '--format=', ...DIFF, c]);
     findings.push(...scanDiff(patch, denylist, `${short}:`));
   }
   const people = new Set(
@@ -115,7 +127,7 @@ if (mode === 'staged') {
   const page = refs[0]!;
   const html = readFileSync(resolve(process.env.INIT_CWD ?? process.cwd(), page), 'utf8');
   const repository = repositoryUrl(git(['remote', 'get-url', 'origin']));
-  const tracked = git(['ls-files', '-z']).split('\0').filter(Boolean);
+  const tracked = paths(git(['ls-files', '-z']));
   const checked = repository ? withoutRepositoryLinks(html, repository, tracked) : html;
   findings = scanPage(page, checked, denylist);
   scanned = page;
@@ -124,7 +136,8 @@ if (mode === 'staged') {
       "The page has markup the guide never writes (GUIDE_MARKUP in scripts/lib/repo-links.ts), so its links to the repository aren't let through.",
     );
 } else {
-  const files = git(['ls-files', '-z']).split('\0').filter(Boolean);
+  const files = paths(git(['ls-files', '-z']));
+  findings.push(...scanNames(files, denylist));
   for (const f of files) {
     if (!existsSync(f)) continue;
     const buf = readFileSync(f);

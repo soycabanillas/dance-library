@@ -125,7 +125,8 @@ Then answer with the same text.
   `--guide`, which lets only its links to this repository's files on GitHub hold the account's name: never the
   repository, a mockup or the page's text, and only on a page made of `GUIDE_MARKUP`, so a new element in the template
   or the converter goes there too; `scripts/lib/repo-links.ts`; every mode of the check also
-  reads `%XX` and a query's `+` decoded), and their ids stay
+  reads `%XX` and a query's `+` decoded, and those for the repository check files' names, masked in the report), and
+  their ids stay
   in `.git/info/artifact-pages.json`: never in the repository, a PR or an issue. The spec gate's mockups
   (`docs/mockups.md`, ADR 0015) are such pages: a feature or requirement change that shows on a screen has one, made
   by `scripts/mockup.ts` from a drawing that isn't committed. The criteria are what was agreed: a look the

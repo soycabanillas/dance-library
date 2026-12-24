@@ -1,18 +1,20 @@
 // Personal-data check (docs/process.md § 10). Tooling, so the tests carry no requirement ID.
 // Real-looking values here are made up; this file is allowed to contain them (SELF_FILES).
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   decodeEntities,
   DENYLIST_BEGIN,
   DENYLIST_END,
   denylistTerms,
+  formatFindings,
   mergeDenylist,
   parseDenylist,
   scanDiff,
+  scanNames,
   scanPage,
   scanText,
   SELF_FILES,
@@ -179,6 +181,33 @@ describe('privacy patterns', () => {
     }
   });
 
+  it('reads an address whose bytes are Latin-1, without losing what it found before', () => {
+    const found = (text: string, term = 'Canción') => {
+      const diff = `+++ b/a.md\n@@ -0,0 +1 @@\n+${text}`;
+      return [
+        scanText('a.md', text, [term]).length,
+        scanDiff(diff, [term]).length,
+        scanPage('a.html', `<a href="${text}">x</a>`, [term]).length,
+      ];
+    };
+    for (const address of [
+      '/Canci%F3n',
+      '/canci%f3n/',
+      '/%43anci%F3%6E',
+      '/Canci%25F3n',
+      '?q=the+Canci%F3n',
+      // Next to other bytes, in Latin-1 and in UTF-8.
+      '/%E1%F3Canci%F3n',
+      '/%C3%B3%F3Canci%F3n',
+      '/%F3Canci%C3%B3n',
+    ])
+      expect(found(address), address).toEqual([1, 1, 1]);
+    expect(found('/Ana%92s', 'Ana’s')).toEqual([1, 1, 1]);
+    // `%AA` is ª, which is compared as an "a": the token after it is still one.
+    expect(rules(`/%AAghp_${'a1B2'.repeat(9)}`)).toContain('GitHub token');
+    expect(found('/Canci%C3%B3n', 'CanciÃ³n')).toEqual([0, 0, 0]);
+  });
+
   it("reads a + in an address's query as a space", () => {
     const found = (text: string, term = 'Lindy Friends') => [
       scanText('a.md', text, [term]).length,
@@ -312,6 +341,163 @@ describe('privacy patterns', () => {
     ]);
     expect(SELF_FILES).toContain('scripts/lib/privacy.ts');
   });
+
+  it('takes +++ for a file header only outside a hunk, by the counts of the hunk', () => {
+    const terms = ['Lindy Friends'];
+    const found = (...diff: string[]) =>
+      scanDiff(diff.join('\n'), terms).map((f) => `${f.file}:${f.line}`);
+    const header = ['--- a/docs/a.md', '+++ b/docs/a.md'];
+    // An added line `++ …`, and what follows it.
+    expect(
+      found(...header, '@@ -3,0 +4,3 @@', '+++ Lindy Friends', '+++ /dev/null', '+Lindy Friends'),
+    ).toEqual(['docs/a.md:4', 'docs/a.md:6']);
+    // Without counts (one line), and with a removed `-- …`.
+    expect(
+      found(...header, '@@ -3 +4 @@', '--- a/x', '+++ Lindy Friends', '@@ -8 +9 @@', '-x', '+++ y'),
+    ).toEqual(['docs/a.md:4']);
+    // The next file's header right after a hunk; a file that is deleted; one that ends without a line break.
+    expect(
+      found(
+        ...header,
+        '@@ -1 +1 @@',
+        '-Lindy Friends',
+        '\\ No newline at end of file',
+        '+++ x',
+        '\\ No newline at end of file',
+        '--- a/docs/gone.md',
+        '+++ /dev/null',
+        '@@ -1,2 +0,0 @@',
+        '-Lindy Friends',
+        '-++ b/docs/x.md',
+        '--- a/docs/b.md',
+        '+++ b/docs/b.md',
+        '@@ -1,0 +2 @@',
+        '+Lindy Friends',
+      ),
+    ).toEqual(['docs/b.md:2']);
+    // Lines of context, an empty one also without its space (diff.suppressBlankEmpty).
+    expect(
+      found(
+        ...header,
+        '@@ -1,3 +1,5 @@',
+        ' a',
+        '',
+        '+++ b',
+        ' c',
+        '+Lindy Friends',
+        '+++ b/docs/c.md',
+      ),
+    ).toEqual(['docs/a.md:5']);
+    // A merge, as `git show` writes it: a column for each parent.
+    expect(
+      found(
+        'diff --cc docs/a.md',
+        ...header,
+        '@@@ -2,1 -2,2 +2,3 @@@',
+        '- old',
+        ' -b',
+        '++++ Lindy Friends',
+        '+ x',
+        '++Lindy Friends',
+        '--- a/docs/b.md',
+        '+++ b/docs/b.md',
+        '@@@ -1,0 -1,0 +1,1 @@@',
+        '++Lindy Friends',
+      ),
+    ).toEqual(['docs/a.md:2', 'docs/a.md:4', 'docs/b.md:1']);
+  });
+
+  it("checks files' names, and masks the part of a path that holds what it found", () => {
+    const terms = ['Lindy Friends', 'Canción', 'one/two'];
+    const names = (...paths: string[]) =>
+      formatFindings(scanNames(paths, terms, 'abc1234:')).split('\n');
+    expect(scanNames(['docs/a.md', 'src/x y.ts'], terms)).toEqual([]);
+    expect(names('docs/a.md', 'docs/Lindy Friends.md')).toEqual([
+      '  abc1234:docs/…(16) (file name)  private denylist  term #1',
+    ]);
+    expect(names('docs/lindy friends/Canci%F3n/a.md')).toEqual([
+      '  abc1234:docs/…(13)/…(9)/a.md (file name)  private denylist  term #1',
+      '  abc1234:docs/…(13)/…(9)/a.md (file name)  private denylist  term #2',
+    ]);
+    // Over two folders, the whole path.
+    expect(names('docs/one/two.md')).toEqual([
+      '  abc1234:…(15) (file name)  private denylist  term #3',
+    ]);
+    expect(names('docs/some.one@gmail.com.txt')).toEqual([
+      '  abc1234:docs/…(22) (file name)  email address  som…(22)',
+    ]);
+    // What is found inside such a file names it masked too, also when git quotes the path or ends it with a tab.
+    expect(scanText('docs/Canción.md', 'Lindy Friends', terms)).toMatchObject([
+      { file: 'docs/…(10)', line: 1 },
+    ]);
+    const inDiff = (path: string) =>
+      scanDiff(`+++ ${path}\n@@ -0,0 +7 @@\n+Lindy Friends`, terms).map((f) => f.file);
+    expect(inDiff('b/docs/Lindy Friends.md\t')).toEqual(['docs/…(16)']);
+    expect(inDiff('"b/docs/Canci\\303\\263n \\"x\\".md"')).toEqual(['docs/…(14)']);
+    expect(inDiff('"b/docs/a\\\\\\303\\261 b.md"\t')).toEqual(['docs/a\\ñ b.md']);
+  });
+
+  // Runs git and the script many times: time to spare.
+  it('checks the names of the staged, committed and tracked files', () => {
+    const d = mkdtempSync(join(tmpdir(), 'dl-privacy-'));
+    try {
+      const git = (...a: string[]) => {
+        const r = spawnSync('git', a, { cwd: d, encoding: 'utf8' });
+        expect(r.status, r.stderr).toBe(0);
+      };
+      const commit = () => git('commit', '-q', '--no-verify', '-m', 'x');
+      const script = resolve('scripts/check-privacy.ts');
+      /** The findings of a mode, without the commit they came from. */
+      const check = (...a: string[]) => {
+        const r = spawnSync(process.execPath, [script, ...a], { cwd: d, encoding: 'utf8' });
+        const output = r.stdout + r.stderr;
+        expect(output).not.toMatch(/lindy friends|canci/i);
+        const found = output.split('\n').filter((l) => l.startsWith('  '));
+        expect(r.status, output).toBe(found.length ? 1 : 0);
+        return found.map((l) => l.trim().replace(/^[0-9a-f]{7}:/, ''));
+      };
+      const name = (path: string, n = 1) => `${path} (file name)  private denylist  term #${n}`;
+
+      git('init', '-q');
+      git('config', 'user.name', 'x');
+      git('config', 'user.email', 'x@example.test');
+      // Settings of the user's git that change how a diff names its files.
+      git('config', 'diff.mnemonicPrefix', 'true');
+      mkdirSync(join(d, '.git/info'), { recursive: true });
+      writeFileSync(join(d, '.git/info/privacy-denylist'), 'Lindy Friends\nCanción\n');
+      mkdirSync(join(d, 'docs'));
+      writeFileSync(join(d, 'docs/a.md'), 'fine\nand more\n');
+      git('add', '-A');
+      expect(check('--staged')).toEqual([]);
+      commit();
+
+      // An empty file, a binary one and a renamed one, whose name git quotes.
+      writeFileSync(join(d, 'docs/Lindy Friends.md'), '');
+      writeFileSync(join(d, 'docs/lindy friends.bin'), Buffer.from([0, 1, 2, 255]));
+      renameSync(join(d, 'docs/a.md'), join(d, 'docs/Canción.md'));
+      git('add', '-A');
+      const three = [name('docs/…(16)'), name('docs/…(17)'), name('docs/…(10)', 2)].sort();
+      expect(check('--staged').sort()).toEqual(three);
+      commit();
+      expect(check('--history').sort()).toEqual(three);
+      expect(check().sort()).toEqual(three);
+
+      // A line in such a file: the path is masked, and the name, not new, isn't reported again.
+      writeFileSync(join(d, 'docs/Canción.md'), 'fine\nLindy Friends\nand more\n');
+      git('add', '-A');
+      expect(check('--staged')).toEqual(['docs/…(10):2  private denylist  term #1']);
+      git('reset', '-q', '--hard');
+
+      // Taking the names away is fine to commit; the history keeps them.
+      git('rm', '-q', '-r', 'docs');
+      expect(check('--staged')).toEqual([]);
+      commit();
+      expect(check()).toEqual([]);
+      expect(check('--history')).toHaveLength(3);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 describe('refreshing the private denylist', () => {

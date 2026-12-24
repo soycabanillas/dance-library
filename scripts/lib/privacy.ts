@@ -7,12 +7,14 @@
 // - a private denylist of your own terms (collection names, usernames, the Mac's name), kept outside the repository
 //   in `<git common dir>/info/privacy-denylist`, one term per line, `#` for comments.
 //
-// Each line is read as written and with its addresses decoded (`%C3%B3`, a query's `+`); a page also as shown.
+// Each line is read as written and with its addresses decoded (`%C3%B3`, a query's `+`); a page also as shown. The
+// files' names are checked too.
 //
-// Reports never print the matched text in full, so CI logs don't repeat what they found.
+// Reports never print the matched text in full, nor a path that holds some, so CI logs don't repeat what they found.
 
 export interface Finding {
   file: string;
+  /** 0 for the file's name. */
   line: number;
   rule: string;
   /** The match with most of it masked: `ghp_…(40)`. */
@@ -108,10 +110,25 @@ const plain = (text: string) =>
 /** A term, or the text it's looked for in: also any run of spaces or tabs as one space, and small letters. */
 const comparable = (text: string) => plain(text).replace(/\s+/g, ' ').toLowerCase();
 
-/** The `%XX` of a text decoded as UTF-8. A `%` that isn't one stays, and bytes that aren't text don't hide the rest. */
-const percentDecoded = (text: string) =>
+/** Bytes as text: UTF-8, where those that aren't become a mark. */
+const utf8 = (bytes: Buffer) => new TextDecoder().decode(bytes);
+
+/** A character of several bytes in UTF-8, or one byte that is part of none, in bytes read as Latin-1. */
+const WIDE =
+  /[\xc2-\xdf][\x80-\xbf]|(?:\xe0[\xa0-\xbf]|[\xe1-\xec\xee\xef][\x80-\xbf]|\xed[\x80-\x9f])[\x80-\xbf]|(?:\xf0[\x90-\xbf]|[\xf1-\xf3][\x80-\xbf]|\xf4[\x80-\x8f])[\x80-\xbf]{2}|[\x80-\xff]/g;
+
+/** Bytes as text: UTF-8, where those that aren't are windows-1252, as in older addresses (`Canci%F3n`). */
+const utf8OrWindows = (bytes: Buffer) =>
+  bytes
+    .toString('latin1')
+    .replace(WIDE, (c) =>
+      c.length > 1 ? utf8(Buffer.from(c, 'latin1')) : numberedCharacter(c.charCodeAt(0))!,
+    );
+
+/** The `%XX` of a text decoded. A `%` that isn't one stays, and bytes that aren't text don't hide the rest. */
+const percentDecoded = (text: string, decode = utf8) =>
   text.replace(/(?:%[0-9a-f]{2})+/gi, (bytes) =>
-    new TextDecoder().decode(Buffer.from(bytes.replaceAll('%', ''), 'hex')),
+    decode(Buffer.from(bytes.replaceAll('%', ''), 'hex')),
   );
 
 /**
@@ -125,19 +142,21 @@ const spacedQueries = (text: string) =>
  * A text, and the other ways to read the addresses in it: its `%XX` decoded as a browser does, and again while there
  * are more, for an address inside another one (`%25C3`); then the same with the `+` of a query as a space. After
  * each decoding it is read with its pluses (`%2B` is a real one) and without (it can be the `+` of an address inside
- * another one).
+ * another one). All of it with the bytes that aren't UTF-8 as a mark and as windows-1252: `%AA` is then an ª, which is
+ * compared as an "a" and would hide a token right after it.
  */
 function addressReadings(text: string): string[] {
   const found = new Set([text]);
-  for (const read of [(t: string) => t, spacedQueries]) {
-    let now = text;
-    let last: string;
-    do {
-      last = now;
-      found.add(now).add(read(now));
-      now = percentDecoded(read(now));
-    } while (now !== last);
-  }
+  for (const decode of [utf8, utf8OrWindows])
+    for (const read of [(t: string) => t, spacedQueries]) {
+      let now = text;
+      let last: string;
+      do {
+        last = now;
+        found.add(now).add(read(now));
+        now = percentDecoded(read(now), decode);
+      } while (now !== last);
+    }
   return [...found];
 }
 
@@ -188,13 +207,46 @@ export function scanLines(
 const lineReadings = (n: number, line: string) =>
   addressReadings(line).map((text) => ({ n, text }));
 
+/** What a file's name holds: the whole path, as line 0. */
+const nameFindings = (path: string, denylist: readonly string[]) =>
+  scanLines(path, lineReadings(0, path), denylist);
+
+/**
+ * A path as a report shows it: a folder's or file's name that holds a finding is masked (`docs/…(16)`), and the whole
+ * path when the finding goes over a `/`.
+ */
+function shownPath(path: string, denylist: readonly string[]): string {
+  const holds = (text: string) => nameFindings(text, denylist).length > 0;
+  if (!holds(path)) return path;
+  const masked = path
+    .split('/')
+    .map((name) => (holds(name) ? `…(${name.length})` : name))
+    .join('/');
+  return holds(masked) ? `…(${path.length})` : masked;
+}
+
+/** Findings with their file as a report shows it, after `label`. */
+function shown(findings: Finding[], denylist: readonly string[], label = ''): Finding[] {
+  return findings.map((f) => ({ ...f, file: label + shownPath(f.file, denylist) }));
+}
+
+/** Scans the names of files (whole paths). `label` as in `scanDiff`. */
+export function scanNames(
+  paths: readonly string[],
+  denylist: readonly string[] = [],
+  label = '',
+): Finding[] {
+  return shown(
+    paths.flatMap((path) => nameFindings(path, denylist)),
+    denylist,
+    label,
+  );
+}
+
 /** Scans a whole file's text. */
 export function scanText(file: string, text: string, denylist: readonly string[] = []): Finding[] {
-  return scanLines(
-    file,
-    text.split('\n').flatMap((t, i) => lineReadings(i + 1, t)),
-    denylist,
-  );
+  const lines = text.split('\n').flatMap((t, i) => lineReadings(i + 1, t));
+  return shown(scanLines(file, lines, denylist), denylist);
 }
 
 /** HTML's names are case-sensitive: `&rarr;` is →, `&Rarr;` is ↠. */
@@ -370,41 +422,86 @@ export function scanPage(file: string, html: string, denylist: readonly string[]
 }
 
 /**
- * Scans the added lines of a unified diff (`git diff -U0`, `git log -p`). Lines of files in `SELF_FILES` are skipped.
- * `label` prefixes the file name, for example with the commit it came from.
+ * The path in a `+++ ` line, or '' for a deleted file. Git ends one that has spaces with a tab, and quotes one with
+ * accents, quotes or control characters (`"b/Canci\303\263n.md"`, `core.quotePath`).
+ */
+function headerPath(line: string): string {
+  let path = line.slice(4).replace(/\t$/, '');
+  if (path === '/dev/null') return '';
+  if (/^".*"$/.test(path)) {
+    const bytes = Buffer.from(path.slice(1, -1)).toString('latin1');
+    const written = bytes.replace(/\\(?:([0-7]{3})|(.))/g, (_m, octal?: string, c?: string) =>
+      octal ? String.fromCharCode(Number.parseInt(octal, 8)) : (ESCAPES[c!] ?? c!),
+    );
+    path = Buffer.from(written, 'latin1').toString('utf8');
+  }
+  return path.replace(/^b\//, '');
+}
+const ESCAPES: Record<string, string> = {
+  a: '\x07',
+  b: '\b',
+  t: '\t',
+  n: '\n',
+  v: '\v',
+  f: '\f',
+  r: '\r',
+};
+
+/** A hunk's header: `@@ -3,2 +4 @@`; in a merge, one `@` more and one old range for each parent after the first. */
+const HUNK = /^(@@+)((?: -\d+(?:,\d+)?)+) \+(\d+)(?:,(\d+))? \1/;
+
+/**
+ * Scans the added lines of a unified diff (`git diff -U0`, `git show`, also of a merge). Lines of files in `SELF_FILES`
+ * are skipped. A hunk ends where the counts in its header say, so an added line that looks like a file's header
+ * (`+++ …`) is still a line. `label` prefixes the file name, for example with the commit it came from.
  */
 export function scanDiff(diff: string, denylist: readonly string[] = [], label = ''): Finding[] {
   const findings: Finding[] = [];
   let file = '';
   let n = 0;
+  /** The lines of the hunk still to come: of the new file, and of each parent. */
+  let added = 0;
+  let old: number[] = [];
   let batch: { n: number; text: string }[] = [];
   const flush = () => {
     if (file && batch.length)
-      findings.push(
-        ...scanLines(file, batch, denylist).map((f) => ({ ...f, file: label + f.file })),
-      );
+      findings.push(...shown(scanLines(file, batch, denylist), denylist, label));
     batch = [];
   };
   for (const line of diff.split('\n')) {
+    if (added > 0 || old.some((count) => count > 0)) {
+      if (line.startsWith('\\')) continue; // "\ No newline at end of file"
+      // One column for each parent: `-` is a line only that parent has, `+` one it lacks.
+      const columns = line.slice(0, old.length).padEnd(old.length);
+      const removed = columns.includes('-');
+      old = old.map((count, i) => (columns[i] === (removed ? '-' : ' ') ? count - 1 : count));
+      if (removed) continue;
+      added--;
+      if (columns.includes('+')) batch.push(...lineReadings(n, line.slice(old.length)));
+      n++;
+      continue;
+    }
     if (line.startsWith('+++ ')) {
       flush();
-      file = line === '+++ /dev/null' ? '' : line.slice(4).replace(/^b\//, '');
+      file = headerPath(line);
       continue;
     }
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-    if (hunk) {
-      n = Number(hunk[1]);
-      continue;
-    }
-    if (line.startsWith('+') && file) batch.push(...lineReadings(n++, line.slice(1)));
-    else if (line.startsWith(' ')) n++;
+    const hunk = HUNK.exec(line);
+    if (!hunk) continue;
+    old = hunk[2]!
+      .trim()
+      .split(' ')
+      .map((range) => Number(range.split(',')[1] ?? 1));
+    n = Number(hunk[3]);
+    added = Number(hunk[4] ?? 1);
   }
   flush();
   return findings;
 }
 
 export function formatFindings(findings: readonly Finding[]): string {
-  return findings.map((f) => `  ${f.file}:${f.line}  ${f.rule}  ${f.hint}`).join('\n');
+  const place = (f: Finding) => (f.line === 0 ? `${f.file} (file name)` : `${f.file}:${f.line}`);
+  return findings.map((f) => `  ${place(f)}  ${f.rule}  ${f.hint}`).join('\n');
 }
 
 // ---------------------------------------------------------------------------------------------------------------
