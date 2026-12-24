@@ -108,10 +108,25 @@ const plain = (text: string) =>
 /** A term, or the text it's looked for in: also any run of spaces or tabs as one space, and small letters. */
 const comparable = (text: string) => plain(text).replace(/\s+/g, ' ').toLowerCase();
 
-/** The `%XX` of a text decoded as UTF-8. A `%` that isn't one stays, and bytes that aren't text don't hide the rest. */
-const percentDecoded = (text: string) =>
+/** Bytes as text: UTF-8, where those that aren't become a mark. */
+const utf8 = (bytes: Buffer) => new TextDecoder().decode(bytes);
+
+/** A character of several bytes in UTF-8, or one byte that is part of none, in bytes read as Latin-1. */
+const WIDE =
+  /[\xc2-\xdf][\x80-\xbf]|(?:\xe0[\xa0-\xbf]|[\xe1-\xec\xee\xef][\x80-\xbf]|\xed[\x80-\x9f])[\x80-\xbf]|(?:\xf0[\x90-\xbf]|[\xf1-\xf3][\x80-\xbf]|\xf4[\x80-\x8f])[\x80-\xbf]{2}|[\x80-\xff]/g;
+
+/** Bytes as text: UTF-8, where those that aren't are windows-1252, as in older addresses (`Canci%F3n`). */
+const utf8OrWindows = (bytes: Buffer) =>
+  bytes
+    .toString('latin1')
+    .replace(WIDE, (c) =>
+      c.length > 1 ? utf8(Buffer.from(c, 'latin1')) : numberedCharacter(c.charCodeAt(0))!,
+    );
+
+/** The `%XX` of a text decoded. A `%` that isn't one stays, and bytes that aren't text don't hide the rest. */
+const percentDecoded = (text: string, decode = utf8) =>
   text.replace(/(?:%[0-9a-f]{2})+/gi, (bytes) =>
-    new TextDecoder().decode(Buffer.from(bytes.replaceAll('%', ''), 'hex')),
+    decode(Buffer.from(bytes.replaceAll('%', ''), 'hex')),
   );
 
 /**
@@ -125,19 +140,21 @@ const spacedQueries = (text: string) =>
  * A text, and the other ways to read the addresses in it: its `%XX` decoded as a browser does, and again while there
  * are more, for an address inside another one (`%25C3`); then the same with the `+` of a query as a space. After
  * each decoding it is read with its pluses (`%2B` is a real one) and without (it can be the `+` of an address inside
- * another one).
+ * another one). All of it with the bytes that aren't UTF-8 as a mark and as windows-1252: `%AA` is then an ª, which is
+ * compared as an "a" and would hide a token right after it.
  */
 function addressReadings(text: string): string[] {
   const found = new Set([text]);
-  for (const read of [(t: string) => t, spacedQueries]) {
-    let now = text;
-    let last: string;
-    do {
-      last = now;
-      found.add(now).add(read(now));
-      now = percentDecoded(read(now));
-    } while (now !== last);
-  }
+  for (const decode of [utf8, utf8OrWindows])
+    for (const read of [(t: string) => t, spacedQueries]) {
+      let now = text;
+      let last: string;
+      do {
+        last = now;
+        found.add(now).add(read(now));
+        now = percentDecoded(read(now), decode);
+      } while (now !== last);
+    }
   return [...found];
 }
 
@@ -369,14 +386,22 @@ export function scanPage(file: string, html: string, denylist: readonly string[]
   return found.sort((a, b) => a.line - b.line);
 }
 
+/** A hunk's header: `@@ -3,2 +4 @@`; in a merge, one `@` more and one old range for each parent after the first. */
+const HUNK = /^@(@+)(?: -\d+(?:,\d+)?)+ \+(\d+)(?:,\d+)? @\1/;
+
 /**
- * Scans the added lines of a unified diff (`git diff -U0`, `git log -p`). Lines of files in `SELF_FILES` are skipped.
- * `label` prefixes the file name, for example with the commit it came from.
+ * Scans the added lines of git's unified diff (`git diff -U0`, `git show`, also of a merge). Lines of `SELF_FILES` are
+ * skipped. Every line of a hunk starts with `+`, `-`, a space or `\`, and git writes a `diff …` line before each
+ * file's header, so a hunk goes on until a line that starts otherwise: until then `+++ …` is an added line. The counts
+ * in its header aren't used: for some merges git writes a wrong one (`+3,18446744073709551615`). `label` prefixes the
+ * file name, for example with the commit it came from.
  */
 export function scanDiff(diff: string, denylist: readonly string[] = [], label = ''): Finding[] {
   const findings: Finding[] = [];
   let file = '';
   let n = 0;
+  /** In a hunk, the columns before each line's text: one for each parent. 0 outside a hunk. */
+  let columns = 0;
   let batch: { n: number; text: string }[] = [];
   const flush = () => {
     if (file && batch.length)
@@ -386,18 +411,22 @@ export function scanDiff(diff: string, denylist: readonly string[] = [], label =
     batch = [];
   };
   for (const line of diff.split('\n')) {
-    if (line.startsWith('+++ ')) {
+    // An empty line is one of context (`diff.suppressBlankEmpty`).
+    if (columns > 0 && /^(?:[-+ \\]|$)/.test(line)) {
+      const marks = line.slice(0, columns);
+      // `-` is a line the new file lacks; "\ No newline at end of file" is no line.
+      if (marks.includes('-') || marks.startsWith('\\')) continue;
+      if (marks.includes('+')) batch.push(...lineReadings(n, line.slice(columns)));
+      n++;
+      continue;
+    }
+    const hunk = HUNK.exec(line);
+    columns = hunk ? hunk[1]!.length : 0;
+    if (hunk) n = Number(hunk[2]);
+    else if (line.startsWith('+++ ')) {
       flush();
       file = line === '+++ /dev/null' ? '' : line.slice(4).replace(/^b\//, '');
-      continue;
     }
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-    if (hunk) {
-      n = Number(hunk[1]);
-      continue;
-    }
-    if (line.startsWith('+') && file) batch.push(...lineReadings(n++, line.slice(1)));
-    else if (line.startsWith(' ')) n++;
   }
   flush();
   return findings;

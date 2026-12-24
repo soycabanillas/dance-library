@@ -321,7 +321,8 @@ Tests use synthetic data (`tests/fixtures/`, `src/server/adapters/fakes/world.ts
 names, emails) and against a private list of your own terms kept outside the repository
 (`.git/info/privacy-denylist`, rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI runs the
 generic patterns on the whole tree. Every line is read as written and with its addresses decoded, as a browser reads
-them (`%C3%B3` is ó, a `+` after a `?` is a space), so a name in an address pasted from the browser is found too.
+them (`%C3%B3` is ó, and so is `%F3` in an older address; a `+` after a `?` is a space), so a name in an address pasted
+from the browser is found too.
 
 **Private Claude pages** (artifacts) are another copy outside the Mac: the guide `docs/working-with-claude.md`, and
 the spec gate's mockups (`docs/mockups.md`). They follow the same rules. Before a page is created or updated, its

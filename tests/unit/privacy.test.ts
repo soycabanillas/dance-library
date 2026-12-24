@@ -179,6 +179,33 @@ describe('privacy patterns', () => {
     }
   });
 
+  it('reads an address whose bytes are Latin-1, without losing what it found before', () => {
+    const found = (text: string, term = 'Canción') => {
+      const diff = `+++ b/a.md\n@@ -0,0 +1 @@\n+${text}`;
+      return [
+        scanText('a.md', text, [term]).length,
+        scanDiff(diff, [term]).length,
+        scanPage('a.html', `<a href="${text}">x</a>`, [term]).length,
+      ];
+    };
+    for (const address of [
+      '/Canci%F3n',
+      '/canci%f3n/',
+      '/%43anci%F3%6E',
+      '/Canci%25F3n',
+      '?q=the+Canci%F3n',
+      // Next to other bytes, in Latin-1 and in UTF-8.
+      '/%E1%F3Canci%F3n',
+      '/%C3%B3%F3Canci%F3n',
+      '/%F3Canci%C3%B3n',
+    ])
+      expect(found(address), address).toEqual([1, 1, 1]);
+    expect(found('/Ana%92s', 'Ana’s')).toEqual([1, 1, 1]);
+    // `%AA` is ª, which is compared as an "a": the token after it is still one.
+    expect(rules(`/%AAghp_${'a1B2'.repeat(9)}`)).toContain('GitHub token');
+    expect(found('/Canci%C3%B3n', 'CanciÃ³n')).toEqual([0, 0, 0]);
+  });
+
   it("reads a + in an address's query as a space", () => {
     const found = (text: string, term = 'Lindy Friends') => [
       scanText('a.md', text, [term]).length,
@@ -311,6 +338,91 @@ describe('privacy patterns', () => {
       },
     ]);
     expect(SELF_FILES).toContain('scripts/lib/privacy.ts');
+  });
+
+  it('takes +++ for a file header only outside a hunk', () => {
+    const terms = ['Lindy Friends'];
+    const found = (...diff: string[]) =>
+      scanDiff(diff.join('\n'), terms).map((f) => `${f.file}:${f.line}`);
+    const header = ['--- a/docs/a.md', '+++ b/docs/a.md'];
+    // An added line `++ …`, and what follows it.
+    expect(
+      found(...header, '@@ -3,0 +4,3 @@', '+++ Lindy Friends', '+++ /dev/null', '+Lindy Friends'),
+    ).toEqual(['docs/a.md:4', 'docs/a.md:6']);
+    // Without counts (one line), and with a removed `-- …`.
+    expect(
+      found(...header, '@@ -3 +4 @@', '--- a/x', '+++ Lindy Friends', '@@ -8 +9 @@', '-x', '+++ y'),
+    ).toEqual(['docs/a.md:4']);
+    // The next file's header right after a hunk; a file that is deleted; one that ends without a line break.
+    expect(
+      found(
+        ...header,
+        '@@ -1 +1 @@',
+        '-Lindy Friends',
+        '\\ No newline at end of file',
+        '+++ x',
+        '\\ No newline at end of file',
+        'diff --git a/docs/gone.md b/docs/gone.md',
+        '--- a/docs/gone.md',
+        '+++ /dev/null',
+        '@@ -1,2 +0,0 @@',
+        '-Lindy Friends',
+        '-++ b/docs/x.md',
+        'diff --git a/docs/b.md b/docs/b.md',
+        '--- a/docs/b.md',
+        '+++ b/docs/b.md',
+        '@@ -1,0 +2 @@',
+        '+Lindy Friends',
+      ),
+    ).toEqual(['docs/b.md:2']);
+    // Lines of context, an empty one also without its space (diff.suppressBlankEmpty).
+    expect(
+      found(
+        ...header,
+        '@@ -1,3 +1,5 @@',
+        ' a',
+        '',
+        '+++ b',
+        ' c',
+        '+Lindy Friends',
+        '+++ b/docs/c.md',
+      ),
+    ).toEqual(['docs/a.md:5']);
+    // A merge, as `git show` writes it: a column for each parent.
+    expect(
+      found(
+        'diff --cc docs/a.md',
+        ...header,
+        '@@@ -2,1 -2,2 +2,3 @@@',
+        '- old',
+        ' -b',
+        '++++ Lindy Friends',
+        '+ x',
+        '++Lindy Friends',
+        'diff --cc docs/b.md',
+        '--- a/docs/b.md',
+        '+++ b/docs/b.md',
+        '@@@ -1,0 -1,0 +1,1 @@@',
+        '++Lindy Friends',
+      ),
+    ).toEqual(['docs/a.md:2', 'docs/a.md:4', 'docs/b.md:1']);
+    // A count git got wrong in a merge (-1, written without its sign) hides nothing after it.
+    expect(
+      found(
+        'diff --cc docs/a.md',
+        ...header,
+        '@@@ -3,0 -2,4 +3,18446744073709551615 @@@',
+        ' -old',
+        '@@@ -9,0 -9,0 +9,1 @@@',
+        '++Lindy Friends',
+        'diff --cc docs/b.md',
+        'new file mode 100644',
+        '--- /dev/null',
+        '+++ b/docs/b.md',
+        '@@@ -0,0 -0,0 +1,1 @@@',
+        '++Lindy Friends',
+      ),
+    ).toEqual(['docs/a.md:9', 'docs/b.md:1']);
   });
 });
 
