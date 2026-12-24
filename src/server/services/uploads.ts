@@ -112,16 +112,18 @@ export function createUploadsService(ctx: AppContext) {
       else setStatus(r.id, { status: 'duplicate', duplicate_of: result.duplicateOf });
       ctx.log.info({ upload: r.id, result: result.kind }, 'upload: finished');
     } catch (e) {
-      setStatus(r.id, { status: 'failed', error: errorMessage(e) });
-      await rm(part, { force: true });
       ctx.log.error({ upload: r.id, err: errorMessage(e) }, 'upload: import failed');
+      // The file first: if the status can't be written either, the phone finds nothing here and starts again (PHN-2.28).
+      await rm(part, { force: true });
+      setStatus(r.id, { status: 'failed', error: errorMessage(e) });
     }
   }
 
   const service = {
     /**
      * Starts an upload, or returns the unfinished one with the same size and fingerprint (resume after a reload).
-     * A file whose fingerprint matches an earlier import isn't uploaded at all: it comes back as a duplicate.
+     * A file whose fingerprint matches an earlier import isn't uploaded at all: it comes back as a duplicate, unless a
+     * video is missing that file (PHN-2.27).
      */
     async create(p: {
       name: string;
@@ -135,11 +137,7 @@ export function createUploadsService(ctx: AppContext) {
       const name = uploadFileName(p.name, p.type, VIDEO_EXTENSIONS);
       const ts = now().toISOString();
 
-      const dup = ctx.db.get<{ video_id: string | null; duplicate_of: string | null }>(
-        'SELECT video_id, duplicate_of FROM originals WHERE quick_hash = ? AND size = ? ORDER BY id LIMIT 1',
-        p.quickHash,
-        p.size,
-      );
+      const dup = ctx.services.inbox.duplicateByQuickHash(p.quickHash, p.size);
       if (dup) {
         const id = newUploadId();
         ctx.db.run(
@@ -148,7 +146,7 @@ export function createUploadsService(ctx: AppContext) {
           name,
           p.size,
           p.quickHash,
-          dup.video_id ?? dup.duplicate_of,
+          dup.videoId,
           ts,
           ts,
         );

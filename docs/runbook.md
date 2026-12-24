@@ -270,9 +270,11 @@ Skill: `/dl-restore-library`. Claude asks before replacing anything, and copies 
   of the videos whose `video.json` is missing or damaged. Put their `video.mp4` in the Inbox to add them again; their
   title, tags and notes are lost.
 - **A drive that can't read some files:** everything else is restored, and Settings lists the files. A video without its
-  file shows "Error": if it has a link, download it again from its page. The file stays in the backup, and a later restore
-  tries it again. If the drive was unplugged, or fails to read a `video.json` that is needed, the restore fails and the
-  library stays empty: try again.
+  file shows "Error": if it has a link, download it again from its page. If it came from the Inbox or a phone, put its
+  original in the Inbox or upload it again: it goes back into that video. On the Inbox page, an original whose file is
+  still in `Originals/` has the button "Use this file". The file stays in the backup, and a later restore tries it
+  again. If the drive was unplugged, or fails to read a `video.json` that is needed, the restore fails and the library
+  stays empty: try again.
 - **Undo a deploy's database changes:** `/dl-rollback` uses the copy made before the deploy.
 - **A new Mac:** Homebrew tools, `gh repo clone`, `sh scripts/setup-clone.sh`, `npm ci`, **restore the library first**,
   `sh scripts/launchd/install-login-item.sh`, then choose the backup drive in Settings › Backup. Then Tailscale and
