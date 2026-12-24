@@ -8,6 +8,7 @@ import {
   backupsToDelete,
   changesApp,
   changelogSection,
+  closeReleasedIssues,
   previousTag,
   releasedIssues,
 } from './lib/release.ts';
@@ -192,13 +193,7 @@ async function main(): Promise<void> {
   );
   if (issues.length) {
     step('Close released issues');
-    for (const n of issues) {
-      const state = gh('issue', 'view', String(n), '--json', 'state', '--jq', '.state');
-      if (state === 'OPEN') {
-        const closed = gh('issue', 'close', String(n), '--comment', `Released in ${tag}.`);
-        console.log(closed === null ? `  ! could not close #${n}` : `  closed #${n}`);
-      }
-    }
+    for (const line of closeReleasedIssues(issues, tag, gh)) console.log(`  ${line}`);
   }
   console.log(`\nDeployed ${tag} (${short}). Phones pick it up the next time they open the app.`);
 }

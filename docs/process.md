@@ -64,7 +64,8 @@ skill has the prefix and is named in `docs/runbook.md`, and that the runbook nam
   are short enough to fill in on a phone.
 - `/dl-new-feature 12` or `/dl-fix-bug 15` starts from issue #12 or #15: Claude reads it with `gh issue view`.
 - The PR description says `Issue: #12` (not "Closes", so merging alone doesn't close it). The deploy closes the
-  issue with a comment naming the release. A PR whose description or linked issues would make GitHub close an issue
+  issue with a comment naming the release. It reads only the numbers listed right after `Issue:` or `Issues:`
+  (`Issues: #12, #15`), not those in the text after them, and never closes a pull request. A PR whose description or linked issues would make GitHub close an issue
   is refused at the merge: a closing word such as "fixes" before a number counts even inside a quoted example, so
   write none, in the title either (§ 11, note 5 says what the check can't see).
 - An issue may contain personal details you typed on the phone. Claude never copies those into the repository or
