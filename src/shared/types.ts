@@ -166,11 +166,18 @@ export interface Original {
   size: number;
   videoId: string | null;
   videoTitle: string | null;
+  /** Of its video, of the one it duplicates, or of the one it's kept for (`missing`). */
   videoStatus: VideoStatus | null;
   duplicateOf: string | null;
   duplicateTitle: string | null;
   createdAt: string;
   removable: boolean;
+  /** The video it's kept for: one without its file and without a job, this original's own or a clip cut from it (ADD-6.4). */
+  missing?: { videoId: string; title: string } | null;
+  /** "Use this file" can give the file to that video: it's still in Originals (ADD-6.4). */
+  usable?: boolean;
+  /** Its video is in the trash (ADD-5.6). */
+  inTrash?: boolean;
 }
 
 export interface TrashItem {

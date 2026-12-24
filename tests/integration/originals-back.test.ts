@@ -1,0 +1,405 @@
+// The original of a video that has lost its file goes back into that video, from the Inbox (ADD-5.4 to ADD-5.7), the
+// Inbox page's "Use this file" (ADD-6.4) or a phone (PHN-2.27), and is never offered for removal before (ADD-6.2, ADD-6.3).
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BACKUP_DIR_NAME } from '../../src/server/domain/backup.ts';
+import type { FakeClock } from '../../src/server/adapters/fakes/index.ts';
+import { makeTestVideo } from '../../src/server/adapters/fakes/test-media.ts';
+import { blobFingerprint } from '../../src/shared/fingerprint.ts';
+import {
+  FILE_NOT_RESTORED,
+  type Original,
+  type QueueState,
+  type TrashItem,
+  type UploadInfo,
+  type VideoDetail,
+  type VideoPage,
+} from '../../src/shared/types.ts';
+import { V } from '../helpers/fixtures.ts';
+import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
+
+const open: Harness[] = [];
+async function harness(opts: Parameters<typeof createHarness>[0] = {}): Promise<Harness> {
+  const h = await createHarness({ startQueue: true, ...opts });
+  open.push(h);
+  return h;
+}
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const h of open.splice(0)) await h.close();
+});
+
+const detail = (h: Harness, id: string) => h.api<VideoDetail>('GET', `/api/videos/${id}`);
+const total = async (h: Harness) => (await h.api<VideoPage>('GET', '/api/videos')).total;
+const trash = (h: Harness) => h.api<TrashItem[]>('GET', '/api/trash');
+const failed = async (h: Harness) =>
+  (await h.api<QueueState>('GET', '/api/jobs')).jobs.filter((j) => j.status === 'error');
+const originals = async (h: Harness) =>
+  (await h.api<{ originals: Original[] }>('GET', '/api/originals')).originals;
+const removeAll = (h: Harness) =>
+  h.api<{ removed: number }>('POST', '/api/originals/remove', { all: true });
+const use = (h: Harness, id: number, status?: number) =>
+  h.api<{ videoId: string }>('POST', `/api/originals/${id}/use`, undefined, status);
+
+/** A copy of an imported file, outside the library. */
+function copyOf(h: Harness, name: string, as = `${name} again.mp4`): string {
+  const to = join(h.base, as);
+  copyFileSync(join(h.ctx.paths.originals, `${name}.mp4`), to);
+  return to;
+}
+/** Puts a file in the Inbox and waits until it's imported (not shrunk). */
+async function intoInbox(h: Harness, file: string): Promise<void> {
+  const inbox = h.ctx.services.settings.inboxPath();
+  mkdirSync(inbox, { recursive: true });
+  copyFileSync(file, join(inbox, file.split('/').at(-1)!));
+  await h.ctx.services.inbox.scanOnce();
+  expect(await h.ctx.services.inbox.scanOnce()).toBe(1);
+}
+/** Leaves a video as a restore does when the drive can't read its file (BAK-4.16). */
+function lose(h: Harness, id: string): void {
+  rmSync(h.ctx.paths.videoFile(id));
+  h.ctx.services.videos.patch(id, {
+    has_file: 0,
+    file_missing: 1,
+    status: 'error',
+    error: FILE_NOT_RESTORED,
+    file_size: null,
+  });
+}
+/** What the previous release did with the original of such a video: a duplicate, still in Originals. */
+function recordedBefore(h: Harness, name: string): void {
+  h.ctx.db.run(
+    'UPDATE originals SET duplicate_of = video_id, video_id = NULL WHERE file_name = ?',
+    `${name}.mp4`,
+  );
+}
+async function upload(h: Harness, file: string): Promise<UploadInfo> {
+  const data = readFileSync(file);
+  const up = await h.api<UploadInfo>('POST', '/api/uploads', {
+    name: 'IMG_1.MOV',
+    size: data.length,
+    quickHash: await blobFingerprint(new Blob([new Uint8Array(data)])),
+  });
+  if (up.status !== 'uploading') return up;
+  const res = await (
+    await h.app()
+  ).inject({
+    method: 'PATCH',
+    url: `/api/uploads/${up.id}`,
+    headers: {
+      host: 'localhost:4747',
+      'content-type': 'application/offset+octet-stream',
+      'upload-offset': '0',
+    },
+    payload: data,
+  });
+  expect(res.statusCode, res.body).toBe(200);
+  return JSON.parse(res.body) as UploadInfo;
+}
+/** A clip that has lost its file, cut from a longer video that was then deleted for good. */
+async function orphanClip(h: Harness): Promise<{ clip: string; file: string }> {
+  const long = await importTestVideo(h, 'Long', { seconds: 4 });
+  const file = copyOf(h, 'Long');
+  await h.api('POST', `/api/videos/${long}/clips`, { parts: [{ startMs: 1000, endMs: 3000 }] });
+  await h.drain();
+  await h.api('POST', '/api/trash/empty');
+  const [clip] = (await h.api<VideoPage>('GET', '/api/videos')).items;
+  lose(h, clip!.id);
+  return { clip: clip!.id, file };
+}
+
+describe('the original of a video without its file', () => {
+  it('ADD-5.4: after a restore that could not read it, the file put in the Inbox goes back into the same video', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class', { seconds: 3 });
+    const other = await importTestVideo(h, 'Other');
+    await h.api('PATCH', `/api/videos/${id}`, { title: 'Swingout class', notes: 'Frame' });
+    await h.api('PUT', `/api/videos/${id}/categories`, { valueIds: [V.lindy] });
+    await h.api('PUT', `/api/videos/${id}/tags`, { tags: ['turns'] });
+    await h.api('POST', `/api/videos/${id}/markers`, { timeMs: 1500, label: 'Kick' });
+    await h.api('POST', `/api/videos/${id}/loops`, { name: 'A', startMs: 500, endMs: 1500 });
+    await h.api('POST', `/api/videos/${id}/thumbnail`, { timeMs: 1200 });
+    h.ctx.services.practice.write([other, id]);
+    const file = copyOf(h, 'Class');
+    const before = await detail(h, id);
+    const drive = join(h.base, 'volumes', 'Backup');
+    mkdirSync(drive, { recursive: true });
+    await h.api('PUT', '/api/backup/target', { path: drive });
+    await h.api('POST', '/api/backup/run');
+    const onDrive = join(drive, BACKUP_DIR_NAME, 'videos', id, 'video.mp4');
+    chmodSync(onDrive, 0o000);
+
+    const n = await harness({ startQueue: false });
+    await n.api('POST', '/api/backup/restore', { from: drive });
+    expect(await detail(n, id)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
+    await intoInbox(n, file);
+    expect(await detail(n, id)).toMatchObject({ status: 'processing', error: null });
+    n.startQueue();
+    await n.drain();
+    const after = await detail(n, id);
+    expect(after).toMatchObject({
+      status: 'ready',
+      error: null,
+      title: 'Swingout class',
+      notes: 'Frame',
+      tags: ['turns'],
+      practicePosition: 2,
+      durationMs: before.durationMs,
+      thumbTimeMs: before.thumbTimeMs,
+      previewStartMs: before.previewStartMs,
+      recordedAt: before.recordedAt,
+    });
+    expect(after.videoUrl).not.toBeNull();
+    expect(after.categories).toEqual(before.categories);
+    expect(after.markers).toMatchObject([{ timeMs: 1500, label: 'Kick' }]);
+    expect(after.loops).toMatchObject([{ name: 'A', startMs: 500, endMs: 1500 }]);
+    expect(await total(n)).toBe(2);
+    expect(existsSync(join(n.ctx.paths.originals, 'Class again.mp4'))).toBe(true);
+    expect((await originals(n))[0]).toMatchObject({
+      fileName: 'Class again.mp4',
+      videoId: id,
+      duplicateOf: null,
+      removable: true,
+    });
+  });
+
+  it('ADD-5.4, ADD-6.4: a video whose first shrinking failed takes the file too, and its failed job leaves the Queue', async () => {
+    const h = await harness();
+    const file = join(h.base, 'first.mp4');
+    await makeTestVideo(file, { tag: 'f' });
+    const spy = vi
+      .spyOn(h.ctx.adapters.media, 'transcode')
+      .mockRejectedValue(new Error('Disk full'));
+    const id = (await h.ctx.services.inbox.importFile(file))!;
+    await h.drain();
+    expect(await failed(h)).toHaveLength(1);
+    expect((await originals(h))[0]).toMatchObject({
+      removable: false,
+      usable: true,
+      missing: { videoId: id, title: 'first' },
+      videoStatus: 'error',
+    });
+    spy.mockRestore();
+    await intoInbox(h, copyOf(h, 'first'));
+    expect(await failed(h)).toEqual([]);
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ status: 'ready', error: null });
+    expect(await total(h)).toBe(1);
+  });
+
+  it('ADD-5.4, ADD-6.2, ADD-7.1: while the video has a job, the same file is a duplicate, kept until the video has its file', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    const file = copyOf(h, 'Class');
+    lose(h, id);
+    await h.ctx.services.queue.stop();
+    await intoInbox(h, file);
+    await intoInbox(h, file);
+    expect((await originals(h))[0]).toMatchObject({
+      videoId: null,
+      duplicateOf: id,
+      removable: false,
+      usable: false,
+      missing: null,
+    });
+    expect((await removeAll(h)).removed).toBe(0);
+    expect(h.trash.trashed).toEqual([]);
+    h.startQueue();
+    await h.drain();
+    expect((await originals(h)).map((o) => o.removable)).toEqual([true, true, true]);
+    expect((await removeAll(h)).removed).toBe(3);
+  });
+
+  it('ADD-5.5, ADD-6.2, ADD-6.4: when that shrinking fails, the video is as before and the original is kept and can be used again', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    const file = copyOf(h, 'Class');
+    await removeAll(h);
+    lose(h, id);
+    const spy = vi
+      .spyOn(h.ctx.adapters.media, 'transcode')
+      .mockRejectedValue(new Error('Disk full'));
+    await intoInbox(h, file);
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
+    expect((await failed(h))[0]!.error).toContain('Disk full');
+    const [o] = await originals(h);
+    expect(o).toMatchObject({ removable: false, usable: true, missing: { videoId: id } });
+    expect((await removeAll(h)).removed).toBe(0);
+    spy.mockRestore();
+    expect(await use(h, o!.id)).toEqual({ videoId: id });
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ status: 'ready', error: null });
+    expect((await originals(h))[0]).toMatchObject({ removable: true, usable: false });
+  });
+
+  it('ADD-5.6: a video in the trash gets its file back there, with the days it had left', async () => {
+    const h = await harness({ clock: 'fake' });
+    const id = await importTestVideo(h, 'Class');
+    const file = copyOf(h, 'Class');
+    lose(h, id);
+    await h.api('DELETE', `/api/videos/${id}`);
+    (h.clock as FakeClock).advanceMs(10 * 24 * 3600 * 1000);
+    await intoInbox(h, file);
+    await h.drain();
+    const [item] = await trash(h);
+    expect(item).toMatchObject({ videoId: id, daysLeft: 20 });
+    expect(await total(h)).toBe(0);
+    expect((await originals(h))[0]).toMatchObject({ videoId: id, inTrash: true, removable: true });
+    await h.api('POST', `/api/trash/${item!.id}/restore`);
+    expect(await detail(h, id)).toMatchObject({ status: 'ready', deletedAt: null });
+    expect((await originals(h))[0]).toMatchObject({ inTrash: false });
+  });
+
+  it('ADD-5.7, ADD-6.3: the original of a clip without its file, whose longer video is gone, is imported as a new video, once', async () => {
+    const h = await harness();
+    const { clip, file } = await orphanClip(h);
+    expect((await originals(h))[0]).toMatchObject({
+      removable: false,
+      usable: true,
+      missing: { videoId: clip },
+      videoStatus: 'error',
+    });
+    expect((await removeAll(h)).removed).toBe(0);
+    await intoInbox(h, file);
+    await h.drain();
+    const items = (await h.api<VideoPage>('GET', '/api/videos')).items;
+    expect(items).toHaveLength(2);
+    const again = items.find((v) => v.id !== clip)!;
+    expect(again).toMatchObject({ title: 'Long again', status: 'ready' });
+    expect(await detail(h, clip)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
+    // Once more: a duplicate of the new video. The old original isn't needed any more either.
+    await intoInbox(h, file);
+    expect(await total(h)).toBe(2);
+    const list = await originals(h);
+    expect(list[0]).toMatchObject({ duplicateOf: again.id, duplicateTitle: 'Long again' });
+    expect(list.map((o) => o.removable)).toEqual([true, true, true]);
+  });
+
+  it('ADD-5.7, ADD-7.1: while the longer video is in the trash with its file, its original is a duplicate', async () => {
+    const h = await harness();
+    const long = await importTestVideo(h, 'Long', { seconds: 4 });
+    const file = copyOf(h, 'Long');
+    await h.api('POST', `/api/videos/${long}/clips`, { parts: [{ startMs: 0, endMs: 2000 }] });
+    await h.drain();
+    lose(h, (await h.api<VideoPage>('GET', '/api/videos')).items[0]!.id);
+    await intoInbox(h, file);
+    expect((await originals(h))[0]).toMatchObject({ duplicateOf: long, removable: true });
+    expect(await total(h)).toBe(1);
+  });
+
+  it('ADD-6.2: the original of a video deleted for good can be removed', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    lose(h, id);
+    await h.api('DELETE', `/api/videos/${id}`);
+    expect((await removeAll(h)).removed).toBe(0);
+    await h.api('POST', '/api/trash/empty');
+    expect((await removeAll(h)).removed).toBe(1);
+  });
+
+  it('ADD-6.4: "Use this file" works for an original recorded as a duplicate before, and only while the video needs it', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    recordedBefore(h, 'Class');
+    const [fine] = await originals(h);
+    expect(fine).toMatchObject({ duplicateOf: id, removable: true, usable: false, missing: null });
+    await use(h, fine!.id, 409);
+    lose(h, id);
+    expect((await originals(h))[0]).toMatchObject({
+      removable: false,
+      usable: true,
+      missing: { videoId: id, title: 'Class' },
+      videoStatus: 'error',
+    });
+    await h.ctx.services.queue.stop();
+    expect(await use(h, fine!.id)).toEqual({ videoId: id });
+    await use(h, fine!.id, 409); // a second click
+    h.startQueue();
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ status: 'ready' });
+    expect(await originals(h)).toHaveLength(1);
+    expect((await originals(h))[0]).toMatchObject({ videoId: id, removable: true });
+    await use(h, 999, 404);
+  });
+
+  it('ADD-6.4: "Use this file" imports the longer video of a clip as a new one', async () => {
+    const h = await harness();
+    const { clip } = await orphanClip(h);
+    const [o] = await originals(h);
+    const { videoId } = await use(h, o!.id);
+    expect(videoId).not.toBe(clip);
+    await h.drain();
+    expect(await detail(h, videoId)).toMatchObject({ title: 'Long', status: 'ready' });
+    expect((await originals(h))[0]).toMatchObject({ videoId, duplicateOf: null, removable: true });
+    // The app still knows that the clip came from this file: with the new video gone too, it's kept again.
+    await h.api('DELETE', `/api/videos/${videoId}`);
+    await h.api('POST', '/api/trash/empty');
+    expect((await originals(h))[0]).toMatchObject({ removable: false, missing: { videoId: clip } });
+  });
+
+  it('ADD-6.4: an original whose own file is gone says so but has no button', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    lose(h, id);
+    rmSync(join(h.ctx.paths.originals, 'Class.mp4'));
+    const [o] = await originals(h);
+    expect(o).toMatchObject({ removable: false, usable: false, missing: { videoId: id } });
+    await use(h, o!.id, 409);
+  });
+});
+
+describe('the same from a phone', () => {
+  it('PHN-2.12, PHN-2.27: a file its video is missing is uploaded and goes back into that video', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    const file = copyOf(h, 'Class');
+    expect(await upload(h, file)).toMatchObject({ status: 'duplicate' });
+    lose(h, id);
+    expect(await upload(h, file)).toMatchObject({
+      status: 'imported',
+      videoId: id,
+      videoTitle: 'Class',
+      duplicateOf: null,
+    });
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ status: 'ready' });
+    expect(await total(h)).toBe(1);
+    expect(await upload(h, file)).toMatchObject({
+      status: 'duplicate',
+      duplicateOf: { videoId: id },
+    });
+  });
+
+  it('PHN-2.13, PHN-2.27: also when only the full hash knows the file', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    const file = copyOf(h, 'Class');
+    h.ctx.db.run("UPDATE originals SET quick_hash = NULL, removed_at = '2026-01-01T00:00:00.000Z'");
+    lose(h, id);
+    expect(await upload(h, file)).toMatchObject({ status: 'imported', videoId: id });
+  });
+
+  it('PHN-2.27: the longer video of a clip without its file is uploaded and becomes a new video', async () => {
+    const h = await harness();
+    const { clip, file } = await orphanClip(h);
+    const up = await upload(h, file);
+    expect(up).toMatchObject({ status: 'imported', videoTitle: 'IMG_1' });
+    expect(up.videoId).not.toBe(clip);
+    await h.drain();
+    expect(await total(h)).toBe(2);
+  });
+
+  it('PHN-2.27: a video in the trash gets its file from the phone and stays there', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    const file = copyOf(h, 'Class');
+    lose(h, id);
+    await h.api('DELETE', `/api/videos/${id}`);
+    expect(await upload(h, file)).toMatchObject({ status: 'imported', videoId: id });
+    await h.drain();
+    expect(await trash(h)).toHaveLength(1);
+    expect(await total(h)).toBe(0);
+  });
+});

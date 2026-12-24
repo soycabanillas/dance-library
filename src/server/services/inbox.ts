@@ -4,10 +4,11 @@ import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from '
 import { copyFile, open, rename, unlink } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import type { AppContext } from '../context.ts';
-import { errorMessage } from '../errors.ts';
+import { conflict, errorMessage, notFound } from '../errors.ts';
 import { fileStem } from '../domain/text.ts';
-import type { Original, VideoStatus } from '../../shared/types.ts';
+import type { Original } from '../../shared/types.ts';
 import type { TranscodePayload } from './processing.ts';
+import type { VideoRow } from './video-rows.ts';
 import { quickFingerprint } from '../../shared/fingerprint.ts';
 
 export const VIDEO_EXTENSIONS = new Set([
@@ -58,7 +59,7 @@ export async function quickHashFile(path: string): Promise<string> {
   }
 }
 
-/** Result of one import: a new video, or a duplicate of an earlier import (ADD-7). */
+/** Result of one import: the video it went into (new, or one without its file), or a duplicate (ADD-5.4, ADD-7). */
 export type ImportResult =
   { kind: 'imported'; videoId: string } | { kind: 'duplicate'; duplicateOf: string | null };
 
@@ -71,6 +72,16 @@ async function moveFile(from: string, to: string): Promise<void> {
     await unlink(from);
   }
 }
+
+/** What to do with a file, by its content. `none`: it was never imported. */
+type Destination =
+  | { kind: 'none' }
+  /** Its video has no file, and no job: the file goes back into it (ADD-5.4). */
+  | { kind: 'back'; video: VideoRow }
+  /** The longer video of a clip without its file, itself deleted for good: a new video again (ADD-5.7). */
+  | { kind: 'again'; clip: VideoRow }
+  /** `video` is null when it was deleted for good; `id` is then all that's left of it. */
+  | { kind: 'duplicate'; video: VideoRow | null; id: string | null };
 
 interface OriginalRow {
   id: number;
@@ -100,6 +111,56 @@ export function createInboxService(ctx: AppContext) {
     return p;
   }
 
+  /** Where the file with this content belongs, going by every time it was imported. */
+  function destination(hash: string): Destination {
+    const rows = ctx.db.all<Pick<OriginalRow, 'video_id' | 'duplicate_of'>>(
+      'SELECT video_id, duplicate_of FROM originals WHERE hash = ? ORDER BY id',
+      hash,
+    );
+    if (!rows.length) return { kind: 'none' };
+    const ids = [...new Set(rows.flatMap((r) => [r.video_id, r.duplicate_of]))].filter(
+      (id) => id !== null,
+    );
+    const video = ids.map((id) => ctx.services.videos.get(id)).find((v) => v !== undefined);
+    if (video) {
+      const lacksFile = video.kind === 'local' && !video.has_file && !hasJob(video.id);
+      return lacksFile ? { kind: 'back', video } : { kind: 'duplicate', video, id: video.id };
+    }
+    for (const id of ids) {
+      const clip = ctx.db.get<VideoRow>(
+        "SELECT * FROM videos WHERE parent_id = ? AND kind = 'local' AND has_file = 0",
+        id,
+      );
+      if (clip) return { kind: 'again', clip };
+    }
+    return { kind: 'duplicate', video: null, id: ids[0] ?? null };
+  }
+
+  const hasJob = (videoId: string) =>
+    !!ctx.db.get(
+      "SELECT 1 FROM jobs WHERE video_id = ? AND status IN ('queued', 'running', 'paused')",
+      videoId,
+    );
+
+  const newVideo = (name: string) =>
+    ctx.services.videos.create({
+      kind: 'local',
+      status: 'processing',
+      title: fileStem(name),
+      source_site: 'file',
+    });
+
+  /** Shrinks an original into its video. A video that lost its file keeps everything else (ADD-5.4). */
+  function shrinkInto(videoId: string, input: string): void {
+    // It takes the place of a job that failed, which can't be retried any more.
+    ctx.db.run("DELETE FROM jobs WHERE video_id = ? AND status = 'error'", videoId);
+    ctx.services.videos.patch(videoId, { status: 'processing', error: null });
+    ctx.services.queue.enqueue('transcode', videoId, {
+      input,
+      deleteInput: false,
+    } satisfies TranscodePayload);
+  }
+
   /**
    * Imports one file into the library (ADD-5…7), or records it as a duplicate. `name` is the file name to keep
    * (an upload's part file has its own name); `quickHash` skips recomputing the fingerprint (PHN-2).
@@ -114,14 +175,12 @@ export function createInboxService(ctx: AppContext) {
     const quick = opts.quickHash ?? (await quickHashFile(path));
     const ts = ctx.adapters.clock.now().toISOString();
     mkdirSync(ctx.paths.originals, { recursive: true });
-    const dup = ctx.db.get<{ video_id: string | null; duplicate_of: string | null }>(
-      'SELECT video_id, duplicate_of FROM originals WHERE hash = ? ORDER BY id LIMIT 1',
-      hash,
-    );
     const dest = uniquePath(ctx.paths.originals, name);
     await moveFile(path, dest);
-    if (dup) {
-      const duplicateOf = dup.video_id ?? dup.duplicate_of;
+    // Nothing waits from here on, so two copies that arrive together can't both go into the same video.
+    const to = destination(hash);
+    if (to.kind === 'duplicate') {
+      const duplicateOf = to.id;
       ctx.db.run(
         'INSERT INTO originals (path, file_name, size, hash, quick_hash, video_id, duplicate_of, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)',
         dest,
@@ -135,12 +194,7 @@ export function createInboxService(ctx: AppContext) {
       ctx.log.info({ file: name }, 'inbox: duplicate file');
       return { kind: 'duplicate', duplicateOf };
     }
-    const id = ctx.services.videos.create({
-      kind: 'local',
-      status: 'processing',
-      title: fileStem(name),
-      source_site: 'file',
-    });
+    const id = to.kind === 'back' ? to.video.id : newVideo(name);
     ctx.db.run(
       'INSERT INTO originals (path, file_name, size, hash, quick_hash, video_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       dest,
@@ -151,15 +205,15 @@ export function createInboxService(ctx: AppContext) {
       id,
       ts,
     );
-    ctx.services.queue.enqueue('transcode', id, {
-      input: dest,
-      deleteInput: false,
-    } satisfies TranscodePayload);
-    ctx.log.info({ file: name, videoId: id }, 'inbox: imported');
+    shrinkInto(id, dest);
+    ctx.log.info(
+      { file: name, videoId: id },
+      to.kind === 'back' ? 'inbox: a video gets its file back' : 'inbox: imported',
+    );
     return { kind: 'imported', videoId: id };
   }
 
-  /** Imports one file; returns the new video ID, or null when it is a duplicate (ADD-7). */
+  /** Imports one file; returns the ID of its video, or null when it is a duplicate (ADD-7). */
   async function importFile(path: string): Promise<string | null> {
     const r = await importFileAs(path);
     return r.kind === 'imported' ? r.videoId : null;
@@ -168,6 +222,48 @@ export function createInboxService(ctx: AppContext) {
   const service = {
     importFile,
     importFileAs,
+
+    /**
+     * The video that a file on a phone is a duplicate of, by its quick fingerprint; null when the file has to be
+     * uploaded: it's new, or a video is missing it (PHN-2.12, PHN-2.27).
+     */
+    duplicateByQuickHash(quickHash: string, size: number): { videoId: string | null } | null {
+      const found = ctx.db
+        .all<{ hash: string }>(
+          'SELECT hash FROM originals WHERE quick_hash = ? AND size = ? GROUP BY hash ORDER BY MIN(id)',
+          quickHash,
+          size,
+        )
+        .map((r) => destination(r.hash));
+      const [first] = found;
+      if (first?.kind !== 'duplicate' || found.some((d) => d.kind !== 'duplicate')) return null;
+      return { videoId: first.id };
+    },
+
+    /** "Use this file" (ADD-6.4): what putting this original in the Inbox again would do. Returns its video's ID. */
+    useOriginal(id: number): string {
+      const row = ctx.db.get<OriginalRow>(
+        'SELECT * FROM originals WHERE id = ? AND removed_at IS NULL',
+        id,
+      );
+      if (!row) throw notFound('Original');
+      if (!existsSync(row.path))
+        throw conflict('This original is no longer in the Originals folder');
+      const to = destination(row.hash);
+      if (to.kind !== 'back' && to.kind !== 'again')
+        throw conflict('No video is missing this file any more');
+      const videoId = to.kind === 'back' ? to.video.id : newVideo(row.file_name);
+      // The video it had stays on record: a clip cut from it may still have no file (ADD-6.3).
+      ctx.db.run(
+        'UPDATE originals SET video_id = ?, duplicate_of = NULLIF(COALESCE(video_id, duplicate_of), ?) WHERE id = ?',
+        videoId,
+        videoId,
+        id,
+      );
+      shrinkInto(videoId, row.path);
+      ctx.log.info({ file: row.file_name, videoId }, 'inbox: original used for its video');
+      return videoId;
+    },
 
     /**
      * Fills in the quick fingerprint of originals imported before phase 3 whose file is still in Originals
@@ -252,38 +348,39 @@ export function createInboxService(ctx: AppContext) {
       timer = null;
     },
 
+    /**
+     * The originals that weren't removed, newest first. One can be removed when its video has its file or was deleted
+     * for good, unless a clip cut from that one has no file (ADD-6.2, ADD-6.3).
+     */
     originals(): Original[] {
-      const rows = ctx.db.all<
-        OriginalRow & {
-          v_title: string | null;
-          v_status: VideoStatus | null;
-          v_has_file: number | null;
-          d_title: string | null;
-        }
-      >(
-        `SELECT o.*, v.title AS v_title, v.status AS v_status, v.has_file AS v_has_file, d.title AS d_title
-         FROM originals o LEFT JOIN videos v ON v.id = o.video_id LEFT JOIN videos d ON d.id = o.duplicate_of
-         WHERE o.removed_at IS NULL ORDER BY o.id DESC`,
+      const rows = ctx.db.all<OriginalRow>(
+        'SELECT * FROM originals WHERE removed_at IS NULL ORDER BY id DESC',
       );
-      return rows.map((r) => ({
-        id: r.id,
-        fileName: r.file_name,
-        size: r.size,
-        videoId: r.video_id,
-        videoTitle: r.v_title,
-        videoStatus: r.v_status,
-        duplicateOf: r.duplicate_of,
-        duplicateTitle: r.d_title,
-        createdAt: r.created_at,
-        removable:
-          r.video_id === null ||
-          r.v_status === null ||
-          r.v_has_file === 1 ||
-          r.v_status === 'ready',
-      }));
+      return rows.map((r) => {
+        const to = destination(r.hash);
+        const video = to.kind === 'back' || to.kind === 'duplicate' ? to.video : null;
+        const missing = to.kind === 'back' ? to.video : to.kind === 'again' ? to.clip : null;
+        const own = r.video_id !== null && (video === null || video.id === r.video_id);
+        const duplicateOf = own ? null : (video?.id ?? r.duplicate_of ?? r.video_id);
+        return {
+          id: r.id,
+          fileName: r.file_name,
+          size: r.size,
+          videoId: own ? r.video_id : null,
+          videoTitle: own ? (video?.title ?? null) : null,
+          videoStatus: (missing ?? video)?.status ?? null,
+          duplicateOf,
+          duplicateTitle: own ? null : (video?.title ?? null),
+          createdAt: r.created_at,
+          removable: to.kind === 'duplicate' && (video === null || video.has_file === 1),
+          missing: missing && { videoId: missing.id, title: missing.title },
+          usable: missing !== null && existsSync(r.path),
+          inTrash: !!(missing ?? video)?.deleted_at,
+        };
+      });
     },
 
-    /** "Confirm & remove originals" (ADD-6): ready or duplicate originals go to the Mac Trash. */
+    /** "Confirm & remove originals" (ADD-6): the removable ones go to the Mac Trash. */
     async removeOriginals(ids: number[] | 'all'): Promise<number> {
       const candidates = service
         .originals()

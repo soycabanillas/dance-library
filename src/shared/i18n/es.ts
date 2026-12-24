@@ -126,12 +126,15 @@ export const es: Record<MessageKey, string> = {
   'inbox.confirmAll': 'Confirmar y eliminar todos los originales',
   'inbox.confirmOne': 'Confirmar y eliminar el original',
   'inbox.confirmHelp':
-    'Los originales van a la Papelera del Mac. Solo se eliminan los que ya tienen el vídeo listo (o los duplicados).',
+    'Los originales van a la Papelera del Mac. Solo se eliminan los originales cuyo vídeo tiene su archivo.',
   'inbox.duplicate': 'Ya está en la biblioteca: {title}',
   'inbox.duplicateGone': 'Ya se añadió antes',
   'inbox.empty': 'No hay originales pendientes.',
   'inbox.removed': '{count} originales movidos a la Papelera',
   'inbox.waiting': 'Esperando a que termine la reducción',
+  'inbox.keptNoFile': 'Guardado: su vídeo no tiene archivo',
+  'inbox.useFile': 'Usar este archivo',
+  'inbox.inTrash': 'En la papelera',
 
   'video.details': 'Detalles',
   'video.title': 'Título',

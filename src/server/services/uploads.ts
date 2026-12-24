@@ -121,7 +121,8 @@ export function createUploadsService(ctx: AppContext) {
   const service = {
     /**
      * Starts an upload, or returns the unfinished one with the same size and fingerprint (resume after a reload).
-     * A file whose fingerprint matches an earlier import isn't uploaded at all: it comes back as a duplicate.
+     * A file whose fingerprint matches an earlier import isn't uploaded at all: it comes back as a duplicate, unless a
+     * video is missing that file (PHN-2.27).
      */
     async create(p: {
       name: string;
@@ -135,11 +136,7 @@ export function createUploadsService(ctx: AppContext) {
       const name = uploadFileName(p.name, p.type, VIDEO_EXTENSIONS);
       const ts = now().toISOString();
 
-      const dup = ctx.db.get<{ video_id: string | null; duplicate_of: string | null }>(
-        'SELECT video_id, duplicate_of FROM originals WHERE quick_hash = ? AND size = ? ORDER BY id LIMIT 1',
-        p.quickHash,
-        p.size,
-      );
+      const dup = ctx.services.inbox.duplicateByQuickHash(p.quickHash, p.size);
       if (dup) {
         const id = newUploadId();
         ctx.db.run(
@@ -148,7 +145,7 @@ export function createUploadsService(ctx: AppContext) {
           name,
           p.size,
           p.quickHash,
-          dup.video_id ?? dup.duplicate_of,
+          dup.videoId,
           ts,
           ts,
         );

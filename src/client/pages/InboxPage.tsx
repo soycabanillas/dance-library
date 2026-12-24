@@ -16,6 +16,14 @@ export function InboxPage() {
     showToast(t('inbox.removed', { count: r.removed }));
     await reload();
   };
+  const use = async (id: number) => {
+    try {
+      await api.useOriginal(id);
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+    await reload();
+  };
   return (
     <div data-testid="inbox-page">
       <h1>{t('inbox.title')}</h1>
@@ -52,7 +60,9 @@ export function InboxPage() {
                 <span className="grow">
                   <strong>{o.fileName}</strong> <span className="muted">{formatBytes(o.size)}</span>
                   <div style={{ fontSize: '0.85rem' }}>
-                    {o.videoId ? (
+                    {o.missing ? (
+                      <a href={href(`/video/${o.missing.videoId}`)}>{o.missing.title}</a>
+                    ) : o.videoId ? (
                       <a href={href(`/video/${o.videoId}`)}>{o.videoTitle ?? o.videoId}</a>
                     ) : o.duplicateOf ? (
                       <span className="warning" data-testid="duplicate-warning">
@@ -72,6 +82,12 @@ export function InboxPage() {
                     {o.videoStatus && o.videoStatus !== 'ready' && (
                       <span className="muted"> · {t(`status.${o.videoStatus}`)}</span>
                     )}
+                    {o.inTrash && <span className="muted"> · {t('inbox.inTrash')}</span>}
+                    {o.missing && (
+                      <div className="muted" data-testid="kept-no-file">
+                        {t('inbox.keptNoFile')}
+                      </div>
+                    )}
                   </div>
                 </span>
                 {o.removable ? (
@@ -82,8 +98,12 @@ export function InboxPage() {
                   >
                     {t('inbox.confirmOne')}
                   </button>
+                ) : o.usable ? (
+                  <button type="button" onClick={() => void use(o.id)} data-testid="use-file">
+                    {t('inbox.useFile')}
+                  </button>
                 ) : (
-                  <span className="muted">{t('inbox.waiting')}</span>
+                  !o.missing && <span className="muted">{t('inbox.waiting')}</span>
                 )}
               </li>
             ))}

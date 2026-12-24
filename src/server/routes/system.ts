@@ -65,6 +65,9 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (!b.all && !b.ids?.length) throw badRequest('Choose originals to remove');
     return { removed: await s().inbox.removeOriginals(b.all ? 'all' : (b.ids ?? [])) };
   });
+  app.post('/api/originals/:id/use', (req) => ({
+    videoId: s().inbox.useOriginal(numId.parse(req.params).id),
+  }));
   app.post('/api/inbox/scan', async () => ({ imported: await s().inbox.scanOnce() }));
 
   // Settings (SHR-5, LNG-1, ADD-5)

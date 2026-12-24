@@ -191,10 +191,7 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | ADD-1.2   | Bug #23: the playlist's count shows on the Queue page as untranslated text                                                                                      |
 | ADD-4.1   | Later: #29: the Queue page showing each job's type, video, status and progress (the API is tested)                                                              |
 | ADD-4.5   | Bug #27: after a network job that isn't a download, the next waits at most 2 s, not the spacing; Later: #29: the random extra being at most half the spacing    |
-| ADD-5     | In progress (claude/goofy-lewin-3f643d)                                                                                                                         |
-| ADD-6     | In progress (claude/goofy-lewin-3f643d)                                                                                                                         |
 | ADD-6.1   | Later: #29: the Inbox page linking each original to its video (the API's listing is tested)                                                                     |
-| ADD-7     | In progress (claude/goofy-lewin-3f643d)                                                                                                                         |
 | ADD-7.1   | Later: #29: the words "Already in library" on the Inbox page (the API's flag is tested)                                                                         |
 | ADD-7.2   | Later: #29: the words "Already in library" in the Add result (the API's result is tested)                                                                       |
 | ADD-8.1   | Bug #27: a video added with a teacher or a collection's pre-fill (COL-7, COL-8) gets category values                                                            |
@@ -305,7 +302,6 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | PHN-1.4   | Later: #19: typing the address in Settings › Phones, and the account then left empty                                                                            |
 | PHN-1.7   | Later: #19: the panel's forwarding line and "Tailscale isn't installed on this Mac" (the API is tested)                                                         |
 | PHN-1.8   | Later: #19: the fixed places the CLI is looked for                                                                                                              |
-| PHN-2     | In progress (claude/goofy-lewin-3f643d)                                                                                                                         |
 | PHN-2.1   | Later: #19: menu › Upload, and picking several videos                                                                                                           |
 | PHN-2.2   | Later: #19: each file's size, progress bar, percent and MB sent                                                                                                 |
 | PHN-2.3   | Later: #19: the status labels as shown                                                                                                                          |

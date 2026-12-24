@@ -1,10 +1,10 @@
 // Phone upload (PHN-2) in every project: Chrome, WebKit, iPhone and Pixel emulation. The e2e server asks for 64 KiB
 // chunks, so a few-second test video spans several and the connection can drop in the middle.
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { makeTestVideo } from '../../src/server/adapters/fakes/test-media.ts';
 import type { VideoPage } from '../../src/shared/types.ts';
-import { unique } from './helpers.ts';
+import { expectNoHorizontalScroll, unique, waitForQueue } from './helpers.ts';
 
 const CHUNK = 64 * 1024;
 
@@ -174,4 +174,48 @@ test('PHN-2.5, PHN-2.19: Cancel stops an upload and a failed one can be retried'
     timeout: 60_000,
   });
   expect(calls.find((c) => c.method === 'PATCH')?.offset).toBe(0);
+});
+
+test('ADD-5, ADD-6, PHN-2.27: an original whose video has no file is kept, can be used again, and is uploaded from a phone', async ({
+  page,
+  request,
+}, info) => {
+  // Not a video, so its shrinking fails and its video stays without a file.
+  const name = unique('nofile');
+  const file = info.outputPath(`${name}.mp4`);
+  writeFileSync(file, `${name} is not a video`);
+  await page.goto('/#/upload');
+  await page.getByTestId('upload-input').setInputFiles(file);
+  const item = page.getByTestId('upload-item');
+  await expect(item).toHaveAttribute('data-state', 'added');
+  const href = await item.getByTestId('upload-video').getAttribute('href');
+  await waitForQueue(request);
+
+  await page.goto('/#/inbox');
+  const row = page.getByTestId('original').filter({ hasText: `${name}.mp4` });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByTestId('kept-no-file')).toHaveText('Kept: its video has no file');
+  await expect(row.getByRole('link', { name })).toHaveAttribute('href', href!);
+  await expect(row).toContainText('Error');
+  await expect(row.getByTestId('confirm-one')).toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+  const used = page.waitForResponse((r) => /\/api\/originals\/\d+\/use$/.test(r.url()));
+  await row.getByTestId('use-file').click();
+  expect((await used).status()).toBe(200);
+  await waitForQueue(request);
+  await expect(row.getByTestId('use-file')).toBeVisible();
+
+  // From the phone again: not "Already in library", because the video still has no file. It goes into the same one.
+  await page.goto('/#/upload');
+  await page.getByTestId('upload-input').setInputFiles(file);
+  const again = page.getByTestId('upload-item').last();
+  await expect(again).toHaveAttribute('data-state', 'added');
+  await expect(again.getByTestId('upload-video')).toHaveAttribute('href', href!);
+  await waitForQueue(request);
+
+  // In the trash, the Inbox page says so.
+  await request.delete(`/api/videos/${href!.split('/').at(-1)}`);
+  await page.goto('/#/inbox');
+  await expect(row).toHaveCount(2);
+  await expect(row.first()).toContainText('In the trash');
 });

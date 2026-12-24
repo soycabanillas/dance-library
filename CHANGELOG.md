@@ -3,6 +3,19 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.6.0] - 2026-12-24
+
+### Changed
+
+- When a video has lost its file (a restore couldn't read it, or its shrinking failed), putting its original in the Inbox
+  again, or uploading it from a phone, gives the file back to that same video, with its details, markers and loops. Until
+  now it was taken for a duplicate and the video stayed without its file. A video in the trash gets its file back too and
+  stays there (ADD-5, ADD-7, PHN-2).
+- The Inbox page no longer offers to remove an original whose video has no file. It says "Kept: its video has no file",
+  and "Use this file" gives the file to that video (ADD-6).
+- If a clip has no file and the longer video it was cut from was deleted for good, the longer video's file is imported as
+  a new video, so you can cut the clip again (ADD-5).
+
 ## [1.5.0] - 2026-12-23
 
 ### Changed

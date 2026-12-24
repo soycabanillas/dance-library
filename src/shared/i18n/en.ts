@@ -125,12 +125,15 @@ export const en = {
   'inbox.confirmAll': 'Confirm & remove all originals',
   'inbox.confirmOne': 'Confirm & remove original',
   'inbox.confirmHelp':
-    'Originals go to the Mac Trash. Only originals whose video is ready (or duplicates) are removed.',
+    'Originals go to the Mac Trash. Only originals whose video has its file are removed.',
   'inbox.duplicate': 'Already in library: {title}',
   'inbox.duplicateGone': 'Already added before',
   'inbox.empty': 'No originals waiting.',
   'inbox.removed': '{count} originals moved to the Trash',
   'inbox.waiting': 'Waiting for shrinking to finish',
+  'inbox.keptNoFile': 'Kept: its video has no file',
+  'inbox.useFile': 'Use this file',
+  'inbox.inTrash': 'In the trash',
 
   'video.details': 'Details',
   'video.title': 'Title',
