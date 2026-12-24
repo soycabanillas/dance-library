@@ -15,6 +15,7 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
   and "Use this file" gives the file to that video (ADD-6).
 - If a clip has no file and the longer video it was cut from was deleted for good, the longer video's file is imported as
   a new video, so you can cut the clip again; "Use this file" does the same (ADD-5, ADD-6).
+- If a file can't be taken in (for example, the Mac's disk is full), it stays in the Inbox and is tried again (ADD-5).
 
 ## [1.5.0] - 2026-12-23
 

@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -376,7 +377,7 @@ describe('the original of a video without its file', () => {
     expect((await removeAll(h)).removed).toBe(0);
   });
 
-  it('ADD-6.4: another file that took the place of a missing original is never used for its video', async () => {
+  it('ADD-6.4, ADD-6.6: another file that took the place of a missing original is never used for its video', async () => {
     const h = await harness();
     const id = await importTestVideo(h, 'Class');
     lose(h, id);
@@ -391,7 +392,7 @@ describe('the original of a video without its file', () => {
     expect(await detail(h, id)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
   });
 
-  it('ADD-6.2: a new file never takes the place of an original that is not there, and removing one never removes the file of another', async () => {
+  it('ADD-6.5: a new file never takes the place of an original that is not there, and removing one never removes the file of another', async () => {
     const h = await harness();
     const id = await importTestVideo(h, 'Class');
     const place = join(h.ctx.paths.originals, 'Class.mp4');
@@ -410,6 +411,119 @@ describe('the original of a video without its file', () => {
     expect(h.trash.trashed).toEqual([]);
     expect(await originals(h)).toMatchObject([{ videoId: other, usable: true }]);
     expect(await detail(h, id)).toMatchObject({ status: 'ready' });
+  });
+
+  it('ADD-5.7, ADD-6.2, ADD-7.1: what a failed cut leaves behind does not count as a clip without its file', async () => {
+    const h = await harness();
+    const long = await importTestVideo(h, 'Long', { seconds: 4 });
+    const file = copyOf(h, 'Long');
+    const spy = vi.spyOn(h.ctx.adapters.media, 'cut').mockRejectedValueOnce(new Error('Disk full'));
+    await h.api('POST', `/api/videos/${long}/clips`, { parts: [{ startMs: 1000, endMs: 3000 }] });
+    await h.drain();
+    const [job] = await failed(h);
+    await h.api('POST', `/api/jobs/${job!.id}/retry`);
+    await h.drain();
+    expect(spy).toHaveBeenCalledTimes(2);
+    await h.api('POST', '/api/trash/empty');
+    // The clip has its file, and the first try left a video that never had one.
+    const files = h.ctx.db.all('SELECT has_file, file_missing FROM videos ORDER BY has_file');
+    expect(files).toEqual([
+      { has_file: 0, file_missing: 0 },
+      { has_file: 1, file_missing: 0 },
+    ]);
+    expect(await originals(h)).toMatchObject([{ removable: true, missing: null }]);
+    expect(await upload(h, file)).toMatchObject({ status: 'duplicate' });
+    await intoInbox(h, file);
+    expect((await originals(h))[0]).toMatchObject({ duplicateOf: long, removable: true });
+  });
+
+  it('ADD-6.2, ADD-6.4: an original in a folder the app cannot enter has no button, and the others work', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    await importTestVideo(h, 'Other');
+    lose(h, id);
+    const closed = join(h.base, 'closed');
+    mkdirSync(closed);
+    h.ctx.db.run('UPDATE originals SET path = ? WHERE video_id = ?', join(closed, 'x.mp4'), id);
+    chmodSync(closed, 0o000);
+    try {
+      expect(await originals(h)).toMatchObject([
+        { removable: true },
+        { removable: false, usable: false, missing: { videoId: id } },
+      ]);
+      const [, o] = await originals(h);
+      await use(h, o!.id, 409);
+      expect((await removeAll(h)).removed).toBe(1);
+    } finally {
+      chmodSync(closed, 0o755);
+    }
+  });
+
+  it('ADD-6.6: when "Use this file" fails, the video and the original stay as they were', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    lose(h, id);
+    const jobs = () => h.ctx.db.all('SELECT * FROM jobs ORDER BY id');
+    h.ctx.db.run("UPDATE jobs SET status = 'error', error = 'Disk full' WHERE video_id = ?", id);
+    const [o] = await originals(h);
+    const before = { video: await detail(h, id), jobs: jobs() };
+    const disk = vi.spyOn(h.ctx.services.sidecars, 'write').mockImplementation(() => {
+      throw new Error('ENOSPC: no space left on device');
+    });
+    await use(h, o!.id, 500);
+    disk.mockRestore();
+    expect({ video: await detail(h, id), jobs: jobs() }).toEqual(before);
+    expect(await originals(h)).toEqual([o]);
+    expect(await use(h, o!.id)).toEqual({ videoId: id });
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ status: 'ready' });
+
+    // The same when it would add a video, for a clip.
+    const c = await harness();
+    await orphanClip(c);
+    const [long] = await originals(c);
+    const folders = readdirSync(c.ctx.paths.videos);
+    const spy = vi.spyOn(c.ctx.services.queue, 'enqueue').mockImplementation(() => {
+      throw new Error('database or disk is full');
+    });
+    await use(c, long!.id, 500);
+    spy.mockRestore();
+    expect(await total(c)).toBe(1);
+    expect(await originals(c)).toEqual([long]);
+    expect(readdirSync(c.ctx.paths.videos)).toEqual(folders);
+  });
+
+  it('ADD-5.8: a file that cannot be taken in is in the Inbox again, and goes in later', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Class');
+    const file = copyOf(h, 'Class');
+    const fresh = join(h.base, 'New one.mp4');
+    await makeTestVideo(fresh, { seconds: 3, tag: 'new' });
+    lose(h, id);
+    const inbox = h.ctx.services.settings.inboxPath();
+    mkdirSync(inbox, { recursive: true });
+    copyFileSync(file, join(inbox, 'Class again.mp4'));
+    copyFileSync(fresh, join(inbox, 'New one.mp4'));
+    const list = await originals(h);
+    const folders = readdirSync(h.ctx.paths.videos);
+    const spy = vi.spyOn(h.ctx.services.queue, 'enqueue').mockImplementation(() => {
+      throw new Error('database or disk is full');
+    });
+    await h.ctx.services.inbox.scanOnce();
+    expect(await h.ctx.services.inbox.scanOnce()).toBe(0);
+    spy.mockRestore();
+    expect(readdirSync(inbox).sort()).toEqual(['Class again.mp4', 'New one.mp4']);
+    expect(readdirSync(h.ctx.paths.originals)).toEqual(['Class.mp4']);
+    expect(await originals(h)).toEqual(list);
+    expect(await total(h)).toBe(1);
+    expect(readdirSync(h.ctx.paths.videos)).toEqual(folders);
+    expect(await detail(h, id)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
+    await h.ctx.services.inbox.scanOnce();
+    expect(await h.ctx.services.inbox.scanOnce()).toBe(2);
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ status: 'ready' });
+    expect(await total(h)).toBe(2);
+    expect(readdirSync(inbox)).toEqual([]);
   });
 
   it('ADD-6.4: an original whose own file is gone says so but has no button', async () => {

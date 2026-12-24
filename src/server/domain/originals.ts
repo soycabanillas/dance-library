@@ -3,7 +3,7 @@
 
 /** What the library knows about a file's content. */
 export interface KnownFile<V> {
-  /** The IDs of every video it was imported into or was a duplicate of, oldest first. Empty: never imported. */
+  /** The IDs of every video it was imported into or was a duplicate of, in no particular order. Empty: never imported. */
   ids: string[];
   /** The one of them that still exists, also in the trash. */
   video: V | null;

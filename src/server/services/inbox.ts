@@ -1,10 +1,11 @@
 // Inbox folder import (ADD-5), originals kept until confirmed (ADD-6), duplicate warning by content hash (ADD-7).
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { copyFile, open, rename, unlink } from 'node:fs/promises';
-import { basename, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { conflict, errorMessage, notFound } from '../errors.ts';
+import { newVideoId } from '../paths.ts';
 import { destination, isRemovable, missingFor, type Destination } from '../domain/originals.ts';
 import { fileStem } from '../domain/text.ts';
 import type { Original } from '../../shared/types.ts';
@@ -125,12 +126,13 @@ export function createInboxService(ctx: AppContext) {
         "SELECT 1 FROM jobs WHERE video_id = ? AND status IN ('queued', 'running', 'paused')",
         video.id,
       );
+    // Not every local video without its file has lost it: a cut that failed leaves one that never had any.
     const clip = video
       ? null
       : (ids
           .map((id) =>
             ctx.db.get<VideoRow>(
-              "SELECT * FROM videos WHERE parent_id = ? AND kind = 'local' AND has_file = 0",
+              "SELECT * FROM videos WHERE parent_id = ? AND kind = 'local' AND has_file = 0 AND file_missing = 1",
               id,
             ),
           )
@@ -140,26 +142,54 @@ export function createInboxService(ctx: AppContext) {
 
   /** Whether a file of the original's size is where it should be. Its content is only read before it's used. */
   function sameSize(o: Pick<OriginalRow, 'path' | 'size'>): boolean {
-    return statSync(o.path, { throwIfNoEntry: false })?.size === o.size;
+    try {
+      return statSync(o.path).size === o.size;
+    } catch {
+      return false; // not there, or in a folder the app can't enter
+    }
   }
 
-  const newVideo = (name: string) =>
-    ctx.services.videos.create({
-      kind: 'local',
-      status: 'processing',
-      title: fileStem(name),
-      source_site: 'file',
-    });
-
-  /** Shrinks an original into its video. A video that lost its file keeps everything else (ADD-5.4). */
-  function shrinkInto(videoId: string, input: string): void {
-    // It takes the place of a job that failed, which can't be retried any more.
-    ctx.db.run("DELETE FROM jobs WHERE video_id = ? AND status = 'error'", videoId);
-    ctx.services.videos.patch(videoId, { status: 'processing', error: null });
-    ctx.services.queue.enqueue('transcode', videoId, {
-      input,
-      deleteInput: false,
-    } satisfies TranscodePayload);
+  /**
+   * Shrinks an original into the video it belongs to, or into a new one, and returns that video's ID. `record` writes the
+   * original's row. All of it happens or nothing does (ADD-5.8, ADD-6.6). A video that lost its file keeps everything
+   * else (ADD-5.4).
+   */
+  function shrinkInto(
+    to: Destination<VideoRow>,
+    file: { name: string; path: string },
+    record: (videoId: string) => void,
+  ): string {
+    const back = to.kind === 'back' ? to.video.id : null;
+    const videoId = back ?? newVideoId();
+    try {
+      ctx.db.tx(() => {
+        if (!back)
+          ctx.services.videos.create(
+            {
+              kind: 'local',
+              status: 'processing',
+              title: fileStem(file.name),
+              source_site: 'file',
+            },
+            videoId,
+          );
+        record(videoId);
+        if (back) {
+          // The file takes the place of a job that failed, which can't be retried any more.
+          ctx.db.run("DELETE FROM jobs WHERE video_id = ? AND status = 'error'", back);
+          ctx.services.videos.patch(back, { status: 'processing', error: null });
+        }
+        ctx.services.queue.enqueue('transcode', videoId, {
+          input: file.path,
+          deleteInput: false,
+        } satisfies TranscodePayload);
+      });
+    } catch (e) {
+      // The new video's folder, with only its video.json.
+      if (!back) rmSync(ctx.paths.videoDir(videoId), { recursive: true, force: true });
+      throw e;
+    }
+    return videoId;
   }
 
   /**
@@ -178,40 +208,42 @@ export function createInboxService(ctx: AppContext) {
     mkdirSync(ctx.paths.originals, { recursive: true });
     const dest = uniquePath(ctx.paths.originals, name);
     await moveFile(path, dest);
-    // Nothing waits from here on, so two copies that arrive together can't both go into the same video.
-    const to = destinationOf(hash);
-    if (to.kind === 'duplicate') {
-      const duplicateOf = to.id;
-      ctx.db.run(
-        'INSERT INTO originals (path, file_name, size, hash, quick_hash, video_id, duplicate_of, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)',
-        dest,
-        name,
-        size,
-        hash,
-        quick,
-        duplicateOf,
-        ts,
+    try {
+      // Nothing waits from here on, so two copies that arrive together can't both go into the same video.
+      const to = destinationOf(hash);
+      const record = (videoId: string | null, duplicateOf: string | null) =>
+        ctx.db.run(
+          'INSERT INTO originals (path, file_name, size, hash, quick_hash, video_id, duplicate_of, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          dest,
+          name,
+          size,
+          hash,
+          quick,
+          videoId,
+          duplicateOf,
+          ts,
+        );
+      if (to.kind === 'duplicate') {
+        record(null, to.id);
+        ctx.log.info({ file: name }, 'inbox: duplicate file');
+        return { kind: 'duplicate', duplicateOf: to.id };
+      }
+      const videoId = shrinkInto(to, { name, path: dest }, (id) => record(id, null));
+      ctx.log.info(
+        { file: name, videoId },
+        to.kind === 'back' ? 'inbox: a video gets its file back' : 'inbox: imported',
       );
-      ctx.log.info({ file: name }, 'inbox: duplicate file');
-      return { kind: 'duplicate', duplicateOf };
+      return { kind: 'imported', videoId };
+    } catch (e) {
+      // It may be the only copy: it goes back where it was, to be tried again (ADD-5.8).
+      await moveFile(dest, uniquePath(dirname(path), basename(path))).catch((err: unknown) =>
+        ctx.log.error(
+          { file: name, err: errorMessage(err) },
+          'inbox: the file is still in Originals',
+        ),
+      );
+      throw e;
     }
-    const id = to.kind === 'back' ? to.video.id : newVideo(name);
-    ctx.db.run(
-      'INSERT INTO originals (path, file_name, size, hash, quick_hash, video_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      dest,
-      name,
-      size,
-      hash,
-      quick,
-      id,
-      ts,
-    );
-    shrinkInto(id, dest);
-    ctx.log.info(
-      { file: name, videoId: id },
-      to.kind === 'back' ? 'inbox: a video gets its file back' : 'inbox: imported',
-    );
-    return { kind: 'imported', videoId: id };
   }
 
   /** Imports one file; returns the ID of its video, or null when it is a duplicate (ADD-7). */
@@ -253,24 +285,22 @@ export function createInboxService(ctx: AppContext) {
       // Nothing waits from here on, so a second click finds the video busy.
       const to = destinationOf(row.hash);
       if (!find() || !missingFor(to)) throw conflict('No video is missing this file any more');
-      const videoId = to.kind === 'back' ? to.video.id : newVideo(row.file_name);
-      if (row.video_id !== videoId)
-        ctx.db.tx(() => {
-          // The videos it had before stay on record, as an original already removed: a clip cut from one of them may
-          // still need this file (ADD-6.3).
-          ctx.db.run(
-            `INSERT INTO originals (path, file_name, size, hash, quick_hash, video_id, duplicate_of, created_at, removed_at)
-             SELECT path, file_name, size, hash, quick_hash, video_id, duplicate_of, created_at, ? FROM originals WHERE id = ?`,
-            ctx.adapters.clock.now().toISOString(),
-            id,
-          );
-          ctx.db.run(
-            'UPDATE originals SET video_id = ?, duplicate_of = NULL WHERE id = ?',
-            videoId,
-            id,
-          );
-        });
-      shrinkInto(videoId, row.path);
+      const videoId = shrinkInto(to, { name: row.file_name, path: row.path }, (videoId) => {
+        if (row.video_id === videoId) return;
+        // The videos it had before stay on record, as an original already removed: a clip cut from one of them may
+        // still need this file (ADD-6.3).
+        ctx.db.run(
+          `INSERT INTO originals (path, file_name, size, hash, quick_hash, video_id, duplicate_of, created_at, removed_at)
+           SELECT path, file_name, size, hash, quick_hash, video_id, duplicate_of, created_at, ? FROM originals WHERE id = ?`,
+          ctx.adapters.clock.now().toISOString(),
+          id,
+        );
+        ctx.db.run(
+          'UPDATE originals SET video_id = ?, duplicate_of = NULL WHERE id = ?',
+          videoId,
+          id,
+        );
+      });
       ctx.log.info({ file: row.file_name, videoId }, 'inbox: original used for its video');
       return videoId;
     },
