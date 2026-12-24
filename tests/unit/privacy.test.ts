@@ -18,6 +18,7 @@ import {
   scanPage,
   scanText,
   SELF_FILES,
+  termsInNames,
 } from '../../scripts/lib/privacy.ts';
 
 const rules = (text: string, denylist: string[] = []) =>
@@ -460,6 +461,20 @@ describe('privacy patterns', () => {
         { file: `docs/…(${file.length})`, rule: 'private denylist', hint: 'term #1' },
       ]);
     expect(scanNames(['docs/some_one@gmail.com'])).toHaveLength(1);
+    // Also when the term has them, or the name has them encoded or as another dash.
+    const holds = (path: string, term: string) => scanNames([path], [term]).length;
+    for (const [path, term] of [
+      ['dance_club.md', 'dance-club'],
+      ['dance club.md', 'dance-club'],
+      ['foo-bar-baz', 'foo_bar_baz'],
+      ['lindy-friends.md', 'Lindy - Friends'],
+      ['Lindy%5FFriends', 'Lindy Friends'],
+      ['Lindy%2DFriends', 'Lindy Friends'],
+      ['Lindy–Friends.md', 'Lindy Friends'],
+    ] as const)
+      expect(holds(path, term), `${path}: ${term}`).toBe(1);
+    // A term of nothing but dashes isn't every name's.
+    expect(holds('docs/a b.md', '---')).toBe(0);
     expect(names('docs/some.one@gmail.com.txt')).toEqual([
       '  abc1234:docs/…(22) (file name)  email address  som…(22)',
     ]);
@@ -561,6 +576,14 @@ describe('refreshing the private denylist', () => {
       'Shag Drills',
       'studio-mac',
       'tail9f3c2a',
+    ]);
+  });
+
+  it("finds the terms the repository's file names already hold, as the check reads them", () => {
+    const paths = ['src/fakes/test-media.ts', 'docs/a.md'];
+    expect(termsInNames(paths, ['Test Media', 'Lindy Friends', 'fakes'])).toEqual([
+      'Test Media',
+      'fakes',
     ]);
   });
 

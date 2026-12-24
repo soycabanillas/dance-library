@@ -3,12 +3,13 @@
 // address and sign-in, and the Mac's and devices' Tailscale names (`tailscale status --json`, read only).
 //   npm run privacy:refresh            writes <git common dir>/info/privacy-denylist; prints counts, never the terms
 //   npm run privacy:refresh -- --show  also prints the terms skipped because the repository already contains them
-// The file stays outside the repository. Terms already in the tracked files are not added (they would block every
-// commit touching those lines): they are listed for a person to check, since they may be generic words or a leak.
+// The file stays outside the repository. Terms already in the tracked files or their names are not added (they would
+// block every commit touching those lines, and the check of the whole tree): they are listed for a person to check,
+// since they may be generic words or a leak.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { denylistTerms, mergeDenylist } from './lib/privacy.ts';
+import { denylistTerms, mergeDenylist, termsInNames } from './lib/privacy.ts';
 import { getJson, production, ROOT } from './lib/ops.ts';
 
 const SHOW = process.argv.includes('--show');
@@ -97,7 +98,10 @@ const texts = tracked
   .map((f) => join(ROOT, f))
   .filter((f) => existsSync(f))
   .map((f) => readFileSync(f).toString('utf8').toLowerCase());
-const inRepo = terms.filter((t) => texts.some((text) => text.includes(t.toLowerCase())));
+const inNames = termsInNames(tracked, terms);
+const inRepo = terms.filter(
+  (t) => inNames.includes(t) || texts.some((text) => text.includes(t.toLowerCase())),
+);
 const fresh = terms.filter((t) => !inRepo.includes(t));
 
 const file = join(

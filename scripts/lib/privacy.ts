@@ -208,15 +208,22 @@ export function scanLines(
 const lineReadings = (n: number, line: string) =>
   addressReadings(line).map((text) => ({ n, text }));
 
-/**
- * What a file's name holds: the whole path, as line 0. Names often have `-` or `_` for a space, so the private terms
- * are looked for with those as spaces too.
- */
+/** A term or a file's name with each run of spaces, `-` and `_` as one space: names often have those for a space. */
+const spaced = (text: string) => comparable(text).replace(/[ _-]+/g, ' ');
+
+/** What a file's name holds: the whole path, as line 0. The private terms are looked for as written and `spaced`. */
 function nameFindings(path: string, denylist: readonly string[]): Finding[] {
   const found = scanLines(path, lineReadings(0, path), denylist);
-  const spaced = scanLines(path, lineReadings(0, path.replace(/[\s_-]+/g, ' ')), denylist);
-  const isNew = (f: Finding) => !found.some((g) => g.rule === f.rule && g.hint === f.hint);
-  return [...found, ...spaced.filter((f) => f.rule === 'private denylist' && isNew(f))];
+  const readings = addressReadings(path).map((text) => spaced(` ${text} `));
+  denylist.forEach((term, i) => {
+    const hint = `term #${i + 1}`;
+    const words = spaced(term);
+    // A term of nothing but dashes would be in every name.
+    if (words.trim() === '' || found.some((f) => f.hint === hint)) return;
+    if (readings.some((text) => text.includes(words)))
+      found.push({ file: path, line: 0, rule: 'private denylist', hint });
+  });
+  return found;
 }
 
 /**
@@ -582,6 +589,12 @@ export function denylistTerms(candidates: readonly (string | null | undefined)[]
   }
   return [...out.values()].sort((a, b) => a.localeCompare(b));
 }
+
+/** The terms that the names of these files hold, as the check reads them: with these it would refuse the repository. */
+export const termsInNames = (paths: readonly string[], terms: readonly string[]): string[] =>
+  terms.filter((term) =>
+    paths.some((path) => nameFindings(path, [term]).some((f) => f.rule === 'private denylist')),
+  );
 
 /** Replaces the refreshed block of the denylist file with `terms`, keeping every line you wrote yourself. */
 export function mergeDenylist(existing: string, terms: readonly string[]): string {
