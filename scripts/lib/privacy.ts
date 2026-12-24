@@ -8,9 +8,10 @@
 //   in `<git common dir>/info/privacy-denylist`, one term per line, `#` for comments.
 //
 // Each line is read as written and with its addresses decoded (`%C3%B3`, a query's `+`); a page also as shown. The
-// files' names are checked too.
+// names of the repository's files are checked too.
 //
-// Reports never print the matched text in full, nor a path that holds some, so CI logs don't repeat what they found.
+// Reports never print the matched text in full, nor a path of the repository that holds some, so CI logs don't repeat
+// what they found. The path of a page given by hand (`--file`, `--guide`) is printed as given.
 
 export interface Finding {
   file: string;
@@ -207,22 +208,33 @@ export function scanLines(
 const lineReadings = (n: number, line: string) =>
   addressReadings(line).map((text) => ({ n, text }));
 
-/** What a file's name holds: the whole path, as line 0. */
-const nameFindings = (path: string, denylist: readonly string[]) =>
-  scanLines(path, lineReadings(0, path), denylist);
+/**
+ * What a file's name holds: the whole path, as line 0. Names often have `-` or `_` for a space, so the private terms
+ * are looked for with those as spaces too.
+ */
+function nameFindings(path: string, denylist: readonly string[]): Finding[] {
+  const found = scanLines(path, lineReadings(0, path), denylist);
+  const spaced = scanLines(path, lineReadings(0, path.replace(/[\s_-]+/g, ' ')), denylist);
+  const isNew = (f: Finding) => !found.some((g) => g.rule === f.rule && g.hint === f.hint);
+  return [...found, ...spaced.filter((f) => f.rule === 'private denylist' && isNew(f))];
+}
 
 /**
  * A path as a report shows it: a folder's or file's name that holds a finding is masked (`docs/…(16)`), and the whole
- * path when the finding goes over a `/`.
+ * path when it holds one that no single name does (one that goes over a `/`).
  */
 function shownPath(path: string, denylist: readonly string[]): string {
-  const holds = (text: string) => nameFindings(text, denylist).length > 0;
-  if (!holds(path)) return path;
-  const masked = path
+  const kinds = (text: string) => nameFindings(text, denylist).map((f) => `${f.rule} ${f.hint}`);
+  const all = kinds(path);
+  if (all.length === 0) return path;
+  // Each name also as if a `?` came before it: after one, a `+` in the path is read as a space.
+  const names = path
     .split('/')
-    .map((name) => (holds(name) ? `…(${name.length})` : name))
-    .join('/');
-  return holds(masked) ? `…(${path.length})` : masked;
+    .map((name) => ({ name, found: [...kinds(name), ...kinds(`?${name}`)] }));
+  const inNames = new Set(names.flatMap((n) => n.found));
+  const masked = names.map((n) => (n.found.length ? `…(${n.name.length})` : n.name)).join('/');
+  const whole = all.some((kind) => !inNames.has(kind)) || kinds(masked).length > 0;
+  return whole ? `…(${path.length})` : masked;
 }
 
 /** Findings with their file as a report shows it, after `label`. */
@@ -448,20 +460,21 @@ const ESCAPES: Record<string, string> = {
 };
 
 /** A hunk's header: `@@ -3,2 +4 @@`; in a merge, one `@` more and one old range for each parent after the first. */
-const HUNK = /^(@@+)((?: -\d+(?:,\d+)?)+) \+(\d+)(?:,(\d+))? \1/;
+const HUNK = /^@(@+)(?: -\d+(?:,\d+)?)+ \+(\d+)(?:,\d+)? @\1/;
 
 /**
- * Scans the added lines of a unified diff (`git diff -U0`, `git show`, also of a merge). Lines of files in `SELF_FILES`
- * are skipped. A hunk ends where the counts in its header say, so an added line that looks like a file's header
- * (`+++ …`) is still a line. `label` prefixes the file name, for example with the commit it came from.
+ * Scans the added lines of git's unified diff (`git diff -U0`, `git show`, also of a merge). Lines of `SELF_FILES` are
+ * skipped. Every line of a hunk starts with `+`, `-`, a space or `\`, and git writes a `diff …` line before each
+ * file's header, so a hunk goes on until a line that starts otherwise: until then `+++ …` is an added line. The counts
+ * in its header aren't used: for some merges git writes a wrong one (`+3,18446744073709551615`). `label` prefixes the
+ * file name, for example with the commit it came from.
  */
 export function scanDiff(diff: string, denylist: readonly string[] = [], label = ''): Finding[] {
   const findings: Finding[] = [];
   let file = '';
   let n = 0;
-  /** The lines of the hunk still to come: of the new file, and of each parent. */
-  let added = 0;
-  let old: number[] = [];
+  /** In a hunk, the columns before each line's text: one for each parent. 0 outside a hunk. */
+  let columns = 0;
   let batch: { n: number; text: string }[] = [];
   const flush = () => {
     if (file && batch.length)
@@ -469,31 +482,22 @@ export function scanDiff(diff: string, denylist: readonly string[] = [], label =
     batch = [];
   };
   for (const line of diff.split('\n')) {
-    if (added > 0 || old.some((count) => count > 0)) {
-      if (line.startsWith('\\')) continue; // "\ No newline at end of file"
-      // One column for each parent: `-` is a line only that parent has, `+` one it lacks.
-      const columns = line.slice(0, old.length).padEnd(old.length);
-      const removed = columns.includes('-');
-      old = old.map((count, i) => (columns[i] === (removed ? '-' : ' ') ? count - 1 : count));
-      if (removed) continue;
-      added--;
-      if (columns.includes('+')) batch.push(...lineReadings(n, line.slice(old.length)));
+    // An empty line is one of context (`diff.suppressBlankEmpty`).
+    if (columns > 0 && /^(?:[-+ \\]|$)/.test(line)) {
+      const marks = line.slice(0, columns);
+      // `-` is a line the new file lacks; "\ No newline at end of file" is no line.
+      if (marks.includes('-') || marks.startsWith('\\')) continue;
+      if (marks.includes('+')) batch.push(...lineReadings(n, line.slice(columns)));
       n++;
       continue;
     }
-    if (line.startsWith('+++ ')) {
+    const hunk = HUNK.exec(line);
+    columns = hunk ? hunk[1]!.length : 0;
+    if (hunk) n = Number(hunk[2]);
+    else if (line.startsWith('+++ ')) {
       flush();
       file = headerPath(line);
-      continue;
     }
-    const hunk = HUNK.exec(line);
-    if (!hunk) continue;
-    old = hunk[2]!
-      .trim()
-      .split(' ')
-      .map((range) => Number(range.split(',')[1] ?? 1));
-    n = Number(hunk[3]);
-    added = Number(hunk[4] ?? 1);
   }
   flush();
   return findings;

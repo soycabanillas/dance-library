@@ -322,8 +322,9 @@ names, emails) and against a private list of your own terms kept outside the rep
 (`.git/info/privacy-denylist`, rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI runs the
 generic patterns on the whole tree. Every line is read as written and with its addresses decoded, as a browser reads
 them (`%C3%B3` is ó, and so is `%F3` in an older address; a `+` after a `?` is a space), so a name in an address pasted
-from the browser is found too. The names of files and folders are checked as well: of new and renamed files in the
-commit hook, of every tracked file in CI. The report masks the part of a path that holds what it found (`docs/…(16)`).
+from the browser is found too. The names of files and folders are checked as well, a `-` or `_` also as a space: of
+new and renamed files in the commit hook, of every tracked file in CI. The report masks the part of a path that holds
+what it found (`docs/…(16)`).
 
 **Private Claude pages** (artifacts) are another copy outside the Mac: the guide `docs/working-with-claude.md`, and
 the spec gate's mockups (`docs/mockups.md`). They follow the same rules. Before a page is created or updated, its

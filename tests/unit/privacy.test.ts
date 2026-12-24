@@ -342,7 +342,7 @@ describe('privacy patterns', () => {
     expect(SELF_FILES).toContain('scripts/lib/privacy.ts');
   });
 
-  it('takes +++ for a file header only outside a hunk, by the counts of the hunk', () => {
+  it('takes +++ for a file header only outside a hunk', () => {
     const terms = ['Lindy Friends'];
     const found = (...diff: string[]) =>
       scanDiff(diff.join('\n'), terms).map((f) => `${f.file}:${f.line}`);
@@ -364,11 +364,13 @@ describe('privacy patterns', () => {
         '\\ No newline at end of file',
         '+++ x',
         '\\ No newline at end of file',
+        'diff --git a/docs/gone.md b/docs/gone.md',
         '--- a/docs/gone.md',
         '+++ /dev/null',
         '@@ -1,2 +0,0 @@',
         '-Lindy Friends',
         '-++ b/docs/x.md',
+        'diff --git a/docs/b.md b/docs/b.md',
         '--- a/docs/b.md',
         '+++ b/docs/b.md',
         '@@ -1,0 +2 @@',
@@ -399,12 +401,30 @@ describe('privacy patterns', () => {
         '++++ Lindy Friends',
         '+ x',
         '++Lindy Friends',
+        'diff --cc docs/b.md',
         '--- a/docs/b.md',
         '+++ b/docs/b.md',
         '@@@ -1,0 -1,0 +1,1 @@@',
         '++Lindy Friends',
       ),
     ).toEqual(['docs/a.md:2', 'docs/a.md:4', 'docs/b.md:1']);
+    // A count git got wrong in a merge (-1, written without its sign) hides nothing after it.
+    expect(
+      found(
+        'diff --cc docs/a.md',
+        ...header,
+        '@@@ -3,0 -2,4 +3,18446744073709551615 @@@',
+        ' -old',
+        '@@@ -9,0 -9,0 +9,1 @@@',
+        '++Lindy Friends',
+        'diff --cc docs/b.md',
+        'new file mode 100644',
+        '--- /dev/null',
+        '+++ b/docs/b.md',
+        '@@@ -0,0 -0,0 +1,1 @@@',
+        '++Lindy Friends',
+      ),
+    ).toEqual(['docs/a.md:9', 'docs/b.md:1']);
   });
 
   it("checks files' names, and masks the part of a path that holds what it found", () => {
@@ -423,6 +443,23 @@ describe('privacy patterns', () => {
     expect(names('docs/one/two.md')).toEqual([
       '  abc1234:…(15) (file name)  private denylist  term #3',
     ]);
+    // The same when masking one part would leave the rest of a match, or another one, in sight.
+    const masked = (path: string, ...more: string[]) =>
+      new Set(scanNames([path], [...terms, ...more]).map((f) => f.file));
+    expect(masked('docs/sessionid=abcdefghij0123456789/klmnopqrst.txt')).toEqual(
+      new Set(['…(50)']),
+    );
+    expect(masked('Lindy Friends/Ana Secret.md', 'Lindy Friends/Ana Secret')).toEqual(
+      new Set(['…(27)']),
+    );
+    expect(masked('Canción?/Lindy+Friends.md')).toEqual(new Set(['…(8)/…(16)']));
+    expect(masked('Lindy Friends?/Lindy+Friends.md')).toEqual(new Set(['…(14)/…(16)']));
+    // A name often has a dash or a low line for a space.
+    for (const file of ['lindy-friends.md', 'the_lindy_friends.md', 'lindy_-_friends'])
+      expect(scanNames([`docs/${file}`], terms), file).toMatchObject([
+        { file: `docs/…(${file.length})`, rule: 'private denylist', hint: 'term #1' },
+      ]);
+    expect(scanNames(['docs/some_one@gmail.com'])).toHaveLength(1);
     expect(names('docs/some.one@gmail.com.txt')).toEqual([
       '  abc1234:docs/…(22) (file name)  email address  som…(22)',
     ]);
@@ -445,7 +482,7 @@ describe('privacy patterns', () => {
         const r = spawnSync('git', a, { cwd: d, encoding: 'utf8' });
         expect(r.status, r.stderr).toBe(0);
       };
-      const commit = () => git('commit', '-q', '--no-verify', '-m', 'x');
+      const commit = () => git('commit', '-q', '-m', 'x');
       const script = resolve('scripts/check-privacy.ts');
       /** The findings of a mode, without the commit they came from. */
       const check = (...a: string[]) => {

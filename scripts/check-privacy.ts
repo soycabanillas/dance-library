@@ -36,7 +36,7 @@ const git = (args: string[]) =>
     stdio: ['ignore', 'pipe', 'inherit'],
   });
 
-/** How a diff is asked for, whatever the user's git settings say: the paths in it start with `a/` and `b/`. */
+/** How a diff is asked for. The paths in it start with `a/` and `b/`, whatever the user's git settings say. */
 const DIFF = ['-U0', '--no-color', '--no-ext-diff', '--text', '--src-prefix=a/', '--dst-prefix=b/'];
 /** The names a change adds: new files, also empty or binary ones, and a renamed file's new name. */
 const NEW_NAMES = ['--name-only', '-z', '--no-renames', '--diff-filter=A'];
