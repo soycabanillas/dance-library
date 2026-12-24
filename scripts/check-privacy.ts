@@ -2,8 +2,8 @@
 //   npm run check:privacy                 every tracked file, with its name (CI runs this); a private term in a name is
 //                                         only noted
 //   npm run check:privacy -- --staged     only the lines being committed, and the names of new and renamed files (the
-//                                         pre-commit hook); a private term that the names in the last commit hold
-//                                         already is only noted
+//                                         pre-commit hook); a private term that the names in the last commit, or in a
+//                                         commit being merged, picked or reverted, hold already is only noted
 //   npm run check:privacy -- --history    the added lines and the names of new and renamed files of every commit
 //                                         reachable from the given refs (default: HEAD), with messages; a private term
 //                                         in a name is always a finding
@@ -48,6 +48,19 @@ const NEW_NAMES = ['--name-only', '-z', '--no-renames', '--diff-filter=A'];
 /** The paths in the output of a git command with `-z`, which quotes none. */
 const paths = (output: string) => output.split('\0').filter(Boolean);
 const isTerm = (f: Finding) => f.rule === PRIVATE;
+/**
+ * The names the repository has before the commit being made: the last commit's, and those of the commits it brings in.
+ * Git names these in a file while a merge (a line for each branch), a pick or a revert waits to be committed by hand; a
+ * revert brings back what was there before its commit. Not the index's names: it also has files only announced
+ * (`git add -N`). None before the first commit.
+ */
+function namesBefore(): string[] {
+  const file = git(['rev-parse', '--git-path', 'MERGE_HEAD']).trim();
+  const merged = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+  return ['HEAD', ...merged, 'CHERRY_PICK_HEAD', 'REVERT_HEAD^']
+    .filter((c) => spawnSync('git', ['rev-parse', '-q', '--verify', c]).status === 0)
+    .flatMap((c) => paths(git(['ls-tree', '-r', '-z', '--name-only', '--full-tree', c])));
+}
 
 const OPTIONS = ['--staged', '--history', '--file', '--guide'];
 // `--file=<f>` is `--file <f>`, and so for `--guide`.
@@ -95,12 +108,7 @@ let notes: Finding[] = [];
 let scanned: string;
 if (mode === 'staged') {
   const added = paths(git(['diff', '--cached', ...NEW_NAMES]));
-  // The last commit's names, not the index's: that one also has files only announced (`git add -N`). None before the
-  // first commit.
-  const born = spawnSync('git', ['rev-parse', '-q', '--verify', 'HEAD']).status === 0;
-  const before = born
-    ? paths(git(['ls-tree', '-r', '-z', '--name-only', '--full-tree', 'HEAD']))
-    : [];
+  const before = namesBefore();
   // A term that the repository's names hold already isn't refused: every new file in such a folder would be.
   const held = new Set(
     scanNames(before, denylist)

@@ -532,6 +532,80 @@ describe('privacy patterns', () => {
     expect(inDiff('"b/docs/a\\\\\\303\\261 b.md"\t')).toEqual(['docs/a\\ñ b.md']);
   });
 
+  // Runs git and the script many times: time to spare.
+  it('takes the names of a commit being merged, picked or reverted as names the repository has', () => {
+    const d = mkdtempSync(join(tmpdir(), 'dl-privacy-'));
+    try {
+      const git = (...a: string[]) => spawnSync('git', a, { cwd: d, encoding: 'utf8' });
+      const commit = (path: string) => {
+        mkdirSync(join(d, path, '..'), { recursive: true });
+        writeFileSync(join(d, path), path);
+        git('add', '-A');
+        expect(git('commit', '-q', '-m', 'x').status).toBe(0);
+      };
+      const staged = () => {
+        const script = resolve('scripts/check-privacy.ts');
+        const r = spawnSync(process.execPath, [script, '--staged'], { cwd: d, encoding: 'utf8' });
+        return { status: r.status, noted: /term #\d+/g.exec(r.stdout)?.[0] };
+      };
+      git('init', '-q', '-b', 'main');
+      git('config', 'user.name', 'x');
+      git('config', 'user.email', 'x@example.test');
+      commit('a.md');
+      git('branch', 'work');
+      git('branch', 'other');
+      commit('test-media/x.ts');
+      git('checkout', '-q', 'other');
+      commit('lindy-friends/x.ts');
+      git('checkout', '-q', 'work');
+      commit('b.md');
+      mkdirSync(join(d, '.git/info'), { recursive: true });
+      writeFileSync(join(d, '.git/info/privacy-denylist'), 'Test Media\nLindy Friends\nCanción\n');
+
+      git('merge', '-q', '--no-commit', '--no-ff', 'main');
+      expect(staged()).toEqual({ status: 0, noted: 'term #1' });
+      // A name added by hand in the merge is still new.
+      writeFileSync(join(d, 'Canción.md'), '');
+      git('add', '-A');
+      expect(staged().status).toBe(1);
+      git('rm', '-q', '-f', 'Canción.md');
+      git('merge', '--abort');
+
+      // Two branches at once.
+      git('merge', '-q', '--no-commit', '--no-ff', 'main', 'other');
+      expect(git('ls-files').stdout).toContain('lindy-friends/x.ts');
+      expect(staged().status).toBe(0);
+      git('reset', '-q', '--hard');
+
+      // A pick (or a rebase) that stops at a conflict and is committed by hand.
+      writeFileSync(join(d, 'c.md'), 'work');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'x');
+      git('checkout', '-q', 'main');
+      writeFileSync(join(d, 'c.md'), 'main');
+      commit('test-media/y.ts');
+      git('checkout', '-q', 'work');
+      expect(git('cherry-pick', 'main').status).toBe(1);
+      writeFileSync(join(d, 'c.md'), 'both');
+      git('add', '-A');
+      expect(staged()).toEqual({ status: 0, noted: 'term #1' });
+      git('cherry-pick', '--abort');
+
+      // The same of a revert, which brings back what its commit took away.
+      git('checkout', '-q', 'main');
+      git('rm', '-q', '-r', 'test-media');
+      commit('c.md');
+      writeFileSync(join(d, 'c.md'), 'later');
+      git('commit', '-q', '-a', '-m', 'x');
+      expect(git('revert', '--no-edit', 'HEAD~1').status).toBe(1);
+      git('add', '-A');
+      expect(git('ls-files').stdout).toContain('test-media/x.ts');
+      expect(staged()).toEqual({ status: 0, noted: 'term #1' });
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('notes each private term once, with how many more names hold it', () => {
     const names = ['src/test-media/a.ts', 'src/test-media/b.ts', 'src/lab.ts', 'src/lab/c.ts'];
     expect(formatNotes(scanNames(names, ['Test Media', 'lab', 'other'])).split('\n')).toEqual([
@@ -565,9 +639,9 @@ describe('privacy patterns', () => {
         expect(r.status, output).toBe(refused.length ? 1 : 0);
         // What a mask stands for, and where to look the name up.
         const masked = /…\(\d+\)[/ :]/.test(output.replace(/^In a path.*$/m, ''));
-        const where = a.includes('--history') ? 'git show --name-only' : 'git status';
+        const where = { '--history': 'git show --name-only', '--staged': 'git status' }[a[0] ?? ''];
         expect(output.includes('In a path')).toBe(masked);
-        if (a.length && masked) expect(output).toContain(where);
+        if (masked) expect(output).toContain(where ?? 'git ls-files');
         return { refused, notes };
       };
       const check = (...a: string[]) => {
