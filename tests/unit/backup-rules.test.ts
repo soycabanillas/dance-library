@@ -86,6 +86,14 @@ describe('backup rules', () => {
     expect(kept(true)).toEqual(['thumb.jpg', 'video.json']);
   });
 
+  it('BAK-6.14: any other file that a restore could not read stays too', () => {
+    expect([...filesToKeep(['video.json'], true, ['notes.pdf'])].sort()).toEqual([
+      'notes.pdf',
+      'thumb.jpg',
+      'video.json',
+    ]);
+  });
+
   it('BAK-5.2: warning after 7 days without a backup, or never backed up with videos', () => {
     expect(backupWarning(null, 0, now)).toBe(false);
     expect(backupWarning(null, 3, now)).toBe(true);

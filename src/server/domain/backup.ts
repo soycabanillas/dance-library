@@ -74,10 +74,14 @@ export function isBackedUpFile(name: string): boolean {
 /**
  * The files of a video that stay in the backup: the library's own (`files`), and the ones it's only missing, such as one
  * that a restore couldn't read (BAK-6.14). `givenUp`: the video was kept as a link, and its file and preview have left the
- * trash (BAK-6.3).
+ * trash (BAK-6.3). `missing`: what else a restore couldn't read.
  */
-export function filesToKeep(files: readonly string[], givenUp: boolean): Set<string> {
-  const keep = new Set([...files, 'thumb.jpg']);
+export function filesToKeep(
+  files: readonly string[],
+  givenUp: boolean,
+  missing: readonly string[] = [],
+): Set<string> {
+  const keep = new Set([...files, ...missing, 'thumb.jpg']);
   if (!givenUp) keep.add('video.mp4').add('preview.mp4');
   return keep;
 }

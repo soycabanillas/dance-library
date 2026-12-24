@@ -65,12 +65,12 @@
   the page. Those folders stay in the backup (BAK-6.4), also when this library had deleted those videos for good before
   the restore, and the app's log names them too. A `video.json` that the drive fails to read isn't a damaged one: the
   restore fails (BAK-4.11), because a later try may still read the video's details.
-- `BAK-4.13` **Given** a backup where the drive fails to read a `video.mp4`, a `thumb.jpg` or a `preview.mp4`, **when** I
-  restore, from the database or from the `video.json` files, **then** everything else is restored: the other videos, and
-  that video with its details, categories, tags, markers, loops and place in the practice list. A file that fails is read
-  a second time before it's given up, and no half-copied file stays in the library. A file of that video that is still in
-  the library's folder, because only the library's database was lost, is used instead and never removed; the app's log names the drive's
-  bad copy, and the next backup writes it again.
+- `BAK-4.13` **Given** a backup where the drive fails to read a `video.mp4`, a `thumb.jpg` or a `preview.mp4`, **when**
+  I restore, from the database or from the `video.json` files, **then** everything else is restored: the other videos,
+  and that video with its details, categories, tags, markers, loops and place in the practice list. A file that fails is
+  read a second time before it's given up, and no half-copied file stays in the library. A file of that video that is
+  still in the library's folder, because only the library's database was lost, is used instead and never removed; the
+  app's log names the drive's bad copy, and the next backup writes it again.
 - `BAK-4.14` It only counts as a file that can't be read if the drive still answers right after it: the backup's
   `backup-manifest.json` can be read and says the same as before. If it doesn't (the drive was unplugged), if the Mac
   can't write the copy (its disk is full), or if not one `video.mp4` of the backup can be copied, the restore fails and
@@ -83,10 +83,9 @@
 - `BAK-4.16` A video whose `video.mp4` couldn't be copied is in the library with the status "Error", and with its
   thumbnail if that one was copied. Its page says, where the video would play, that the backup drive couldn't read its
   file and that it's still in the backup, with a "Download" button there if the video has a link (not for a clip, whose
-  link is the whole original). A download that fails leaves the page like that, and the Queue says why; a new
-  download takes the place of the failed one there. Once downloaded,
-  it plays with the details, markers and loops it had. The library knows that the file is missing until it has one again,
-  also after another restore from any of its backups.
+  link is the whole original). A download that fails leaves the page like that, and the Queue says why; a new download
+  takes the place of the failed one there. Once downloaded, it plays with the details, markers and loops it had. The
+  library knows that the file is missing until it has one again, also after another restore from any of its backups.
 - `BAK-4.17` A thumbnail or a preview that couldn't be copied is made again from the video by itself, at the same moment
   of the video as before. A video that is a link only, or whose `video.mp4` is missing too, shows no picture instead.
   A file put back from the trash without its preview gets a new one too.
@@ -142,9 +141,10 @@
   and its date (when known), and the date of the one this library was restored from; that nothing was backed up, so it
   stays as it is; and that I can choose another drive or folder, or restore the newer one into an empty library.
 - `BAK-6.14` A backup never removes a file that the library is only missing: the `thumb.jpg` of any video, and its
-  `video.mp4` and `preview.mp4` unless I kept the video as a link only and they have left the trash (BAK-6.3). So a file
-  that a restore couldn't read (BAK-4.13) stays as it is in the backup, on every drive, until the library has that file
-  again (downloaded, or made again); only then does the next backup put the new one in its place, like any changed file
-  (BAK-2.1). What I delete still leaves the backup as before (BAK-6.2, BAK-6.3).
+  `video.mp4` and `preview.mp4` unless I kept the video as a link only and they have left the trash (BAK-6.3), and any
+  other file of its folder that a restore couldn't read. A file I put back from the trash that isn't there counts as
+  missing, not as deleted. So a file that a restore couldn't read (BAK-4.13) stays as it is in the backup, on every
+  drive, until the library has that file again (downloaded, or made again); only then does the next backup put the new
+  one in its place, like any changed file (BAK-2.1). What I delete still leaves the backup as before (BAK-6.2, BAK-6.3).
 - Note: "newer" goes by the dates the Mac wrote in the backups, until they are numbered (#65). A library restored with
   1.3.0 or 1.3.1 doesn't know which backup it came from, so BAK-6.12 starts with the first restore after this change.

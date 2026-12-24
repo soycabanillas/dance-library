@@ -262,6 +262,27 @@ export function createBackupService(ctx: AppContext) {
     result.copied++;
   }
 
+  /** Files the app doesn't make, such as one I put in a video's folder: their name is all that says they're missing. */
+  function rememberMissing(notCopied: Omit<NotCopiedFile, 'title'>[]): void {
+    const all = { ...settings().get('library.missingFiles') };
+    for (const { id, file } of notCopied)
+      if (!['video.mp4', 'preview.mp4', 'thumb.jpg'].includes(file))
+        all[id] = [...new Set([...(all[id] ?? []), file])];
+    settings().set('library.missingFiles', all);
+  }
+
+  /** The files of `rememberMissing` that the library still hasn't got. */
+  function stillMissing(): Record<string, string[]> {
+    const before = settings().get('library.missingFiles');
+    const now: Record<string, string[]> = {};
+    for (const [id, files] of Object.entries(before)) {
+      const left = files.filter((f) => !existsSync(join(ctx.paths.videoDir(id), f)));
+      if (left.length > 0) now[id] = left;
+    }
+    if (JSON.stringify(now) !== JSON.stringify(before)) settings().set('library.missingFiles', now);
+    return now;
+  }
+
   function syncVideos(root: string, fat32: boolean, result: BackupResult): void {
     const videosDir = join(root, 'videos');
     mkdirSync(videosDir, { recursive: true });
@@ -270,6 +291,7 @@ export function createBackupService(ctx: AppContext) {
     const givenUp = new Set(
       ctx.db.all<{ video_id: string }>('SELECT video_id FROM purged_files').map((r) => r.video_id),
     );
+    const missing = stillMissing();
     for (const id of ids) {
       if (!existsSync(ctx.paths.sidecar(id))) ctx.services.sidecars.write(id);
       const src = ctx.paths.videoDir(id);
@@ -283,7 +305,7 @@ export function createBackupService(ctx: AppContext) {
         else copyIfChanged(s, join(dest, f), fat32, result);
       }
       // Files the library gave up leave the backup, not the ones it's only missing (BAK-6.3, BAK-6.14).
-      const keep = filesToKeep(files, givenUp.has(id));
+      const keep = filesToKeep(files, givenUp.has(id), missing[id]);
       for (const f of readdirSync(dest)) {
         if (keep.has(f)) continue;
         rmSync(join(dest, f), { recursive: true, force: true });
@@ -468,6 +490,7 @@ export function createBackupService(ctx: AppContext) {
     const lost = missing('video.mp4');
     const noThumb = missing('thumb.jpg');
     const noPreview = missing('preview.mp4');
+    rememberMissing(notCopied);
     for (const id of lost)
       ctx.db.run(
         "UPDATE videos SET file_missing = 1, has_file = 0 WHERE id = ? AND kind = 'local'",
@@ -679,6 +702,9 @@ export function createBackupService(ctx: AppContext) {
           settleFiles(ids, notCopied);
           // This database may be the one that deleted them for good, before the restore. Now they stay in the backup.
           for (const id of leftOut) ctx.db.run('DELETE FROM purged_videos WHERE video_id = ?', id);
+          // Or that gave up a file which this backup still has (BAK-6.14).
+          for (const { id, file } of notCopied)
+            if (file !== 'thumb.jpg') ctx.db.run('DELETE FROM purged_files WHERE video_id = ?', id);
           writeSidecars();
         });
       }

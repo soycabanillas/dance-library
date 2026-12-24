@@ -695,6 +695,85 @@ describe('the next backups', () => {
     return { h, id, path, item };
   }
 
+  it('BAK-6.14: a file I put back that the restore could not read stays in the backup when an older one leaves the trash', async () => {
+    const { h, id, path } = await backedUpInTrash();
+    // Kept as a link only twice.
+    h.ctx.db.run(
+      `INSERT INTO trash_items (kind, video_id, title, reason, size, trashed_at)
+       SELECT kind, video_id, title, reason, size, trashed_at FROM trash_items WHERE video_id = ?`,
+      id,
+    );
+    await backup(h, path);
+    const repair = unreadable(inBackup(path, id, 'video.mp4'));
+    const n = await harness();
+    await restore(n, path);
+    const items = n.ctx.services.trash.list().map((x) => x.id);
+    expect(items).toHaveLength(2);
+    n.ctx.services.trash.restore(Math.max(...items));
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', error: FILE_NOT_RESTORED });
+    n.ctx.services.trash.emptyNow();
+    await backup(n, path);
+    repair();
+    expect(readFileSync(inBackup(path, id, 'video.mp4'), 'utf8')).toBe('video.mp4');
+  });
+
+  it('BAK-6.3, BAK-6.14: while the older file is still on this Mac, it can be put back instead', async () => {
+    const h = await harness();
+    const id = local(h, 'Twice', { source_url: URL });
+    const older = h.ctx.services.trash.trashFile(id);
+    writeFileSync(h.ctx.paths.videoFile(id), 'newer');
+    h.ctx.db.run(
+      "UPDATE videos SET kind = 'local', status = 'ready', has_file = 1 WHERE id = ?",
+      id,
+    );
+    const newer = h.ctx.services.trash.trashFile(id);
+    rmSync(h.ctx.paths.trashItemDir(newer), { recursive: true });
+    h.ctx.services.trash.restore(newer);
+    expect(await detail(h, id)).toMatchObject({ kind: 'linked', status: 'linked', error: null });
+    h.ctx.services.trash.restore(older);
+    expect(await detail(h, id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+  });
+
+  for (const method of ['database', 'sidecars'] as const)
+    it(`BAK-6.14: another file of a video's folder that a restore could not read stays in the backup (${method})`, async () => {
+      const h = await harness();
+      const id = local(h, 'Extra');
+      writeFileSync(join(h.ctx.paths.videoDir(id), 'notes.pdf'), 'steps');
+      const path = drive(h);
+      await backup(h, path);
+      if (method === 'sidecars') rmSync(join(root(path), 'library.sqlite'));
+      const repair = unreadable(inBackup(path, id, 'notes.pdf'));
+      const n = await harness();
+      expect((await restore(n, path)).notCopied).toEqual([
+        { id, title: 'Extra', file: 'notes.pdf' },
+      ]);
+      await backup(n, path);
+      expect((await backup(n, path)).removed).toBe(0);
+      repair();
+      expect(readFileSync(inBackup(path, id, 'notes.pdf'), 'utf8')).toBe('steps');
+      // Another restore, also from this backup, that can read it: then it's the library's again, and leaves with it.
+      const m = await harness();
+      expect((await restore(m, path)).notCopied).toBeUndefined();
+      await backup(m, path);
+      rmSync(join(m.ctx.paths.videoDir(id), 'notes.pdf'));
+      expect((await backup(m, path)).removed).toBe(1);
+      expect(existsSync(inBackup(path, id, 'notes.pdf'))).toBe(false);
+    });
+
+  it('BAK-6.14: a rebuild keeps an unreadable file in the backup, also when this library had given it up before', async () => {
+    const { id, path } = await backedUpInTrash();
+    const repair = unreadable(inBackup(path, id, 'video.mp4'));
+    rmSync(join(root(path), 'library.sqlite'));
+    const n = await harness();
+    n.ctx.db.run("INSERT INTO purged_files (video_id, purged_at) VALUES (?, '2026-01-01')", id);
+    const r = await restore(n, path);
+    expect(r).toMatchObject({ method: 'sidecars', notCopied: [{ id, file: 'video.mp4' }] });
+    await backup(n, path);
+    repair();
+    expect(existsSync(inBackup(path, id, 'video.mp4'))).toBe(true);
+  });
+
   it('BAK-4.11, BAK-4.13: a restore that fails leaves such a file of the library where it was', async () => {
     const { id, path } = await backedUpInTrash();
     // Put back from the trash after that backup. Then only the library's database was lost.
