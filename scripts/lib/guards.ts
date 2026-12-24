@@ -979,7 +979,7 @@ function resolveDir(cwd: string, home: string, to: string): string {
  * `(env gh pr merge)` and the end of `x=$(git fetch; gh pr merge)` both merge.
  */
 function withoutGroups(part: string): string {
-  const open: boolean[] = []; // whether each open parenthesis belongs to a substitution
+  const open: boolean[] = []; // for each open parenthesis, whether its `)` stays
   const out = part.split('');
   const ticks: number[] = [];
   let quote: '"' | "'" | null = null;
@@ -998,8 +998,9 @@ function withoutGroups(part: string): string {
         i++;
       }
     } else if (c === '(') {
-      open.push(false);
-      if (i === 0 || /[\s(]/.test(part[i - 1]!)) out[i] = ' '; // not `a=(…)` or `f()`
+      const group = i === 0 || /[\s(]/.test(part[i - 1]!); // not `a=(…)` or `f()`
+      if (group) out[i] = ' ';
+      open.push(!group);
     } else if (c === ')' && !open.pop()) out[i] = ' ';
   }
   if (ticks.length % 2 === 1) out[ticks.at(-1)!] = ' ';
@@ -1032,50 +1033,56 @@ function checkLine(command: string, ctx: BashContext): Verdict {
       if (v.decision === 'ask') result = v;
     }
   for (const raw of splitCommands(docs.text)) {
-    const part = withoutGroups(raw);
-    for (const sub of substitutions(part)) {
+    for (const sub of substitutions(raw)) {
       const v = checkLine(sub, { ...ctx, cwd, outerExpands: outer });
       if (v.decision === 'deny') return v;
       if (v.decision === 'ask') result = v;
     }
-    const ws = shellWords(part);
-    const p = program(ws.map((w) => w.text));
-    if (!p) continue;
-    const filled = new Set(ws.filter((w) => w.expands).map((w) => w.text));
-    const split = new Set(ws.filter((w) => w.splits).map((w) => w.text));
-    // `$CMD`, `eval $CMD`: the program's own name comes from the shell. (`"$HOME/bin/tool"` names `tool`.)
-    if (/[$`]/.test(p.name) && (outer || filled.has(p.word))) return deny(PROGRAM_UNSEEN);
-    if (p.stdin) return deny(SHELL_STDIN);
-    // A `cd` is followed as the part is written, brackets and all: which of them end a subshell, and its folder
-    // with it, can't be told from one part (docs/process.md § 11, note 5 › Limits).
-    const written = program(words(raw));
-    if (written?.name === 'cd' || written?.name === 'pushd') {
-      const to = written.args.find((a) => !a.startsWith('-'));
-      cwd = to === undefined ? ctx.home : resolveDir(cwd, ctx.home, to);
-      continue;
-    }
-    let v: Verdict = ALLOW;
-    if (p.name === 'git') {
-      const call = gitCall(p.args);
-      if (call) {
-        const dir = call.dir === null ? cwd : resolveDir(cwd, ctx.home, call.dir);
-        v = checkGit(call, ctx.branchAt(dir), () => ctx.remoteHasMain(dir));
+    // Each part is read as written, and again without the brackets that are no part of its words. The second
+    // reading only adds refusals and questions: stripping never lets through what the first one stops.
+    const bare = withoutGroups(raw);
+    for (const part of bare === raw ? [raw] : [raw, bare]) {
+      const ws = shellWords(part);
+      const p = program(ws.map((w) => w.text));
+      if (!p) continue;
+      const filled = new Set(ws.filter((w) => w.expands).map((w) => w.text));
+      const split = new Set(ws.filter((w) => w.splits).map((w) => w.text));
+      // `$CMD`, `eval $CMD`: the program's own name comes from the shell. (`"$HOME/bin/tool"` names `tool`.)
+      if (/[$`]/.test(p.name) && (outer || filled.has(p.word))) return deny(PROGRAM_UNSEEN);
+      if (p.stdin) return deny(SHELL_STDIN);
+      if (p.name === 'cd' || p.name === 'pushd') {
+        // Only as written: which bracket ends a subshell, and its folder with it, can't be told from one part
+        // (docs/process.md § 11, note 5 › Limits).
+        if (part === raw) {
+          const to = p.args.find((a) => !a.startsWith('-'));
+          cwd = to === undefined ? ctx.home : resolveDir(cwd, ctx.home, to);
+        }
+        continue;
       }
-    } else if (p.script !== undefined) {
-      v = checkLine(p.script, { ...ctx, cwd, outerExpands: outer || expands(part) });
-    } else if (p.name === 'gh') {
-      const dir = cwd;
-      const own = resolveDir(cwd, ctx.home, 'scripts/gh.sh');
-      v = checkGh(p.args, (selector) => ctx.prReady(dir, selector), {
-        viaGhSh: p.ghSh !== undefined && resolveDir(cwd, ctx.home, p.ghSh) === own,
-        setsRepo: /\bGH_REPO=/.test(command),
-        fills: (word) => outer || filled.has(word),
-        splits: (word) => outer || split.has(word),
-      });
+      let v: Verdict = ALLOW;
+      if (p.name === 'git') {
+        const call = gitCall(p.args);
+        if (call) {
+          const dir = call.dir === null ? cwd : resolveDir(cwd, ctx.home, call.dir);
+          v = checkGit(call, ctx.branchAt(dir), () => ctx.remoteHasMain(dir));
+        }
+      } else if (p.script !== undefined) {
+        v = checkLine(p.script, { ...ctx, cwd, outerExpands: outer || expands(part) });
+      } else if (p.name === 'gh') {
+        const dir = cwd;
+        const own = resolveDir(cwd, ctx.home, 'scripts/gh.sh');
+        v = checkGh(p.args, (selector) => ctx.prReady(dir, selector), {
+          viaGhSh: p.ghSh !== undefined && resolveDir(cwd, ctx.home, p.ghSh) === own,
+          setsRepo: /\bGH_REPO=/.test(command),
+          fills: (word) => outer || filled.has(word),
+          splits: (word) => outer || split.has(word),
+        });
+      }
+      if (v.decision === 'allow' && writesProtected(p.name, p.args, part))
+        v = deny(PROTECTED_REASON);
+      if (v.decision === 'deny') return v;
+      if (v.decision === 'ask') result = v;
     }
-    if (v.decision === 'allow' && writesProtected(p.name, p.args, part)) v = deny(PROTECTED_REASON);
-    if (v.decision === 'deny') return v;
-    if (v.decision === 'ask') result = v;
   }
   return result;
 }

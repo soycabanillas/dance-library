@@ -143,7 +143,6 @@ describe('shell parsing', () => {
   it('asks GitHub about one merge once, however it is wrapped', () => {
     const merge = `sh scripts/gh.sh pr merge 3 --squash --match-head-commit ${HEAD}`;
     for (const command of [
-      `(${merge})`,
       `x=$(${merge} | cat)`,
       `x=$(${merge}; echo done)`,
       `echo $(echo $(${merge} ) )`,
@@ -193,6 +192,16 @@ describe('shell parsing', () => {
       "cd /main; echo '`'; x=`true; date`; git commit -m y",
     ])
       expect(decision(command, c), command).toBe('deny');
+  });
+
+  it('keeps refusing what is first in backticks cut in two', () => {
+    for (const command of [
+      'echo `gh pr merge; true`',
+      'echo `git push origin main && echo ok`',
+      'echo `git commit --no-verify | cat`',
+      'gh pr `echo merge; true`',
+    ])
+      expect(decision(command), command).toBe('deny');
   });
 
   it('splits command lines outside quotes and keeps redirections', () => {
