@@ -1,10 +1,10 @@
-// Looks for personal data (docs/process.md § 10).
+// Looks for personal data (docs/process.md § 10). Every mode also reads addresses decoded (`%20`, a query's `+`).
 //   npm run check:privacy                 every tracked file (CI runs this)
 //   npm run check:privacy -- --staged     only the lines being committed (the pre-commit hook)
 //   npm run check:privacy -- --history    every commit reachable from the given refs (default: HEAD), with messages
 //   npm run check:privacy -- --file <f>…  the given files, tracked or not (a rendered page before it is published),
 //                                         also as a browser shows them (tags removed, `&amp;` and `%20`
-//                                         decoded, a line break read as a space);
+//                                         decoded, a line break read as a space, and as nothing in an address);
 //                                         `--file=<f>` works too. Another option, two modes, or a file name
 //                                         without --file stops it (exit 2).
 //   npm run check:privacy -- --guide <f>  the guide's private page: as --file, but a link may point to a file or folder

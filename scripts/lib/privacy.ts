@@ -7,6 +7,8 @@
 // - a private denylist of your own terms (collection names, usernames, the Mac's name), kept outside the repository
 //   in `<git common dir>/info/privacy-denylist`, one term per line, `#` for comments.
 //
+// Each line is read as written and with its addresses decoded (`%C3%B3`, a query's `+`); a page also as shown.
+//
 // Reports never print the matched text in full, so CI logs don't repeat what they found.
 
 export interface Finding {
@@ -106,7 +108,50 @@ const plain = (text: string) =>
 /** A term, or the text it's looked for in: also any run of spaces or tabs as one space, and small letters. */
 const comparable = (text: string) => plain(text).replace(/\s+/g, ' ').toLowerCase();
 
-/** Scans lines of one file. `lines` pairs each line's text with its number in the file. */
+/** The `%XX` of a text decoded as UTF-8. A `%` that isn't one stays, and bytes that aren't text don't hide the rest. */
+const percentDecoded = (text: string) =>
+  text.replace(/(?:%[0-9a-f]{2})+/gi, (bytes) =>
+    new TextDecoder().decode(Buffer.from(bytes.replaceAll('%', ''), 'hex')),
+  );
+
+/**
+ * A text with each `+` in an address's query as the space it stands for: every one after the first `?`, because where
+ * a query ends can't be told once a `%20` in it is a space.
+ */
+const spacedQueries = (text: string) =>
+  text.replace(/\?[^]*/, (query) => query.replaceAll('+', ' '));
+
+/**
+ * A text, and the other ways to read the addresses in it: its `%XX` decoded as a browser does, and again while there
+ * are more, for an address inside another one (`%25C3`); then the same with the `+` of a query as a space. After
+ * each decoding it is read with its pluses (`%2B` is a real one) and without (it can be the `+` of an address inside
+ * another one).
+ */
+function addressReadings(text: string): string[] {
+  const found = new Set([text]);
+  for (const read of [(t: string) => t, spacedQueries]) {
+    let now = text;
+    let last: string;
+    do {
+      last = now;
+      found.add(now).add(read(now));
+      now = percentDecoded(read(now));
+    } while (now !== last);
+  }
+  return [...found];
+}
+
+/** A match with all its `%XX` decoded: the same in every reading of its line. */
+function decodedMatch(match: string): string {
+  let now = match;
+  for (let last = ''; now !== last; now = percentDecoded(now)) last = now;
+  return now;
+}
+
+/**
+ * Scans lines of one file. `lines` pairs each line's text with its number in the file; a line can come in several
+ * readings, and what more than one of them shows is reported once.
+ */
 export function scanLines(
   file: string,
   lines: Iterable<{ n: number; text: string }>,
@@ -114,6 +159,12 @@ export function scanLines(
 ): Finding[] {
   if (SELF_FILES.includes(file)) return [];
   const findings: Finding[] = [];
+  const seen = new Set<string>();
+  const add = (line: number, rule: string, match: string, hint: string) => {
+    const key = `${line}\0${rule}\0${match}`;
+    if (!seen.has(key)) findings.push({ file, line, rule, hint });
+    seen.add(key);
+  };
   const terms = denylist.map(comparable);
   for (const { n, text: written } of lines) {
     const text = plain(written);
@@ -121,23 +172,27 @@ export function scanLines(
       rule.re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = rule.re.exec(text)) !== null) {
-        if (!rule.allow?.(m)) findings.push({ file, line: n, rule: rule.name, hint: mask(m[0]) });
+        const match = decodedMatch(m[0]);
+        if (!rule.allow?.(m)) add(n, rule.name, match, mask(match));
         if (m[0].length === 0) rule.re.lastIndex++;
       }
     }
     const lower = comparable(text);
     for (let i = 0; i < terms.length; i++)
-      if (lower.includes(terms[i]!))
-        findings.push({ file, line: n, rule: 'private denylist', hint: `term #${i + 1}` });
+      if (lower.includes(terms[i]!)) add(n, 'private denylist', `${i}`, `term #${i + 1}`);
   }
   return findings;
 }
+
+/** A line of a file, a diff or a commit message, as written and with its addresses decoded. */
+const lineReadings = (n: number, line: string) =>
+  addressReadings(line).map((text) => ({ n, text }));
 
 /** Scans a whole file's text. */
 export function scanText(file: string, text: string, denylist: readonly string[] = []): Finding[] {
   return scanLines(
     file,
-    text.split('\n').map((t, i) => ({ n: i + 1, text: t })),
+    text.split('\n').flatMap((t, i) => lineReadings(i + 1, t)),
     denylist,
   );
 }
@@ -156,6 +211,12 @@ const ENTITIES = new Map(
     apos: "'",
     commat: '@',
     period: '.',
+    plus: '+',
+    percnt: '%',
+    quest: '?',
+    equals: '=',
+    Tab: '\t',
+    NewLine: '\n',
     lowbar: '_',
     hyphen: '\u2010',
     colon: ':',
@@ -256,44 +317,48 @@ const shownText = (html: string) =>
   );
 
 /**
- * A text with its `%XX` decoded as UTF-8, as a browser reads an address; then again while there are more, for an
- * address inside another one (`%25C3`). A `%` that isn't one stays, and bytes that aren't text don't hide the rest.
- */
-function percentDecoded(text: string): string[] {
-  const decoded = text.replace(/(?:%[0-9a-f]{2})+/gi, (bytes) =>
-    new TextDecoder().decode(Buffer.from(bytes.replaceAll('%', ''), 'hex')),
-  );
-  return decoded === text ? [] : [decoded, ...percentDecoded(decoded)];
-}
-
-/**
  * A text as written, with its references decoded (a tag's attributes: `alt`, `title`), and as shown; the last two also
- * with their `%XX` decoded (a link's address).
+ * with their addresses decoded (`%XX`, a query's `+`).
  */
 const readings = (html: string) => {
   const read = [decodeEntities(html), shownText(html)];
-  return [html, ...read, ...read.flatMap(percentDecoded)];
+  return [html, ...read.flatMap(addressReadings)];
 };
 
-/** The same readings of a whole page on one line: a browser reads a line break as a space. */
+/**
+ * The start of an attribute that can hold an address (`content`: a page that sends to another), with its value. The value is only looked at, not taken, so an
+ * unclosed quote before a link doesn't hide it; it may lack its end, as in a page read up to a line.
+ */
+const ADDRESS =
+  /\b(?:href|src|action|formaction|poster|cite|data|background|content|srcset|ping)\s*=\s*(?=(?:"([^"]*)|'([^']*)|([^\s"'>]+)))/gi;
+
+/** A page's addresses as a browser reads them: it drops the line breaks and tabs in them. */
+const addresses = (html: string) =>
+  [...html.matchAll(ADDRESS)]
+    .map((m) => decodeEntities(m[1] ?? m[2] ?? m[3]!).replace(/[\t\n\r]/g, ''))
+    .flatMap(addressReadings);
+
+/** The same readings of a whole page on one line, a line break read as a space; and its addresses. */
 const onOneLine = (html: string) =>
-  readings(html).map((text) => ({ n: 1, text: text.replace(/\s+/g, ' ') }));
+  [...readings(html), ...addresses(html)].map((text) => ({
+    n: 1,
+    text: text.replace(/\s+/g, ' '),
+  }));
 
 /**
  * Scans a rendered HTML page (`check:privacy --file`) as written, decoded, and as the browser shows it, so a term
  * split by escaping (`&amp;`, `&#39;`), also in an attribute, or by inline markup (`<strong>`) is still found; then
- * the whole page on one line, for a term wrapped over two. Those are reported at the line they end on.
+ * the whole page on one line, for a term wrapped over two, and its addresses without their line breaks. Those are
+ * reported at the line they end on.
  */
 export function scanPage(file: string, html: string, denylist: readonly string[] = []): Finding[] {
   const lines = html.split('\n');
   const same = (a: Finding) => (b: Finding) => a.rule === b.rule && a.hint === b.hint;
-  const found: Finding[] = [];
-  for (const f of scanLines(
+  const found = scanLines(
     file,
     lines.flatMap((t, i) => readings(t).map((text) => ({ n: i + 1, text }))),
     denylist,
-  ))
-    if (!found.some((g) => g.line === f.line && same(f)(g))) found.push(f);
+  );
   for (const f of scanLines(file, onOneLine(html), denylist)) {
     if (found.some(same(f))) continue;
     const end = lines.findIndex((_l, i) =>
@@ -331,7 +396,7 @@ export function scanDiff(diff: string, denylist: readonly string[] = [], label =
       n = Number(hunk[1]);
       continue;
     }
-    if (line.startsWith('+') && file) batch.push({ n: n++, text: line.slice(1) });
+    if (line.startsWith('+') && file) batch.push(...lineReadings(n++, line.slice(1)));
     else if (line.startsWith(' ')) n++;
   }
   flush();

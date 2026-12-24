@@ -147,6 +147,102 @@ describe('privacy patterns', () => {
     expect(found('<p>100% %zz %C3 %E0%A4%A</p>')).toEqual([]);
   });
 
+  it('reads a percent-encoded address on a line of a file, a diff or a commit message', () => {
+    const terms = ['Canción', 'Lindy Friends'];
+    const term = (line: number, n = 1) => ({
+      file: 'docs/a.md',
+      line,
+      rule: 'private denylist',
+      hint: `term #${n}`,
+    });
+    const pasted = 'See https://example.test/saved/Canci%C3%B3n/ for more';
+    expect(scanText('docs/a.md', `fine\n${pasted}`, terms)).toEqual([term(2)]);
+    expect(scanText('docs/a.md', '/Canci%25C3%25B3n', terms)).toEqual([term(1)]);
+    expect(rules('mailto:me%40gmail.com')).toEqual(['email address']);
+    expect(rules('mailto:me%40example.test, 100% %zz %C3')).toEqual([]);
+    // Written both ways on one line, it is one finding; on two lines, two.
+    expect(scanText('docs/a.md', `Canción: ${pasted}\n${pasted}`, terms)).toEqual([
+      term(1),
+      term(2),
+    ]);
+    // Two addresses whose masks are the same are two findings, however they are written.
+    expect(rules('some.one@gmail.com, some.two%40gmail.com')).toHaveLength(2);
+    expect(rules('some.one@gmail.com, some.one%40gmail.com')).toHaveLength(1);
+    // A term that looks encoded is still found as written.
+    expect(scanText('docs/a.md', '/Lindy%2041', ['Lindy%2041'])).toHaveLength(1);
+    const diff = (file: string) =>
+      [`--- a/${file}`, `+++ b/${file}`, '@@ -4,0 +5,2 @@', '+fine', `+${pasted}`].join('\n');
+    expect(scanDiff(diff('docs/a.md'), terms)).toEqual([term(6)]);
+    for (const file of SELF_FILES) {
+      expect(scanText(file, pasted, terms)).toEqual([]);
+      expect(scanDiff(diff(file), terms)).toEqual([]);
+    }
+  });
+
+  it("reads a + in an address's query as a space", () => {
+    const found = (text: string, term = 'Lindy Friends') => [
+      scanText('a.md', text, [term]).length,
+      scanPage('a.html', `<a href="${text}">x</a>`, [term]).length,
+    ];
+    for (const address of [
+      'https://example.test/?q=Lindy+Friends',
+      '?a=1&q=the+Lindy+Friends#top',
+      '?q=the%20best+Lindy+Friends',
+      // In an address inside another one, and with other characters encoded.
+      '?to=https%3A%2F%2Fexample.test%2F%3Fq%3DLindy%2BFriends',
+    ])
+      expect(found(address), address).toEqual([1, 1]);
+    // A space in the query, as written or once decoded, doesn't end it.
+    for (const address of [
+      '?q=the best+Lindy+Friends',
+      '?to=https%3A%2F%2Fexample.test%2F%3Fq%3Dthe%20best%2BLindy%2BFriends',
+      '?to=https%3A%2F%2Fexample.test%2F%3Fq%3Dthe+best%2BLindy%2BFriends',
+    ])
+      expect(found(address), address).toEqual([1, 1]);
+    expect(found('?q=Canci%C3%B3n+Lindy', 'Canción Lindy')).toEqual([1, 1]);
+    expect(found("?q=Ana's+Studio", "ana's studio")).toEqual([1, 1]);
+    // Decoded, a real plus looks like the one of an address inside another one: found too, to be safe.
+    expect(found('?q=Lindy%2BFriends')).toEqual([1, 1]);
+    // A term with a plus is still found.
+    expect(found('?q=Lindy+Friends', 'Lindy+Friends')).toEqual([1, 1]);
+    expect(found('?q=%C3%B3+Lindy+Friends', 'ó+Lindy+Friends')).toEqual([1, 1]);
+    // As a browser writes a term with both: its plus encoded, its space as a plus.
+    expect(found('?q=A%2BB+Friends', 'A+B Friends')).toEqual([1, 1]);
+    expect(found('?q=C%2B%2B+Friends', 'C++ Friends')).toEqual([1, 1]);
+    // Only in a query: elsewhere a plus is a plus.
+    expect(found('/Lindy+Friends')).toEqual([0, 0]);
+    expect(
+      scanPage('a.html', '<a href="?q=Lindy&plus;Friends">x</a>', ['Lindy Friends']),
+    ).toHaveLength(1);
+  });
+
+  it('reads an address broken over lines as a browser does: without its line breaks and tabs', () => {
+    const lines = (html: string) =>
+      scanPage('page.html', html, ['Canción', 'Lindy Friends']).map((f) => f.line);
+    expect(lines('<p>x</p>\n<a href="/Canci%C3%\nB3n/">x</a>\n<p>y</p>')).toEqual([3]);
+    expect(lines('<p>x</p>\n<a href="/Can\nción/">x</a>')).toEqual([3]);
+    expect(lines('<a\n  href="/Can\r\nci\n\tón/"\n>x</a>')).toEqual([4]);
+    for (const attribute of [
+      "href='/Can\nción'",
+      'HREF = "/Can\nción"',
+      'title="x" href="/Can\nción"',
+      'href="?q=Lin\ndy+Friends"',
+    ])
+      expect(lines(`<a ${attribute}>x</a>`), attribute).toEqual([2]);
+    expect(lines('<img src="/Can\nción.jpg">')).toEqual([2]);
+    expect(lines('<body background="/Can\nción.jpg">')).toEqual([2]);
+    expect(lines('<img srcset="/a.jpg 1x, /Can\nción.jpg 2x">')).toEqual([2]);
+    expect(lines('<meta http-equiv="refresh" content="0;url=/Can\nción">')).toEqual([2]);
+    expect(lines('<a href="/Can\tción">x</a>')).toEqual([1]);
+    expect(lines('<a href="/Can&#10;ción">x</a>')).toEqual([1]);
+    expect(lines('<a href="/Can&NewLine;ci&Tab;ón">x</a>')).toEqual([1]);
+    // An unclosed quote in the text before it hides nothing.
+    expect(lines('<p>href="</p><a href="/Can\nción">x</a>')).toEqual([2]);
+    // Text isn't an address: there a line break is a space.
+    expect(lines('<p>Can\nción</p>')).toEqual([]);
+    expect(lines('<p title="Can\nción">x</p>')).toEqual([]);
+  });
+
   // Nine runs of the script, slow on a busy Mac: time to spare.
   it('--file checks files outside the repository, and fails on a finding', () => {
     const d = mkdtempSync(join(tmpdir(), 'dl-privacy-'));
