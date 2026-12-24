@@ -55,6 +55,49 @@ describe('database migrations', () => {
     db.close();
   });
 
+  it('BAK-6.3, BAK-6.14: files given up before there was a list of them are on it, until the video has a file again', () => {
+    const db = new Db(join(tmp(), 'f.sqlite'));
+    migrate(db, { upTo: 6 });
+    const video = (id: string, kind: string, hasFile: number) =>
+      db.run(
+        "INSERT INTO videos (id, kind, status, title, has_file, created_at, updated_at) VALUES (?, ?, 'ready', 'V', ?, '2025-01-01', '2025-01-01')",
+        id,
+        kind,
+        hasFile,
+      );
+    video('aaaaaaaaaaaa', 'linked', 0);
+    video('bbbbbbbbbbbb', 'linked', 0);
+    video('cccccccccccc', 'local', 1);
+    video('dddddddddddd', 'local', 0);
+    db.run(
+      "INSERT INTO trash_items (kind, video_id, title, reason, trashed_at) VALUES ('file', 'bbbbbbbbbbbb', 'V', 'link-only', '2025-01-01')",
+    );
+    migrate(db);
+    const givenUp = () =>
+      db.all<{ video_id: string }>('SELECT video_id FROM purged_files').map((r) => r.video_id);
+    expect(givenUp()).toEqual(['aaaaaaaaaaaa']);
+    db.run("UPDATE videos SET has_file = 1 WHERE id = 'aaaaaaaaaaaa'");
+    expect(givenUp()).toEqual([]);
+    db.close();
+  });
+
+  it('BAK-4.16: a video is marked as missing its file until it has one', () => {
+    const db = new Db(join(tmp(), 'm.sqlite'));
+    migrate(db, { upTo: 7 });
+    db.run(
+      "INSERT INTO videos (id, kind, status, title, created_at, updated_at) VALUES ('aaaaaaaaaaaa', 'local', 'error', 'V', '2025-01-01', '2025-01-01')",
+    );
+    migrate(db);
+    const missing = () => db.get<{ m: number }>('SELECT file_missing AS m FROM videos')?.m;
+    expect(missing()).toBe(0);
+    db.run('UPDATE videos SET file_missing = 1');
+    db.run("UPDATE videos SET title = 'W', has_file = 0");
+    expect(missing()).toBe(1);
+    db.run('UPDATE videos SET has_file = 1');
+    expect(missing()).toBe(0);
+    db.close();
+  });
+
   it('BAK-6.4: videos deleted before the list of deletions existed are on it when another table still names them', () => {
     const db = new Db(join(tmp(), 'p.sqlite'));
     migrate(db, { upTo: 5 });

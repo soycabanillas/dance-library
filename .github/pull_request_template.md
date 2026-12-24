@@ -23,14 +23,19 @@ Issue: #<!-- number, or "none" -->
 
 ## Independent review
 
-<!-- Filled in by /dl-review (docs/process.md § 6, item 11). The reviewers' raw findings are the PR's comments. -->
+<!-- Filled in by /dl-review (docs/process.md § 6, item 11 and "What happens to the findings"). The reviewers' raw
+     findings are the PR's comments. -->
 
 Reviewed commit: <sha>
-Reviewers: rules (Fable, fresh subagent); bugs (`/code-review <level>`, fresh subagent) or "not run (docs only)"
+Reviewers: rules (<model>, fresh subagent); bugs (`/code-review <level>`, fresh subagent) or "not run (docs only)"
 
-<!-- One line per finding: what it said, then "Fixed in <sha>" or "Not fixed: <why>". Or "No findings." -->
+<!-- One line per finding, by round: what it said, serious or small, older if so, then "Fixed in <sha>",
+     "Later: #<issue>", "Not fixed: <why it's a false alarm>" or "Asked: <your answer>" (you said to leave it).
+     Or "No findings." -->
 
 ## Left for later
+
+<!-- "Nothing." or a list with one entry per issue: "- #12: what it holds". The merge check refuses anything else. -->
 
 ## Definition of done (docs/process.md § 6)
 
@@ -43,4 +48,4 @@ Reviewers: rules (Fable, fresh subagent); bugs (`/code-review <level>`, fresh su
 - [ ] Docs updated: README, architecture/ADR, runbook and matching `dl-` skill if a procedure changed
 - [ ] App changed: version bumped in `package.json`, `CHANGELOG.md` entry written
 - [ ] Nothing personal in the diff, this description or the commit messages
-- [ ] Independent review of the last commit (`/dl-review`): each finding fixed or answered above; `npm run check:pr` passes
+- [ ] Independent review of the last commit (`/dl-review`): serious findings fixed, the rest in an issue; `npm run check:pr` passes

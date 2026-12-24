@@ -14,10 +14,11 @@ Markdown on GitHub is readable in the GitHub app; a page in Claude is one tap fr
   `dl-` skill and that the README links it first.
 - **A private page made from it:** `scripts/render-guide.ts` turns it into one standalone HTML page (no network, no
   libraries; a small Markdown converter in `scripts/lib/markdown.ts` that escapes everything, and names links to
-  repository files as code since the page lives outside the repository; it refuses an HTML comment outside fenced
-  code, naming its line, since a note shown by mistake would be published). After every merge, `/dl-deploy` updates it when
+  repository files as code since the page lives outside the repository (see the amendment); it refuses an HTML
+  comment outside fenced code, naming its line, since a note shown by mistake would be published). After every merge, `/dl-deploy` updates it when
   it's stale (the guide, the script or the converter changed since it was made, or an earlier update failed), once
-  `npm run check:privacy -- --file` passes on the rendered page, read as written and as the browser shows it.
+  `npm run check:privacy -- --file` passes on the rendered page, read as written and as the browser shows it
+  (see the amendment).
 - **Addresses stay off GitHub:** the page's slug and the hash of what it was made from (the guide, the script and
   the converter) are kept in
   `.git/info/artifact-pages.json` (shared by every worktree, never committed), so `/dl-deploy` can tell a stale page
@@ -38,7 +39,7 @@ Markdown on GitHub is readable in the GitHub app; a page in Claude is one tap fr
   only opened from sessions that already know the account.
 - **The source keeps relative links**, which also work on GitHub and in an editor. `scripts/render-guide.ts` turns them
   into addresses on `main`, made from `origin` (`scripts/lib/repo-links.ts`); a link to a file that isn't in the
-  repository stops it, and a test checks the guide's links on every PR.
+  repository, or one the privacy check below would refuse, stops it, and a test checks the guide's links on every PR.
 - **A narrow exception:** `check:privacy -- --guide` lets through this repository's address only as a link's target, to
   a file or folder of `main`, on a page with only the markup the template and the converter write. `--file` (mockups), the commit hook and the whole-tree check have no exception.
 - **Rejected:** a copy of each document as a page beside the guide (about 25 more documents on Claude's servers);

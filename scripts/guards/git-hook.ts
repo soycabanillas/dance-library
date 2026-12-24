@@ -1,6 +1,6 @@
 // Git hooks (.githooks/pre-commit and .githooks/pre-push call this). docs/process.md § 11.
 //   pre-commit: no commits on main, committed migrations and backup-v1 unchanged, no personal data in the staged
-//               lines, then the fast checks (npm run check:fast).
+//               lines and in the names of new files, then the fast checks (npm run check:fast).
 //   pre-push:   no pushes to main (except its very first push), no rewriting history, no deleting main or tags,
 //               no moving tags, no old build-phase branches.
 import { spawnSync } from 'node:child_process';

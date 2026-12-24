@@ -258,8 +258,13 @@ export class FakeSystemInfo implements SystemInfo {
   volumes(): Promise<Volume[]> {
     return Promise.resolve(this.vols);
   }
+  /** Whether the drives are FAT32 (BAK-2.4); an error stands for a Mac that doesn't answer. */
+  fat32: boolean | Error = false;
   freeBytes(): Promise<number> {
     return Promise.resolve(this.free);
+  }
+  isFat32(): Promise<boolean> {
+    return this.fat32 instanceof Error ? Promise.reject(this.fat32) : Promise.resolve(this.fat32);
   }
 }
 

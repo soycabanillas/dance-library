@@ -95,15 +95,27 @@ Skill: `/dl-review`. Every build skill runs it once the PR is pushed and `npm ru
 your "merge"; you can also ask for
 it on any PR (`/dl-review 12`).
 
-1. Fresh reviewers that didn't write the change look at the PR: a rules reviewer on a different model (Fable) on
-   every PR, and the built-in `/code-review` when the PR has code (`high` when the app changes). PRs that change only
-   docs get the rules reviewer alone.
-2. Each posts its findings, as written, as a comment on the PR, so you can read them yourself.
-3. Claude fixes each finding or says why not in the PR's "Independent review" section, which also names the commit
-   that was reviewed. New commits get a review of just those commits.
-4. What you check at the merge gate: the reviewers' comments, and that every finding was fixed or has a reason you
-   accept. Merging is refused while the review doesn't cover the PR's last commit or CI isn't green
-   (`npm run check:pr -- 12` shows why).
+1. Fresh reviewers that didn't write the change look at the PR: a rules reviewer on a model other than the
+   session's (Fable; Opus when the session runs on Fable; Sonnet if neither can be) on every PR, and the built-in
+   `/code-review` when the PR has code (`high` when the app changes). PRs that change only docs get the rules
+   reviewer alone.
+2. Each posts its findings, as written, as a comment on the PR, so you can read them yourself. Each finding says how
+   bad it is (serious or small) and whether `main` already had it (older).
+3. Claude fixes every serious finding the PR caused, with a test that failed first, and has the fix reviewed (only
+   the new commits). Small ones are fixed along with them. It doesn't ask you whether to fix something. The review
+   ends with the first round that finds nothing serious of the PR's.
+4. You're asked in two cases only: at once, when a fix needs a new or changed acceptance criterion or a choice
+   between behaviours you'd notice; and when the fourth round still finds something serious (keep fixing, take the
+   unstable part out, or build it another way).
+5. What isn't fixed (older problems, small points of the last round) goes into a GitHub issue before the merge gate,
+   and the PR's "Left for later" names it. Two kinds of finding end without a fix or an issue: one you were asked
+   about and said to leave as it is (the description records your answer), and a false alarm, a finding that is
+   wrong, which is answered with its reason. For a serious false alarm, the rules reviewer checks that reason, and
+   the finding stands if it reports it again.
+6. What you check at the merge gate: the counts (found, fixed, left in which issue), any serious finding Claude
+   answered as a false alarm, and the reviewers' comments if you want them. Merging is refused while the review
+   doesn't cover the PR's last commit, CI isn't green, "Left for later" doesn't name its issues or the merge would
+   close an issue (`npm run check:pr -- 12` shows why).
 
 ## 2. Ship
 
@@ -117,9 +129,9 @@ it on any PR (`/dl-review 12`).
 
 Skill: `/dl-deploy`. Only after you say "merge" for that PR.
 
-1. Claude checks the PR is ready (`npm run check:pr`: CI green, the review covers its last commit), then
-   squash-merges exactly that commit (`sh scripts/gh.sh pr merge … --match-head-commit`); Claude Code asks you to
-   allow it.
+1. Claude checks the PR is ready (`npm run check:pr`: CI green, the review covers its last commit, what's left
+   is in an issue, the merge would close no issue), then squash-merges exactly that commit
+   (`sh scripts/gh.sh pr merge … --match-head-commit`); Claude Code asks you to allow it.
 2. In the main checkout (`~/Developer/DanceVideos`), `npm run deploy`:
    - **preflight:** on `main`, up to date with GitHub, CI green, the version not released yet, its changelog entry
      present (a merge that changes only docs, tests or skills stops here: nothing to restart);
@@ -130,8 +142,8 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
    - the version is **tagged** (`v1.2.0`) and the issue closed.
 3. **The guide's private page:** if it's out of date (the guide or the scripts that make the page
    changed, or an earlier update failed), Claude checks the page for personal data and updates it. A problem there,
-   such as an HTML comment in the guide or a link to a document that isn't there, which the page refuses, is
-   reported and never undoes the deploy.
+   such as an HTML comment in the guide or a link the page refuses (to a document that isn't there, or that the
+   privacy check wouldn't let through), is reported and never undoes the deploy.
 4. What you see: Claude reports the version now running, and the guide page's link when it was updated. On the
    phones, the new version arrives the next time you open the app; Diagnostics (in the menu) shows the version on each
    device.
@@ -147,11 +159,13 @@ Skill: `/dl-rollback`. The new version misbehaves and you want the previous one 
 
 1. `npm run rollback -- --dry-run` shows the plan: from which version to which, and whether a database change
    (migration) came with the new version.
-2. No migration: Claude rolls back at once (`npm run rollback`). Nothing is lost.
-3. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
+2. Before going back to a version before 1.5.0: if a restore listed files that the backup drive couldn't read, unplug that
+   drive now and keep it unplugged until 1.5.0 or later runs again. The older version's next backup would delete them.
+3. No migration: Claude rolls back at once (`npm run rollback`). Nothing is lost.
+4. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
    before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current
    database keeps them.
-4. The app restarts on the older version and is health-checked. `main` doesn't change: the fix comes as a new
+5. The app restarts on the older version and is health-checked. `main` doesn't change: the fix comes as a new
    version through `/dl-fix-bug`, and its deploy moves forward again. A version before 1.2.0 may not start after
    the next Mac restart (its login item writes into the library, MAC-1); `/dl-troubleshoot` brings it back.
 
@@ -258,10 +272,21 @@ Skill: `/dl-restore-library`. Claude asks before replacing anything, and copies 
 - **Backups:** pick the drive once in Settings › Backup; they run when it's plugged in, or with "Back up now". The
   app warns after 7 days without one.
 - **Whose backup it is:** a drive that has another library's backup is left alone, and Settings says why. An empty
-  library is offered the restore. A backup only loses the videos you deleted for good in its own library.
+  library is offered the restore. A backup only loses the videos you deleted for good in its own library. A library
+  restored from an old backup leaves a newer one alone too: choose another folder on that drive, or restore the newer one
+  into an empty library.
 - **Restore everything:** choose the drive in Settings › Backup and press "Restore this backup", or Settings ›
   Restore, or `node scripts/restore.ts --from "<backup folder>" --to "<library>"` with the app stopped.
   The restored library is a new one that goes on with that backup; the old Mac can't use it any more. A restore doesn't choose the backup drive: if you hadn't chosen it, do it afterwards.
+- **A damaged backup:** without its database, the library is rebuilt from the `video.json` files. Settings lists the folders
+  of the videos whose `video.json` is missing or damaged. Put their `video.mp4` in the Inbox to add them again; their
+  title, tags and notes are lost.
+- **A drive that can't read some files:** everything else is restored, and Settings lists the files. A video without its
+  file shows "Error": if it has a link, download it again from its page. If it came from the Inbox or a phone, put its
+  original in the Inbox or upload it again: it goes back into that video. On the Inbox page, an original whose file is
+  still in `Originals/` has the button "Use this file". The file stays in the backup, and a later restore tries it
+  again. If the drive was unplugged, or fails to read a `video.json` that is needed, the restore fails and the library
+  stays empty: try again.
 - **Undo a deploy's database changes:** `/dl-rollback` uses the copy made before the deploy.
 - **A new Mac:** Homebrew tools, `gh repo clone`, `sh scripts/setup-clone.sh`, `npm ci`, **restore the library first**,
   `sh scripts/launchd/install-login-item.sh`, then choose the backup drive in Settings › Backup. Then Tailscale and

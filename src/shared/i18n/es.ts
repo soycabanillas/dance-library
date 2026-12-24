@@ -126,12 +126,16 @@ export const es: Record<MessageKey, string> = {
   'inbox.confirmAll': 'Confirmar y eliminar todos los originales',
   'inbox.confirmOne': 'Confirmar y eliminar el original',
   'inbox.confirmHelp':
-    'Los originales van a la Papelera del Mac. Solo se eliminan los que ya tienen el vídeo listo (o los duplicados).',
+    'Los originales van a la Papelera del Mac. Solo se eliminan los originales cuyo vídeo tiene su archivo o se eliminó para siempre.',
   'inbox.duplicate': 'Ya está en la biblioteca: {title}',
   'inbox.duplicateGone': 'Ya se añadió antes',
   'inbox.empty': 'No hay originales pendientes.',
   'inbox.removed': '{count} originales movidos a la Papelera',
   'inbox.waiting': 'Esperando a que termine la reducción',
+  'inbox.keptNoFile': 'Guardado: su vídeo no tiene archivo',
+  'inbox.useFile': 'Usar este archivo',
+  'inbox.usingFile': 'Comprobando el archivo…',
+  'inbox.inTrash': 'En la papelera',
 
   'video.details': 'Detalles',
   'video.title': 'Título',
@@ -164,6 +168,8 @@ export const es: Record<MessageKey, string> = {
   'video.deleteConfirm': '¿Mover este vídeo a la papelera?',
   'video.cutClips': 'Cortar clips',
   'video.notReady': 'Este vídeo aún no está listo ({status}).',
+  'video.fileNotRestored':
+    'El disco de copia no pudo leer el archivo de este vídeo al restaurar la biblioteca. El archivo sigue en la copia.',
   'video.linkedHelp':
     'Esto es solo un enlace. Ábrelo en el navegador o descárgalo para practicar aquí.',
   'video.size': 'Tamaño del archivo',
@@ -292,6 +298,12 @@ export const es: Record<MessageKey, string> = {
   'settings.brokenBackup':
     'Este disco ya tiene una copia con {count} vídeos, pero esta app no puede restaurarla: está sin terminar, dañada o hecha con una versión más nueva.',
   'settings.otherBackup': 'Este disco tiene la copia de otra biblioteca: {what}.',
+  'settings.newerBackup': 'Este disco tiene una copia más nueva de esta biblioteca: {what}.',
+  'settings.newerKept':
+    'Esta biblioteca se restauró desde una más antigua, del {when}. No se ha copiado nada, así que la copia más nueva se queda como está.',
+  'settings.newerKeptUndated':
+    'Esta biblioteca se restauró desde una más antigua. No se ha copiado nada, así que la copia más nueva se queda como está.',
+  'settings.newerRestore': 'Para usar la copia más nueva, restáurala en una biblioteca vacía.',
   'settings.emptyKept':
     'Esta biblioteca está vacía, así que no se ha copiado nada y esa copia se queda como está.',
   'settings.emptyRestore': 'Restáurala, y las copias seguirán a partir de ahí.',
@@ -305,6 +317,16 @@ export const es: Record<MessageKey, string> = {
     'Reconstruye toda la biblioteca desde una carpeta de copia (por ejemplo, en un Mac nuevo). Solo funciona con la biblioteca vacía.',
   'settings.restoreFrom': 'Carpeta de la copia',
   'settings.restoreDone': 'Biblioteca restaurada: {count} vídeos',
+  'settings.leftOut':
+    'Vídeos que no se han podido restaurar: {count}. Su archivo video.json falta o está dañado.',
+  'settings.leftOutFolders': 'Siguen en la copia, en estas carpetas:',
+  'settings.leftOutHelp':
+    'Para añadirlos otra vez, pon sus archivos video.mp4 en la carpeta Bandeja. Sus datos (título, etiquetas, notas) se han perdido.',
+  'settings.notCopied':
+    'Archivos que el disco de copia no ha podido leer: {count}. Todo lo demás se ha restaurado.',
+  'settings.notCopiedFiles': 'Siguen en la copia:',
+  'settings.notCopiedHelp':
+    'Si un vídeo se ha quedado sin archivo y tiene enlace, abre su página y descárgalo otra vez. Las miniaturas y vistas previas que falten se vuelven a hacer a partir del vídeo.',
 
   'header.backupWarning': 'Sin copia desde hace 7 días',
 
