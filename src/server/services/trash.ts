@@ -50,14 +50,19 @@ export function createTrashService(ctx: AppContext) {
       rmSync(ctx.paths.trashItemDir(item.id), { recursive: true, force: true });
       // Now the file is given up, and the backups lose it too (BAK-6.3). Not while the video has another one in the trash,
       // or when it's only missing its file (BAK-6.14).
-      ctx.db.run(
+      const givenUp = ctx.db.run(
         `INSERT OR IGNORE INTO purged_files (video_id, purged_at)
          SELECT id, ? FROM videos WHERE id = ? AND kind = 'linked' AND has_file = 0 AND file_missing = 0
            AND NOT EXISTS (SELECT 1 FROM trash_items WHERE video_id = videos.id AND kind = 'file' AND id <> ?)`,
         now().toISOString(),
         item.video_id,
         item.id,
-      );
+      ).changes;
+      // A restore may have left a copy in the video's own folder. Not while a download is putting a new one there.
+      if (givenUp && ctx.services.videos.get(item.video_id)?.status === 'linked') {
+        rmSync(ctx.paths.videoFile(item.video_id), { force: true });
+        rmSync(ctx.paths.preview(item.video_id), { force: true });
+      }
     }
     ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
     ctx.log.info(
@@ -149,9 +154,10 @@ export function createTrashService(ctx: AppContext) {
       }
       const v = ctx.services.videos.get(item.video_id);
       const dir = ctx.paths.trashItemDir(item.id);
-      const inTrash = existsSync(join(dir, 'video.mp4'));
-      if (v && !v.has_file && inTrash) {
-        moveAll(dir, ctx.paths.videoDir(item.video_id));
+      if (v && !v.has_file) moveAll(dir, ctx.paths.videoDir(item.video_id));
+      // Restores before 1.5.0 put it in the video's own folder.
+      const found = existsSync(ctx.paths.videoFile(item.video_id));
+      if (v && !v.has_file && found) {
         const size = statSync(ctx.paths.videoFile(item.video_id)).size;
         const preview = existsSync(ctx.paths.preview(item.video_id));
         ctx.services.videos.patch(item.video_id, {
@@ -171,7 +177,7 @@ export function createTrashService(ctx: AppContext) {
         "SELECT 1 FROM trash_items WHERE video_id = ? AND kind = 'file'",
         item.video_id,
       );
-      if (v && !v.has_file && !inTrash && !other) {
+      if (v && !v.has_file && !found && !other) {
         const busy = ['pending', 'downloading', 'processing'].includes(v.status);
         ctx.services.videos.patch(item.video_id, {
           kind: 'local',

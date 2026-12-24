@@ -377,11 +377,12 @@ export function createProcessingService(ctx: AppContext) {
       );
       if (pending) throw conflict('Download already queued');
       videos().patch(id, { status: 'pending', error: null });
-      // The new download takes the place of one that failed, whose files it removes: that one can't be retried any more.
-      ctx.db.run(
-        "DELETE FROM jobs WHERE video_id = ? AND type IN ('download', 'transcode') AND status = 'error'",
-        id,
-      );
+      // It takes the place of the one that failed, whose files it removes: that one can't be retried any more (BAK-4.16).
+      if (v.file_missing)
+        ctx.db.run(
+          "DELETE FROM jobs WHERE video_id = ? AND type IN ('download', 'transcode') AND status = 'error'",
+          id,
+        );
       return ctx.services.queue.enqueue('download', id);
     },
   };

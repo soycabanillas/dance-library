@@ -18,6 +18,8 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
 - A library restored from a backup no longer gets stuck when its first backup to a drive with an old, empty backup is cut
   short (BAK-6).
+- After a restore, the file of a video kept as a link only is in the Trash again: it can be put back, and once it's
+  deleted there it also leaves the library and the backup (BAK-6).
 
 ## [1.4.0] - 2026-12-22
 

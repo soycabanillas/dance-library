@@ -83,7 +83,8 @@
 - `BAK-4.16` A video whose `video.mp4` couldn't be copied is in the library with the status "Error", and with its
   thumbnail if that one was copied. Its page says, where the video would play, that the backup drive couldn't read its
   file and that it's still in the backup, with a "Download" button there if the video has a link (not for a clip, whose
-  link is the whole original). A download that fails leaves the page like that, and the Queue says why; once downloaded,
+  link is the whole original). A download that fails leaves the page like that, and the Queue says why; a new
+  download takes the place of the failed one there. Once downloaded,
   it plays with the details, markers and loops it had. The library knows that the file is missing until it has one again,
   also after another restore from any of its backups.
 - `BAK-4.17` A thumbnail or a preview that couldn't be copied is made again from the video by itself, at the same moment

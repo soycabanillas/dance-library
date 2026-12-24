@@ -683,6 +683,58 @@ describe('the next backups', () => {
     expect(existsSync(inBackup(path, back, 'video.mp4'))).toBe(true);
   });
 
+  /** A backup made while the file of a video kept as a link only was in the trash. */
+  async function backedUpInTrash() {
+    const h = await harness();
+    const id = local(h, 'Kept', { source_url: URL });
+    local(h, 'Fine');
+    const path = drive(h);
+    await backup(h, path);
+    const item = h.ctx.services.trash.trashFile(id);
+    await backup(h, path);
+    return { h, id, path, item };
+  }
+
+  it('BAK-4.11, BAK-4.13: a restore that fails leaves such a file of the library where it was', async () => {
+    const { id, path } = await backedUpInTrash();
+    // Put back from the trash after that backup. Then only the library's database was lost.
+    const n = await harness();
+    mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+    writeFileSync(n.ctx.paths.videoFile(id), 'mine');
+    const write = vi.spyOn(n.ctx.services.sidecars, 'write').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('disk full');
+    expect(existsSync(n.ctx.paths.videoFile(id))).toBe(true);
+    write.mockRestore();
+    await restore(n, path);
+    const [item] = n.ctx.services.trash.list();
+    n.ctx.services.trash.restore(item!.id);
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready' });
+  });
+
+  it('BAK-6.3: a restore over a trash that is still on this Mac leaves no copy behind once it is purged', async () => {
+    const { h, id, path, item } = await backedUpInTrash();
+    const n = await harness();
+    cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), { recursive: true });
+    await restore(n, path);
+    n.ctx.services.trash.emptyNow();
+    expect(readdirSync(n.ctx.paths.videoDir(id)).sort()).toEqual(['thumb.jpg', 'video.json']);
+    expect((await backup(n, path)).removed).toBe(2);
+    expect(existsSync(inBackup(path, id, 'video.mp4'))).toBe(false);
+  });
+
+  it('BAK-6.3: a file that an earlier version restored into the video’s own folder is found when it is put back', async () => {
+    const { h, id, item } = await backedUpInTrash();
+    const trashed = h.ctx.paths.trashItemDir(item);
+    for (const f of ['video.mp4', 'preview.mp4'])
+      renameSync(join(trashed, f), join(h.ctx.paths.videoDir(id), f));
+    h.ctx.services.trash.restore(item);
+    const v = await detail(h, id);
+    expect(v).toMatchObject({ kind: 'local', status: 'ready', error: null });
+    expect(v.previewUrl).not.toBeNull();
+  });
+
   it('BAK-4.16, BAK-6.14: putting back a trashed file that the restore could not read says that it is missing', async () => {
     const h = await harness();
     const id = local(h, 'Kept', { source_url: URL });

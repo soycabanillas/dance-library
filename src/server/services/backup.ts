@@ -438,18 +438,18 @@ export function createBackupService(ctx: AppContext) {
 
   /**
    * The file of a video kept as a link only was in the trash when the backup was made, and goes back there: from the
-   * video's own folder it would never leave the library nor its backups (BAK-6.3).
+   * video's own folder it would never leave the library nor its backups (BAK-6.3). Only once the restore has succeeded: the
+   * file may be one that was here before, which a restore that fails leaves alone (BAK-4.13).
    */
-  function backToTrash(id: string, adds: (path: string) => void): void {
+  function backToTrash(id: string): void {
     const item = ctx.db.get<{ id: number }>(
       `SELECT t.id FROM trash_items t JOIN videos v ON v.id = t.video_id
-       WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' ORDER BY t.id DESC LIMIT 1`,
+       WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' AND v.has_file = 0 ORDER BY t.id DESC LIMIT 1`,
       id,
     );
-    if (!item) return;
+    if (!item || !existsSync(ctx.paths.videoFile(id))) return;
     const dir = ctx.paths.trashItemDir(item.id);
     if (existsSync(join(dir, 'video.mp4'))) return;
-    adds(dir);
     mkdirSync(dir, { recursive: true });
     for (const f of ['video.mp4', 'preview.mp4']) {
       const file = join(ctx.paths.videoDir(id), f);
@@ -462,11 +462,7 @@ export function createBackupService(ctx: AppContext) {
    * its file (BAK-4.16), one that has it back since an earlier restore (BAK-4.18), and the pictures to make again
    * (BAK-4.17).
    */
-  function settleFiles(
-    ids: string[],
-    notCopied: Omit<NotCopiedFile, 'title'>[],
-    adds: (path: string) => void,
-  ): void {
+  function settleFiles(ids: string[], notCopied: Omit<NotCopiedFile, 'title'>[]): void {
     const missing = (file: string) =>
       new Set(notCopied.filter((f) => f.file === file).map((f) => f.id));
     const lost = missing('video.mp4');
@@ -497,7 +493,6 @@ export function createBackupService(ctx: AppContext) {
           id,
         ).changes;
         if (back) makePictures = true;
-        else backToTrash(id, adds);
       }
       // A picture that's there shows, also one that an earlier restore couldn't read; one that couldn't be read doesn't.
       const thumb = existsSync(ctx.paths.thumb(id));
@@ -664,7 +659,7 @@ export function createBackupService(ctx: AppContext) {
           becomeNewLibrary();
           // Work that was in flight when the backup was taken can't continue: re-queue downloads.
           ctx.db.run("DELETE FROM jobs WHERE status <> 'done'");
-          settleFiles(ids, notCopied, adds);
+          settleFiles(ids, notCopied);
           for (const v of ctx.db.all<{ id: string }>(
             "SELECT id FROM videos WHERE status IN ('pending', 'downloading') AND source_url IS NOT NULL",
           )) {
@@ -681,7 +676,7 @@ export function createBackupService(ctx: AppContext) {
         ctx.db.tx(() => {
           becomeNewLibrary();
           rebuildFromSidecars(ids, lost);
-          settleFiles(ids, notCopied, adds);
+          settleFiles(ids, notCopied);
           // This database may be the one that deleted them for good, before the restore. Now they stay in the backup.
           for (const id of leftOut) ctx.db.run('DELETE FROM purged_videos WHERE video_id = ?', id);
           writeSidecars();
@@ -690,6 +685,17 @@ export function createBackupService(ctx: AppContext) {
     } catch (e) {
       for (const path of added) rmSync(path, { recursive: true, force: true });
       throw e;
+    }
+    for (const id of ids) {
+      try {
+        backToTrash(id);
+      } catch (err) {
+        // The library is restored. The file stays in the video's folder, where the Trash finds it too.
+        ctx.log.warn(
+          { err, videoId: id },
+          "restore: a trashed file couldn't be put back in the trash",
+        );
+      }
     }
     // The next backup writes them again: the bad one may have the same size and time.
     for (const file of badOnDrive) if (existsSync(file)) utimesSync(file, now(), now());
