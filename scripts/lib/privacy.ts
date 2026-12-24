@@ -1,4 +1,4 @@
-// Personal-data patterns (docs/process.md § 10). Used by the pre-commit hook on staged lines, by
+// Personal-data patterns (docs/process.md § 10). Used by the pre-commit hook on staged lines and new names, by
 // `npm run check:privacy` on the whole tree (CI) and by `--history` before a first push. No I/O here.
 //
 // Two kinds of rules:
@@ -220,10 +220,14 @@ const textReadings = (text: string) =>
   text.split('\n').flatMap((line, i) => lineReadings(i + 1, line));
 
 /**
- * A picture's scale in its name (`icon@2x.png`), which with the ending looks like an email address. An address there
- * at such a domain (`me@2x.gmail.com`) is still found when it ends as most do; with another ending it isn't.
+ * The `@` of a picture's scale (`icon@2x.png`) or of a version (`pkg@1.2.3.tgz`) in a file's name, which with the
+ * ending looks like an email address: one before a digit. An address at such a domain (`me@163.com`) is still found
+ * when it ends as most do; with another ending it isn't.
  */
-const SCALE = /@\d+(?:\.\d+)?x(?![a-z0-9]|[^/]*\.(?:com|net|org|io)(?![a-z0-9]))/gi;
+const NOT_ADDRESS = /@(?=\d)(?![^/]*\.(?:com|net|org|io)(?![a-z0-9]))/gi;
+
+/** A term or a file's name as they're compared: also without accents, which names are often typed without. */
+const unaccented = (text: string) => comparable(text).normalize('NFD').replace(/\p{M}/gu, '');
 
 /**
  * Each private term as it can be in a file's name: with any signs, or none, between its words (`lindy-friends`,
@@ -231,9 +235,9 @@ const SCALE = /@\d+(?:\.\d+)?x(?![a-z0-9]|[^/]*\.(?:com|net|org|io)(?![a-z0-9]))
  */
 const namePatterns = (denylist: readonly string[]) =>
   denylist.map((term) => {
-    const words = comparable(term).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+    const words = unaccented(term).match(/[\p{L}\p{N}]+/gu) ?? [];
     if (words.join('').length < 3) return undefined;
-    return new RegExp(words.join('[^\\p{L}\\p{M}\\p{N}/]*'), 'u');
+    return new RegExp(words.join('[^\\p{L}\\p{N}/]*'), 'u');
   });
 
 /** What the names of files (whole paths) hold, as line 0. Reports mask them: `shown`. */
@@ -241,13 +245,13 @@ function nameFindings(paths: readonly string[], denylist: readonly string[]): Fi
   const patterns = namePatterns(denylist);
   return paths.flatMap((path) => {
     if (SELF_FILES.includes(path)) return [];
-    const texts = addressReadings(path).map((text) => text.replace(SCALE, ''));
+    const texts = addressReadings(path).map((text) => text.replace(NOT_ADDRESS, ' '));
     const found = scanLines(
       path,
       texts.map((text) => ({ n: 0, text })),
       denylist,
     );
-    const names = texts.map(comparable);
+    const names = texts.map(unaccented);
     patterns.forEach((pattern, i) => {
       const hint = `term #${i + 1}`;
       if (pattern && !found.some((f) => f.hint === hint) && names.some((t) => pattern.test(t)))
@@ -453,7 +457,7 @@ export function scanPage(file: string, html: string, denylist: readonly string[]
 
 /**
  * The path in a `+++ ` line. Git ends one that has spaces with a tab, and quotes one with quotes, backslashes or
- * characters nobody sees (`"b/a\tb.md"`); those are read as a space.
+ * characters nobody sees; these last ones (`\t` and `\001` in `"b/a\tb\001.md"`) are read as a space.
  */
 function headerPath(line: string): string {
   const path = line.slice(4).replace(/\t$/, '');

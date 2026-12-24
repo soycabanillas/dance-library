@@ -100,6 +100,12 @@ describe('privacy patterns', () => {
       expect(holds(`docs/${name}`, 'Lindy Friends'), name).toBe(true);
     expect(holds('docs/Canci%F3n.md', 'Canción')).toBe(true);
     expect(holds('dance club.md', 'dance-club')).toBe(true);
+    // Names are often typed without their accents, or with an accent as a character of its own.
+    expect(holds('docs/cancion-swing.md', 'Canción Swing')).toBe(true);
+    expect(holds('docs/CANCIÓN.md'.normalize('NFD'), 'cancion')).toBe(true);
+    expect(scanText('docs/Cancion.md', 'my message', ['Canción', 'message'])[0]!.file).toBe(
+      '…(15)',
+    );
     expect(holds('docs/lindy-friends.md', 'Lindy - Friends')).toBe(true);
     expect(holds('docs/one/two.md', 'one/two')).toBe(true);
     // Only between the words of the term, and not over two folders.
@@ -113,13 +119,15 @@ describe('privacy patterns', () => {
     expect(holds(SELF_FILES[0]!, 'lib/privacy')).toBe(false);
   });
 
-  it("tells a picture's scale in a file's name from an email address", () => {
+  it("tells a picture's scale or a version in a file's name from an email address", () => {
     for (const name of [
       'icon@2x.png',
       'icon@2x.webm',
       'icon@2x.svg.gz',
       'a@1.5x.min.js',
       'a%402x.md',
+      'react@19.0.0.patch',
+      'pkg@1.2.3-beta.1.tgz',
     ])
       expect(scanNames([`public/${name}`]), name).toEqual([]);
     for (const name of [
@@ -129,6 +137,7 @@ describe('privacy patterns', () => {
       'me@2x.com',
       'me@2x.gmail.com.txt',
       'me@3x.io',
+      'me@163.com',
     ])
       expect(
         scanNames([`docs/${name}`]).map((f) => f.rule),
@@ -634,7 +643,10 @@ describe("the names of a repository's files", { timeout: 30_000 }, () => {
   });
 
   it('takes the names of a commit being merged, picked, reverted or rebased as names it has', () => {
-    const { git, tryGit, write, commit, check, remove } = repository(['Test Media', 'Canción']);
+    const { dir, git, tryGit, write, commit, check, remove } = repository([
+      'Test Media',
+      'Canción',
+    ]);
     try {
       const noted = { refused: [], noted: ['term #1 (1)'] };
       write('c.md', 'first');
@@ -671,7 +683,15 @@ describe("the names of a repository's files", { timeout: 30_000 }, () => {
       expect(git('rev-parse', '--verify', 'REBASE_HEAD')).not.toBe('');
       write('test-media/y.ts');
       expect(check('--staged')).toEqual({ refused: [name(15, 1)], noted: [] });
+      // `git am` keeps its state in a folder that a rebase can use too.
+      mkdirSync(join(dir, '.git/rebase-apply'));
+      writeFileSync(join(dir, '.git/rebase-apply/applying'), '');
+      expect(check('--staged')).toEqual({ refused: [name(15, 1)], noted: [] });
+      rmSync(join(dir, '.git/rebase-apply'), { recursive: true });
       git('reset', '-q', '--hard', 'ORIG_HEAD');
+      // The other kind of rebase, which does use it.
+      stops('rebase', '--apply', 'work');
+      git('rebase', '--abort');
       // A revert brings back what its commit took away.
       git('rm', '-q', '-r', 'test-media');
       write('c.md', 'without');
@@ -679,6 +699,37 @@ describe("the names of a repository's files", { timeout: 30_000 }, () => {
       write('c.md', 'later');
       commit();
       stops('revert', '--no-edit', 'HEAD~1');
+    } finally {
+      remove();
+    }
+  });
+
+  it('takes the names of every branch of a merge, and of every parent of a merge being reverted', () => {
+    const { git, write, commit, check, remove } = repository(['Test Media']);
+    try {
+      const noted = { refused: [], noted: ['term #1 (1)'] };
+      write('a.md');
+      commit();
+      for (const [branch, path] of [
+        ['one', 'b.md'],
+        ['two', 'test-media/x.ts'],
+      ] as const) {
+        git('checkout', '-q', '-b', branch, 'main');
+        write(path);
+        commit();
+      }
+      git('checkout', '-q', 'main');
+      git('merge', '-q', '--no-commit', '--no-ff', 'one', 'two');
+      expect(git('ls-files')).toContain('test-media/x.ts');
+      expect(check('--staged')).toEqual(noted);
+      git('reset', '-q', '--hard');
+      // A merge that didn't take the name; its revert against the branch that has it brings it back.
+      git('merge', '-q', '--no-commit', '--no-ff', 'two');
+      git('rm', '-q', '-r', '-f', 'test-media');
+      commit();
+      git('revert', '--no-commit', '-m', '2', 'HEAD');
+      expect(git('ls-files')).toContain('test-media/x.ts');
+      expect(check('--staged')).toEqual(noted);
     } finally {
       remove();
     }
