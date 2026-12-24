@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseProbe } from '../../src/server/adapters/ffmpeg.ts';
 import { parseYtInfo } from '../../src/server/adapters/ytdlp.ts';
-import { listVolumes, parseAppleLanguages } from '../../src/server/adapters/system.ts';
+import { isFatVolume, listVolumes, parseAppleLanguages } from '../../src/server/adapters/system.ts';
 import { tailLog } from '../../src/server/services/diagnostics.ts';
 
 describe('ffprobe output', () => {
@@ -166,6 +166,28 @@ describe('system output', () => {
       unlinkSync(join(dir, 'Macintosh HD'));
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('BAK-2.4: the list of mounted disks says whether a folder is on a FAT32 drive', () => {
+    const mounts = [
+      '/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)',
+      'devfs on /dev (devfs, local, nobrowse)',
+      'map auto_home on /System/Volumes/Data/home (autofs, automounted, nobrowse)',
+      '/dev/disk4s1 on /Volumes/OLD (msdos, local, nodev, nosuid, noowners)',
+      '/dev/disk5s1 on /Volumes/OLD on (2) (exfat, local, nodev, nosuid, noowners)',
+      '/dev/disk6s1 on /Volumes/OLD/inner (hfs, local, nodev, nosuid)',
+    ].join('\n');
+    expect(isFatVolume(mounts, '/Volumes/OLD')).toBe(true);
+    expect(isFatVolume(mounts, '/Volumes/OLD/My backups')).toBe(true);
+    expect(isFatVolume(mounts, '/Volumes/OLD/inner/x')).toBe(false);
+    expect(isFatVolume(mounts, '/Volumes/OLD on (2)')).toBe(false);
+    // Typed in another case, or with accents written the other way: macOS takes both for the same folder.
+    expect(isFatVolume(mounts, '/volumes/old/My backups')).toBe(true);
+    const accent = '/dev/disk4s1 on /Volumes/CAFÉ (msdos, local)';
+    expect(isFatVolume(accent.normalize('NFC'), '/Volumes/CAFÉ'.normalize('NFD'))).toBe(true);
+    expect(isFatVolume(mounts, '/Volumes/OLDER')).toBe(false);
+    expect(isFatVolume(mounts, '/Users/dancer')).toBe(false);
+    expect(isFatVolume('', '/Volumes/OLD')).toBe(false); // the format isn't known
   });
 
   it('keeps only warnings and errors from the JSON log, newest first', () => {

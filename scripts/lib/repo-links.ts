@@ -19,7 +19,8 @@ const address = (repository: string, kind: 'blob' | 'tree', path: string) =>
 /**
  * A relative link in `from` → the same file or folder on GitHub's `main`, keeping its `#heading`. Null for an address
  * that isn't relative (another site, an address in this page). Throws when no file in `tracked` (`git ls-files`) is
- * there, so a renamed document never leaves a broken link.
+ * there, so a renamed document never leaves a broken link, and when the privacy check would refuse the link on the page
+ * (`withoutRepositoryLinks`), which would only say that the account's name is there, not which link holds it.
  */
 export function repositoryLink(
   repository: string,
@@ -36,13 +37,19 @@ export function repositoryLink(
       ? 'tree'
       : null;
   if (!kind) throw new Error(`${from} links to ${href}, which isn't in the repository.`);
-  return address(repository, kind, path) + heading;
+  const whole = address(repository, kind, path) + heading;
+  const onPage = `<a href="${escapeHtml(whole)}">`;
+  if (withoutRepositoryLinks(onPage, repository, tracked) === onPage)
+    throw new Error(
+      `${from} links to ${href}, which check:privacy --guide would refuse: a heading may hold only letters, digits, - and _, and a path no apostrophe.`,
+    );
+  return whole;
 }
 
 /**
  * Everything the guide's page is written with (`scripts/render-guide.ts` and `scripts/lib/markdown.ts`): its doctype,
- * its title, style and script whole, and its tags, each attribute in double quotes. No `<` in a text, an attribute, the
- * style or the script: they write it `&lt;` or not at all.
+ * its title, style and script whole, and its tags, each attribute after one plain space and in double quotes. No `<` in
+ * a text, an attribute, the style or the script: they write it `&lt;` or not at all.
  */
 const GUIDE_MARKUP =
   /<!DOCTYPE html>|<(title|style|script)>[^<]*<\/\1>|<\/?(?:html|head|meta|body|header|nav|main|div|h[1-6]|p|a|strong|em|code|pre|button|ul|ol|li|blockquote|table|thead|tbody|tr|th|td)(?: [a-z-]+="[^"<]*")*>/g;

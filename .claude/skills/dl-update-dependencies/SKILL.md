@@ -29,7 +29,10 @@ Runbook: docs/runbook.md › npm and Node updates. Rules: `docs/process.md` (a d
    nothing changes for you." List notable updates in the PR, not in the changelog.
 9. `npm run verify` green; push; `sh scripts/gh.sh pr create --base main --title "deps: <month> updates"
    --body-file <file>` with the template; bind the PR in Claude Desktop.
-10. **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>`; fix each finding or say why not, until
-    `npm run check:pr -- <N>` passes. From the scheduled task too: it needs no answers.
+10. **Independent review:** once everything is pushed (verify green; CI may still run), run `/dl-review <N>` and
+    act on its findings as its step 4 says (every serious one the PR caused is fixed and the fix reviewed; what's
+    left goes into an issue), until `npm run check:pr -- <N>` passes. From the scheduled task too; if the review
+    needs the user (a criterion, or a fourth round that still finds something serious), stop there and say so in
+    the report.
 11. **Merge gate:** send the link and stop until the user says "merge"; then `/dl-deploy` (it runs `npm ci` because
     the lockfile changed). From the scheduled task: open the PR, review it and stop; the report names it.

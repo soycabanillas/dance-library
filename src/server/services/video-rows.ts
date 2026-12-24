@@ -27,6 +27,8 @@ export interface VideoRow {
   fps: number | null;
   file_size: number | null;
   has_file: number;
+  /** 1: a restore couldn't read its file (BAK-4.16). Cleared by a trigger once it has one. */
+  file_missing: number;
   thumb_version: number;
   thumb_time_ms: number | null;
   preview_version: number;
@@ -41,6 +43,15 @@ export interface VideoRow {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+}
+
+/**
+ * The version of a new thumbnail or preview, which is part of its address: browsers keep each address for good. 0 means
+ * that there's no picture, and in a restored library not which numbers were used before, so its first one is the time.
+ */
+export function nextVersion(version: number, library: { restored: boolean; now: Date }): number {
+  if (version > 0 || !library.restored) return version + 1;
+  return Math.floor(library.now.getTime() / 1000);
 }
 
 export function mediaUrls(r: VideoRow): {

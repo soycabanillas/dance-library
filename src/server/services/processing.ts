@@ -9,16 +9,23 @@ import {
   clampPreviewWindow,
   encodePlan,
   frameTimes,
+  PREVIEW_MIN_MS,
 } from '../domain/shrink.ts';
 import { badRequest, conflict } from '../errors.ts';
 import { newVideoId } from '../paths.ts';
-import type { ClipPart } from '../../shared/types.ts';
+import { FILE_NOT_RESTORED, type ClipPart } from '../../shared/types.ts';
 import type { SourceSite } from '../../shared/source-url.ts';
 import type { JobControl, JobRow } from './queue.ts';
 
 export interface TranscodePayload {
   input: string;
   deleteInput: boolean;
+}
+
+/** Which pictures a `preview` job makes; without a payload, the preview only. */
+export interface PreviewPayload {
+  thumb: boolean;
+  preview: boolean;
 }
 
 export interface ClipPayload {
@@ -36,14 +43,17 @@ export function createProcessingService(ctx: AppContext) {
   async function makeThumb(id: string, timeMs: number): Promise<void> {
     await media().extractFrame(ctx.paths.videoFile(id), timeMs, ctx.paths.thumb(id), THUMB_SIDE);
     const v = videos().require(id);
-    videos().patch(id, { thumb_version: v.thumb_version + 1, thumb_time_ms: Math.round(timeMs) });
+    videos().patch(id, {
+      thumb_version: videos().nextPictureVersion(v.thumb_version),
+      thumb_time_ms: Math.round(timeMs),
+    });
   }
 
   async function makePreview(id: string, startMs: number, durationMs: number): Promise<void> {
     await media().makePreview(ctx.paths.videoFile(id), ctx.paths.preview(id), startMs, durationMs);
     const v = videos().require(id);
     videos().patch(id, {
-      preview_version: v.preview_version + 1,
+      preview_version: videos().nextPictureVersion(v.preview_version),
       preview_start_ms: startMs,
       preview_duration_ms: durationMs,
     });
@@ -53,8 +63,11 @@ export function createProcessingService(ctx: AppContext) {
     if (!job.video_id) return;
     const v = videos().get(job.video_id);
     if (!v) return;
-    // A linked video whose download failed stays a usable link.
-    if (job.type === 'download' && v.kind === 'linked') {
+    if (v.file_missing && v.kind === 'local') {
+      // Its page still says so and offers the download (BAK-4.16). The Queue says what went wrong.
+      videos().patch(v.id, { status: 'error', error: FILE_NOT_RESTORED });
+      // A linked video whose download failed stays a usable link.
+    } else if (job.type === 'download' && v.kind === 'linked') {
       videos().patch(v.id, { status: 'linked', error: message });
     } else if (job.type === 'preview' || job.type === 'link-thumb') {
       videos().patch(v.id, { error: message });
@@ -157,16 +170,22 @@ export function createProcessingService(ctx: AppContext) {
       mkdirSync(ctx.paths.videoDir(v.id), { recursive: true });
       await media().extractFrame(raw, 0, ctx.paths.thumb(v.id), LINK_THUMB_SIDE);
       const cur = videos().require(v.id);
-      videos().patch(v.id, { thumb_version: cur.thumb_version + 1 });
+      videos().patch(v.id, { thumb_version: videos().nextPictureVersion(cur.thumb_version) });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }
 
-  async function previewJob(job: JobRow): Promise<void> {
+  /** Makes the preview again, or the pictures a restore couldn't read, at the moments they had (THM-2, BAK-4.17). */
+  async function previewJob(job: JobRow, ctl: JobControl): Promise<void> {
+    const p = ctl.payload<Partial<PreviewPayload>>();
     const v = videos().require(job.video_id!);
     if (!v.has_file || !v.duration_ms) throw new Error('Video has no file');
-    const win = clampPreviewWindow(v.duration_ms, v.preview_start_ms ?? 0, v.preview_duration_ms);
+    if (p.thumb) await makeThumb(v.id, v.thumb_time_ms ?? autoThumbTimeMs(v.duration_ms));
+    if (p.preview === false) return;
+    // A video shorter than the shortest preview has one as long as itself.
+    const length = Math.max(PREVIEW_MIN_MS, v.preview_duration_ms);
+    const win = clampPreviewWindow(v.duration_ms, v.preview_start_ms ?? 0, length);
     await makePreview(v.id, win.startMs, win.durationMs);
   }
 
@@ -358,6 +377,12 @@ export function createProcessingService(ctx: AppContext) {
       );
       if (pending) throw conflict('Download already queued');
       videos().patch(id, { status: 'pending', error: null });
+      // It takes the place of the one that failed, whose files it removes: that one can't be retried any more (BAK-4.16).
+      if (v.file_missing)
+        ctx.db.run(
+          "DELETE FROM jobs WHERE video_id = ? AND type IN ('download', 'transcode') AND status = 'error'",
+          id,
+        );
       return ctx.services.queue.enqueue('download', id);
     },
   };

@@ -58,7 +58,7 @@
   (`Input.dispatchTouchEvent`); Playwright's WebKit can only tap, so the iPhone project sends a press as touch
   pointer events. iOS-only CSS (`-webkit-touch-callout`) and iPhone's lack of element full screen are checked in the
   iOS Simulator instead (manual checklist in the README).
-- **Several app instances:** the E2E backup tests start a second `tests/e2e/server.ts` on ports 4798 and 4800, each with an
+- **Several app instances:** the E2E backup tests start a second `tests/e2e/server.ts` on ports 4798, 4800 and 4802, each with an
   empty temp library, and the screenshot tests one on 4794. Every E2E server deletes its temp library when it gets
   SIGTERM.
 - **Login item:** `tests/unit/launchd.test.ts` renders the plist into a temp folder and runs `plutil -lint`. It also
@@ -138,6 +138,8 @@ browser blocks so that nothing cached changes a picture.
   and ffprobe versions, the free disk space. Their labels stay in the picture; the values take no room, since under
   a box they would still set the columns' widths (a build at 12:41 PM, wider than one at 1:25 PM, moved the rows
   beside them). Its warnings and errors show "None": one logged while seeding fails the picture, as it should.
+- **The video page and the Trash get a fixed file size:** ffmpeg makes the seeded videos on each run, and their size
+  depends on how many processor cores the machine has (184 KB on one, 187 KB on another).
 - **One run at a time on a machine:** the server's port (4794) and folder are fixed, and a second server refuses to
   start while the first one runs.
 - **Linux only.** The pictures are Linux Chromium with Linux fonts, made in Playwright's Docker image
@@ -171,24 +173,23 @@ browser blocks so that nothing cached changes a picture.
 These cover the protocol's own scripts and carry no requirement ID: `guards.test.ts` (git and Claude Code hooks,
 including the hooks run on a temp repository), `pr-ready.test.ts` (whether a PR may be merged: CI, the independent
 review of its head, and GitHub failing or timing out, which refuses the merge), `privacy.test.ts` (also `--file` on a
-rendered page), `markdown.test.ts` (the converter behind the guide's private page), `repo-links.test.ts` (that
-page's links to GitHub, that the guide names every document with a link, never as code, and what
-`check:privacy --guide` lets through), `mockup.test.ts` (the spec gate's
-mockup: what a drawing may hold, the two frames' styles, the example drawing against the app's menu and classes, and no
-file left when it holds personal data; `tests/e2e/mockup.spec.ts` clicks through the page in Chrome and WebKit),
-`boundaries.test.ts` (the layer rules and their lint rule), `design.test.ts` (`check:design`: colours, spacing,
-`design-allow`, the page and manifest colours, `docs/design.md` naming every variable), `checks-in-step.test.ts` (CI
-runs what `check:fast` and `verify` run; lint leaves out the sessions' worktrees), `screenshots.test.ts` (CI's
-Playwright image follows `@playwright/test`; the screenshot tests stay out of `verify`; every picture belongs to a
-screen), `release.test.ts` (versions, changelog, deploy copies, rollback), `health.test.ts` (the health report's rules,
-and `readTail` on temp files), the integration test `health-report.test.ts` (the real `npm run health`,
-`printService()` and `processElapsed()`, against a fake `launchctl` and `ps` first on `PATH` with a temp home and
-library), `runbook-skills.test.ts` (the runbook and the `dl-` skills agree; the npm scripts and files they name exist),
-`drift.test.ts` (the monthly drift audit: what counts as a name of a file, command or skill, the lists that have to be
-complete, and `npm run audit:drift` on this repository and on a temporary one) and the rollback test in
-`migrations.test.ts` (an older release starts on a database a newer one migrated). `tests/setup/safety.ts` removes
-git's `GIT_*` variables, so tests that create git repositories in temp folders never reach this one, even when the
-pre-commit hook runs them.
+rendered page, and files' names in a temp repository), `markdown.test.ts` (the converter behind the guide's private
+page), `repo-links.test.ts` (that page's links to GitHub, that the guide names every document with a link, never as
+code, and what `check:privacy --guide` lets through), `mockup.test.ts` (the spec gate's mockup: what a drawing may hold,
+the two frames' styles, the example drawing against the app's menu and classes, and no file left when it holds personal
+data; `tests/e2e/mockup.spec.ts` clicks through the page in Chrome and WebKit), `boundaries.test.ts` (the layer rules
+and their lint rule), `design.test.ts` (`check:design`: colours, spacing, `design-allow`, the page and manifest colours,
+`docs/design.md` naming every variable), `checks-in-step.test.ts` (CI runs what `check:fast` and `verify` run; lint
+leaves out the sessions' worktrees), `screenshots.test.ts` (CI's Playwright image follows `@playwright/test`; the
+screenshot tests stay out of `verify`; every picture belongs to a screen), `release.test.ts` (versions, changelog,
+deploy copies, rollback), `health.test.ts` (the health report's rules, and `readTail` on temp files), the integration
+test `health-report.test.ts` (the real `npm run health`, `printService()` and `processElapsed()`, against a fake
+`launchctl` and `ps` first on `PATH` with a temp home and library), `runbook-skills.test.ts` (the runbook and the `dl-`
+skills agree; the npm scripts and files they name exist), `drift.test.ts` (the monthly drift audit: what counts as a
+name of a file, command or skill, the lists that have to be complete, and `npm run audit:drift` on this repository and
+on a temporary one) and the rollback test in `migrations.test.ts` (an older release starts on a database a newer one
+migrated). `tests/setup/safety.ts` removes git's `GIT_*` variables, so tests that create git repositories in temp
+folders never reach this one, even when the pre-commit hook runs them.
 
 ## Adding a feature
 

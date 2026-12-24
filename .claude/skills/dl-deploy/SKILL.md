@@ -13,8 +13,9 @@ library (`~/Movies/Dance Library`), and only through the scripts below.
 
 ## 1. Merge
 
-1. `npm run check:pr -- <N>`: open, not a draft, CI green for the PR's last commit, and the independent review
-   (`/dl-review`) covers that commit. If not, tell the user what's missing and stop (or finish the review first).
+1. `npm run check:pr -- <N>`: open, not a draft, CI green for the PR's last commit, the independent review
+   (`/dl-review`) covers that commit, "Left for later" says "Nothing" or lists its issues, and the merge would
+   close no issue. If not, tell the user what's missing and stop (or finish the review first).
    Also `sh scripts/gh.sh pr view <N> --json mergeable,headRefOid`: mergeable; note the head `H`.
 2. `sh scripts/gh.sh pr merge <N> --squash --match-head-commit <H>` (the guard runs the same readiness check, then
    Claude Code asks the user to allow it; GitHub refuses if the head moved). The squash commit's message is the PR's
@@ -55,7 +56,7 @@ changed since it was made, or an earlier update failed. This never blocks or und
 
 1. `node scripts/render-guide.ts --out <scratchpad>/working-with-claude.html`; it prints the source hash, the
    recorded page (`slug`) and `stale`. With `"stale":false`, stop here: the page is up to date. If it stops on an
-   HTML comment in the guide or a link to a file that isn't in the repository, report what it
+   HTML comment in the guide or a link to a file that isn't in the repository or that `--guide` would refuse, report what it
    names; the page stays as it was.
 2. `npm run check:privacy -- --guide <scratchpad>/working-with-claude.html` must pass; otherwise don't publish.
    `--guide` lets the page's links point to this repository on GitHub, nothing else (`docs/process.md` § 10),

@@ -1,5 +1,5 @@
 #!/bin/sh
 # Dance Library (docs/process.md § 11): refuses commits on main, changes to committed migrations or the backup
-# fixture, personal data in the staged lines, and commits whose fast checks fail. Turned on by `npm install`
-# (core.hooksPath=.githooks). Never skip it with --no-verify.
+# fixture, personal data in the staged lines or in the names of new files, and commits whose fast checks fail. Turned
+# on by `npm install` (core.hooksPath=.githooks). Never skip it with --no-verify.
 exec node "$(git rev-parse --show-toplevel)/scripts/guards/git-hook.ts" pre-commit

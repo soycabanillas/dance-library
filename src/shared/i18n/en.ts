@@ -125,12 +125,16 @@ export const en = {
   'inbox.confirmAll': 'Confirm & remove all originals',
   'inbox.confirmOne': 'Confirm & remove original',
   'inbox.confirmHelp':
-    'Originals go to the Mac Trash. Only originals whose video is ready (or duplicates) are removed.',
+    'Originals go to the Mac Trash. Only originals whose video has its file, or was deleted for good, are removed.',
   'inbox.duplicate': 'Already in library: {title}',
   'inbox.duplicateGone': 'Already added before',
   'inbox.empty': 'No originals waiting.',
   'inbox.removed': '{count} originals moved to the Trash',
   'inbox.waiting': 'Waiting for shrinking to finish',
+  'inbox.keptNoFile': 'Kept: its video has no file',
+  'inbox.useFile': 'Use this file',
+  'inbox.usingFile': 'Checking the file…',
+  'inbox.inTrash': 'In the trash',
 
   'video.details': 'Details',
   'video.title': 'Title',
@@ -162,6 +166,8 @@ export const en = {
   'video.deleteConfirm': 'Move this video to the trash?',
   'video.cutClips': 'Cut clips',
   'video.notReady': 'This video is not ready yet ({status}).',
+  'video.fileNotRestored':
+    "The backup drive couldn't read this video's file when the library was restored. The file is still in the backup.",
   'video.linkedHelp':
     'This is a link only. Open it in the browser, or download it to practice here.',
   'video.size': 'File size',
@@ -286,6 +292,12 @@ export const en = {
   'settings.brokenBackup':
     "This drive already has a backup with {count} videos, but this app can't restore it: it's unfinished, damaged or made by a newer version.",
   'settings.otherBackup': "This drive has another library's backup: {what}.",
+  'settings.newerBackup': 'This drive has a newer backup of this library: {what}.',
+  'settings.newerKept':
+    'This library was restored from an older one, from {when}. Nothing was backed up, so the newer backup stays as it is.',
+  'settings.newerKeptUndated':
+    'This library was restored from an older one. Nothing was backed up, so the newer backup stays as it is.',
+  'settings.newerRestore': 'To use the newer backup instead, restore it into an empty library.',
   'settings.emptyKept':
     'This library is empty, so nothing was backed up and that backup stays as it is.',
   'settings.emptyRestore': 'Restore it, and backups go on from there.',
@@ -299,6 +311,16 @@ export const en = {
     'Rebuilds the whole library from a backup folder (for example on a new Mac). Only works on an empty library.',
   'settings.restoreFrom': 'Backup folder',
   'settings.restoreDone': 'Library restored: {count} videos',
+  'settings.leftOut':
+    "Videos that couldn't be restored: {count}. Their video.json file is missing or damaged.",
+  'settings.leftOutFolders': "They're still in the backup, in these folders:",
+  'settings.leftOutHelp':
+    'To add them again, put their video.mp4 files in the Inbox. Their details (title, tags, notes) are lost.',
+  'settings.notCopied':
+    "Files that the backup drive couldn't read: {count}. Everything else was restored.",
+  'settings.notCopiedFiles': "They're still in the backup:",
+  'settings.notCopiedHelp':
+    'If a video lost its file and has a link, open its page and download it again. Missing thumbnails and previews are made again from the video.',
 
   'header.backupWarning': 'No backup in 7 days',
 

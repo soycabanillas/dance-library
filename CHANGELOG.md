@@ -3,13 +3,63 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
-## [1.3.2] - 2026-12-22
+## [1.6.1] - 2026-12-24
 
 ### Fixed
 
 - On a computer or tablet, the menu at the top now shows all its links: "Diagnostics" was cut off, and the language
   buttons could end up one above the other.
 - The text on the red badges (a video that failed, a list that was deleted) is now dark, so it can be read.
+
+## [1.6.0] - 2026-12-24
+
+### Changed
+
+- When a video has lost its file (a restore couldn't read it, or its shrinking failed), putting its original in the Inbox
+  again, or uploading it from a phone, gives the file back to that same video, with its details, markers and loops. Until
+  now it was taken for a duplicate and the video stayed without its file. A video in the trash gets its file back too and
+  stays there (ADD-5, ADD-7, PHN-2).
+- The Inbox page no longer offers to remove an original whose video has no file. It says "Kept: its video has no file",
+  and "Use this file" gives the file to that video (ADD-6).
+- If a clip has no file and the longer video it was cut from was deleted for good, the longer video's file is imported as
+  a new video, so you can cut the clip again; "Use this file" does the same (ADD-5, ADD-6).
+- If a file can't be taken in (for example, the Mac's disk is full), it stays in the Inbox and is tried again
+  every 5 minutes (ADD-5).
+
+## [1.5.0] - 2026-12-23
+
+### Changed
+
+- When the backup drive can't read one video, thumbnail or preview, a restore no longer fails as a whole: everything else
+  is restored, and Settings lists the files that are missing. A video without its file stays in the library with its
+  details; if it has a link, its page has a button to download it again. Missing thumbnails and previews are made again
+  (BAK-4).
+- A backup no longer removes a file only because the library is missing it, so a file that couldn't be read stays on the
+  drive (BAK-6).
+
+### Fixed
+
+- A library restored from a backup no longer gets stuck when its first backup to a drive with an old, empty backup is cut
+  short (BAK-6).
+- After a restore, the file of a video kept as a link only is in the Trash again: it can be put back, and once it's
+  deleted there it also leaves the library and the backup (BAK-6).
+
+## [1.4.0] - 2026-12-22
+
+### Added
+
+- When a backup's database is damaged and the library is rebuilt from the `video.json` files, one damaged `video.json` no
+  longer stops the whole restore: the other videos are restored, and Settings lists the ones left out and how to add
+  them again (BAK-4).
+
+### Changed
+
+- A library restored from an old backup no longer writes over a newer backup of it on another drive: that one stays as
+  it is and Settings says why (BAK-6).
+- After restoring a backup made before 1.3.0, the library's other drives are recognised (BAK-6).
+- Unplugging the drive in the middle of a backup never leaves half a file there (BAK-3).
+- A restore that fails removes the files it had copied (BAK-4).
+- The looser comparison of times that FAT32 drives need is used only on drives that really are FAT32 (BAK-2).
 
 ## [1.3.1] - 2026-12-22
 

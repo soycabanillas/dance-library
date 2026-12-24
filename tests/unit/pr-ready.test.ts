@@ -6,10 +6,12 @@ import {
   evaluateReadiness,
   GH_FILES_CAP,
   isDocsOnly,
+  leftForLaterProblem,
   lookupReadiness,
   mergeArgs,
   mergeSelector,
   parsePrJson,
+  PR_FIELDS,
   reviewedCommit,
   reviewMarkers,
   reviewSection,
@@ -18,6 +20,7 @@ import {
   type GhRunner,
   type PrFacts,
 } from '../../scripts/lib/pr-ready.ts';
+import { releasedIssues } from '../../scripts/lib/release.ts';
 
 const HEAD = 'abcdef1234567890abcdef1234567890abcdef12';
 const BASE = { name: 'main', oid: '9999999999999999999999999999999999999999' };
@@ -193,6 +196,200 @@ describe('PR readiness: the review section and markers', () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => `docs/n${i}.md`);
     expect(isDocsOnly(many(GH_FILES_CAP - 1))).toBe(true);
     expect(isDocsOnly(many(GH_FILES_CAP))).toBe(false);
+  });
+});
+
+describe('PR readiness: what is left for later is in an issue', () => {
+  const later = (text: string) =>
+    leftForLaterProblem(`## What\n\nText.\n\n## Left for later\n\n${text}\n\n## Done\n\n- [x] #1`);
+
+  it('accepts "Nothing", with or without its full stop, in either case', () => {
+    for (const text of ['Nothing.', 'Nothing', 'nothing.', '<!-- or issues -->\nNothing.'])
+      expect(later(text)).toBeNull();
+  });
+
+  it('accepts a list whose entries each name an issue, also wrapped and with sub-entries', () => {
+    expect(
+      later('- #12: small points of the last round\n- #15: an older bug in the player'),
+    ).toBeNull();
+    expect(later('- Small points of the last round, which nobody\n  needs today: #12')).toBeNull();
+    expect(later('- #12: the last round\n  - a line wrapped badly\n  - a comment')).toBeNull();
+    expect(later('- #12: one\n\n- #15: two')).toBeNull();
+    expect(later('1. #12: one\n2. #15: two')).toBeNull();
+    expect(later('* #12: one\n+ Issue #15 holds two')).toBeNull();
+  });
+
+  it('refuses an entry that names no issue, and says which', () => {
+    expect(later('- #12: the last round\n- The rest goes to a follow-up PR')).toContain(
+      '"The rest goes to a follow-up PR" in the description\'s "## Left for later" section names no issue',
+    );
+    expect(later('- the nits wait for the next PR\n- #12: something else')).toContain(
+      '"the nits wait for the next PR"',
+    );
+    expect(later(`- ${'word '.repeat(40)}`)).toContain('…');
+  });
+
+  it('refuses a line that is not a list entry, so a leftover cannot sit in a sentence beside one', () => {
+    expect(later('- #12: nits\nAlso the drive bug, for a follow-up.')).toContain(
+      '"Also the drive bug, for a follow-up." in the description\'s "## Left for later" section isn\'t a list entry',
+    );
+    expect(later('The nits are in #12.\nThe drive bug goes to a follow-up.')).toContain(
+      "isn't a list entry",
+    );
+    expect(later('The points marked "for the follow-up" above.')).toContain("isn't a list entry");
+    expect(later('Nothing important, only nits')).toContain("isn't a list entry");
+    expect(later('Nothing.\n\nExcept the drive bug.')).toContain('"Nothing."');
+    expect(later('| Issue | What |\n| --- | --- |\n| #12 | nits |')).toContain(
+      "isn't a list entry",
+    );
+    // The first problem in the order written.
+    expect(later('- the nits wait\n#12 is something else')).toContain('"the nits wait"');
+  });
+
+  it('reads a list that is indented as a whole like GitHub does: each entry is an item', () => {
+    expect(later('  - #12: the last round\n  - no issue here')).toContain('"no issue here"');
+    expect(
+      later('  - #12: the last round\n    - a detail of it\n  - #15: an older bug'),
+    ).toBeNull();
+    expect(later('   1. #12: one\n   2. two')).toContain('"two"');
+  });
+
+  it("a line belongs to the entry above only when indented as far as that entry's text, as GitHub reads it", () => {
+    expect(later('- #12: nits\n\n Also the drive bug')).toContain(
+      '"Also the drive bug" in the description\'s "## Left for later" section isn\'t a list entry',
+    );
+    expect(later('1. #12: one\n  2. the drive bug')).toContain('"the drive bug"');
+    expect(later('- #12: one\n - the drive bug')).toContain('"the drive bug"');
+    expect(later('1. #12: one, with\n   a wrapped line\n2. #15: two')).toBeNull();
+    expect(later('1. the nits, in\n   #12\n   - a detail')).toBeNull();
+    expect(later('1. #12: nits\n  - the drive bug, for a follow-up')).toContain(
+      '"the drive bug, for a follow-up" in the description\'s "## Left for later" section names no issue',
+    );
+    // A tab reaches the next multiple of four columns, as in Markdown.
+    expect(later('- #12: one\n\t- a detail of it')).toBeNull();
+    expect(later('1. #12: one, with\n\ta wrapped line')).toBeNull();
+  });
+
+  it("a tab after the list marker moves the entry's text to the next multiple of four columns too", () => {
+    expect(later('-\t#12: one\n  - the drive bug, for a follow-up')).toContain(
+      '"the drive bug, for a follow-up" in the description\'s "## Left for later" section names no issue',
+    );
+    expect(later('1.\t#12: one\n   2. the drive bug')).toContain('"the drive bug"');
+    expect(later('-\t#12: one\n    - a detail of it')).toBeNull();
+    expect(later('-\t#12: one, with\n\ta wrapped line\n-\t#15: two')).toBeNull();
+    // In a list indented as a whole, the tab still counts from the line's start.
+    expect(later('  -\t#12: one\n    - a detail of it')).toBeNull();
+    expect(later('  -\t#12: one\n   - the drive bug')).toContain('"the drive bug"');
+  });
+
+  it('refuses a description with the heading twice: only one section can say what is left', () => {
+    const twice = (first: string, second: string) =>
+      `## Left for later\n\n${first}\n\n## Independent review\n\nNo findings.\n\n## Left for later\n\n${second}\n`;
+    expect(leftForLaterProblem(twice('Nothing.', '- the drive bug, later'))).toContain(
+      'has the "## Left for later" heading more than once',
+    );
+    expect(leftForLaterProblem(twice('Nothing.', 'Nothing.'))).toContain('more than once');
+    expect(leftForLaterProblem(twice('- #12: nits', '- #15: more'))).toContain('more than once');
+    // A heading inside a code block or a comment is not a second one.
+    expect(
+      leftForLaterProblem(
+        '## Left for later\n\nNothing.\n\n## Notes\n\n```\n## Left for later\n```\n<!-- ## Left for later -->\n<!--\n## Left for later\n-->',
+      ),
+    ).toBeNull();
+    expect(problems({ body: `${BODY}\n\n## Left for later\n\n- For the follow-up.` })).toContain(
+      'more than once',
+    );
+  });
+
+  it('refuses a line that starts with "Issue:", which the deploy would close as released', () => {
+    for (const text of ['Issue: #12', 'Issues: #12, #15', '- #9: nits\n\n  issue: #12'])
+      expect(later(text)).toContain('the deploy would close');
+    // What the deploy reads that way is exactly what is refused.
+    for (const text of ['Issue: #12', '- #9: nits\n\n  issue: #12'])
+      expect(releasedIssues(`## Left for later\n\n${text}`)).toEqual([12]);
+    expect(
+      releasedIssues('## Left for later\n\n- Issue #12 holds the nits\n- #15: Issue: none'),
+    ).toEqual([]);
+    expect(later('- Issue #12 holds the nits')).toBeNull();
+  });
+
+  it('refuses a merge that GitHub says would close an issue: the deploy closes issues, not the merge', () => {
+    expect(problems({ closes: [12] })).toContain('Merging would close #12');
+    expect(problems({ closes: [12, 15] })).toContain('Merging would close #12 and #15');
+    expect(evaluateReadiness(ready({ closes: [] })).ready).toBe(true);
+    const answer = (closing: unknown) =>
+      JSON.stringify({
+        number: 7,
+        state: 'OPEN',
+        isDraft: false,
+        headRefOid: HEAD,
+        baseRefName: BASE.name,
+        baseRefOid: BASE.oid,
+        body: BODY,
+        closingIssuesReferences: closing,
+      });
+    expect(parsePrJson(answer([{ number: 12 }, { number: 15 }])).closes).toEqual([12, 15]);
+    expect(parsePrJson(answer([])).closes).toEqual([]);
+    expect(() => parsePrJson(answer([{ title: 'no number' }]))).toThrow('without its number');
+    expect(() => parsePrJson(answer('12'))).toThrow("isn't a list");
+    expect(PR_FIELDS.split(',')).toContain('closingIssuesReferences');
+  });
+
+  it('reads its own section only: the review section and "Issue:" lines elsewhere are not compared with it', () => {
+    // Filling both alike is a step of /dl-review; prose can't be compared reliably (docs/process.md § 11, note 5).
+    const body = (issue: string, review: string, left: string) =>
+      `Issue: ${issue}\n\n## Independent review\n\n${review}\n\n## Left for later\n\n${left}\n`;
+    expect(
+      leftForLaterProblem(
+        body('#12', 'No findings.', '- #40: older bug, found while building #12'),
+      ),
+    ).toBeNull();
+    expect(leftForLaterProblem(body('#12', '1. nit. **Later: #40**', '- #40: the nit'))).toBeNull();
+    expect(
+      leftForLaterProblem(body('none', '1. nit. Later: #31 (nits) and #32', 'Nothing.')),
+    ).toBeNull();
+    expect(leftForLaterProblem(body('none', '1. nit. Later: the next PR', 'Nothing.'))).toBeNull();
+  });
+
+  it('reads "Issue:" lines as the deploy does, also inside a comment that spans lines', () => {
+    for (const text of ['<!--\nIssue: #12\n-->\n- #12: nits', '<!--\nIssues: #12\n-->\nNothing.']) {
+      expect(later(text)).toContain('the deploy would close');
+      expect(releasedIssues(`## Left for later\n\n${text}`)).toEqual([12]);
+    }
+    expect(later('<!-- Issue: #12 -->\n- #12: nits')).toBeNull();
+    expect(releasedIssues('<!-- Issue: #12 -->\n- #12: nits')).toEqual([]);
+  });
+
+  it('refuses a section that is missing, empty or only a comment', () => {
+    expect(leftForLaterProblem('## Independent review\n\nReviewed commit: abcdef1')).toContain(
+      'no "## Left for later" section',
+    );
+    expect(later('')).toContain('is empty');
+    expect(later('<!-- "Nothing." or one line per issue -->')).toContain('is empty');
+  });
+
+  it('reads the section like the review section: not inside a code block or a comment', () => {
+    expect(leftForLaterProblem('```\n## Left for later\n\nNothing.\n```')).toContain(
+      'no "## Left for later" section',
+    );
+    expect(later('<!-- - no issue here -->\n- #12: what was left')).toBeNull();
+  });
+
+  it('a number is not an issue inside a word or an address', () => {
+    expect(later('- see page.html#12 for the rest')).toContain('names no issue');
+    expect(later('- colour #123abc is left')).toContain('names no issue');
+  });
+
+  it('stops the merge', () => {
+    expect(problems({ body: BODY.replace('Nothing.', '- For the follow-up.') })).toContain(
+      'names no issue',
+    );
+    expect(problems({ body: BODY.split('## Left for later')[0]! })).toContain(
+      'no "## Left for later" section',
+    );
+    expect(evaluateReadiness(ready({ body: BODY.replace('Nothing.', '- #9: nits') })).ready).toBe(
+      true,
+    );
   });
 });
 

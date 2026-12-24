@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formatBytes } from '../../shared/format.ts';
 import { api } from '../api.ts';
 import { useInterval, useLoad, useToast } from '../hooks.ts';
@@ -9,12 +10,24 @@ export function InboxPage() {
   const t = useT();
   const { data, reload } = useLoad(() => api.originals(), []);
   const [toast, showToast] = useToast();
+  /** The original that the Mac is checking, which takes a while for a large file. */
+  const [using, setUsing] = useState<number | null>(null);
   useInterval(() => void reload(), 2500);
   if (!data) return <p className="muted">{t('common.loading')}</p>;
   const remove = async (ids: number[] | 'all') => {
     const r = await api.removeOriginals(ids);
     showToast(t('inbox.removed', { count: r.removed }));
     await reload();
+  };
+  const use = async (id: number) => {
+    setUsing(id);
+    try {
+      await api.useOriginal(id);
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+    await reload();
+    setUsing(null);
   };
   return (
     <div data-testid="inbox-page">
@@ -52,7 +65,9 @@ export function InboxPage() {
                 <span className="grow">
                   <strong>{o.fileName}</strong> <span className="muted">{formatBytes(o.size)}</span>
                   <div style={{ fontSize: '0.85rem' }}>
-                    {o.videoId ? (
+                    {o.missing ? (
+                      <a href={href(`/video/${o.missing.videoId}`)}>{o.missing.title}</a>
+                    ) : o.videoId ? (
                       <a href={href(`/video/${o.videoId}`)}>{o.videoTitle ?? o.videoId}</a>
                     ) : o.duplicateOf ? (
                       <span className="warning" data-testid="duplicate-warning">
@@ -72,6 +87,12 @@ export function InboxPage() {
                     {o.videoStatus && o.videoStatus !== 'ready' && (
                       <span className="muted"> · {t(`status.${o.videoStatus}`)}</span>
                     )}
+                    {o.inTrash && <span className="muted"> · {t('inbox.inTrash')}</span>}
+                    {o.missing && (
+                      <div className="muted" data-testid="kept-no-file">
+                        {t('inbox.keptNoFile')}
+                      </div>
+                    )}
                   </div>
                 </span>
                 {o.removable ? (
@@ -82,8 +103,17 @@ export function InboxPage() {
                   >
                     {t('inbox.confirmOne')}
                   </button>
+                ) : o.usable ? (
+                  <button
+                    type="button"
+                    disabled={using !== null}
+                    onClick={() => void use(o.id)}
+                    data-testid="use-file"
+                  >
+                    {t(using === o.id ? 'inbox.usingFile' : 'inbox.useFile')}
+                  </button>
                 ) : (
-                  <span className="muted">{t('inbox.waiting')}</span>
+                  !o.missing && <span className="muted">{t('inbox.waiting')}</span>
                 )}
               </li>
             ))}

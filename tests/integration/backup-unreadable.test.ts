@@ -1,0 +1,918 @@
+// A backup drive that fails to read some files: what a restore brings back (BAK-4.13 to BAK-4.19), and that the next
+// backups leave those files alone (BAK-6.14).
+import { execFile } from 'node:child_process';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BACKUP_DIR_NAME } from '../../src/server/domain/backup.ts';
+import { copyFromDrive } from '../../src/server/services/drive-copy.ts';
+import type { NewVideo } from '../../src/server/services/video-rows.ts';
+import {
+  FILE_NOT_RESTORED,
+  type BackupStatus,
+  type RestoreResult,
+  type VideoDetail,
+} from '../../src/shared/types.ts';
+import { makeVideo, V } from '../helpers/fixtures.ts';
+import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
+
+const run = promisify(execFile);
+const open: Harness[] = [];
+async function harness(opts: Parameters<typeof createHarness>[0] = {}): Promise<Harness> {
+  const h = await createHarness(opts);
+  open.push(h);
+  return h;
+}
+afterEach(async () => {
+  for (const h of open.splice(0)) await h.close();
+});
+
+const root = (path: string) => join(path, BACKUP_DIR_NAME);
+const inBackup = (path: string, id: string, file: string) => join(root(path), 'videos', id, file);
+const detail = (h: Harness, id: string) => h.api<VideoDetail>('GET', `/api/videos/${id}`);
+const restore = (h: Harness, from: string) =>
+  h.api<RestoreResult>('POST', '/api/backup/restore', { from });
+const status = (h: Harness) => h.api<BackupStatus>('GET', '/api/backup');
+const jobs = (h: Harness) =>
+  h.ctx.db.all<{ type: string; video_id: string }>('SELECT type, video_id FROM jobs ORDER BY id');
+
+function drive(h: Harness, name = 'Backup'): string {
+  const path = join(h.base, 'volumes', name);
+  mkdirSync(path, { recursive: true });
+  return path;
+}
+async function backup(h: Harness, path: string) {
+  await h.api('PUT', '/api/backup/target', { path });
+  return (await h.api<{ result: { copied: number; removed: number } }>('POST', '/api/backup/run'))
+    .result;
+}
+/** A video with its three files, which only have their name as content. */
+function local(h: Harness, title: string, fields: Partial<NewVideo> = {}): string {
+  const id = makeVideo(h, title, {
+    kind: 'local',
+    status: 'ready',
+    has_file: 1,
+    file_size: 9,
+    duration_ms: 60_000,
+    thumb_version: 1,
+    thumb_time_ms: 20_000,
+    preview_version: 1,
+    ...fields,
+  });
+  mkdirSync(h.ctx.paths.videoDir(id), { recursive: true });
+  for (const f of ['video.mp4', 'thumb.jpg', 'preview.mp4'])
+    writeFileSync(join(h.ctx.paths.videoDir(id), f), f);
+  return id;
+}
+/** The drive lists the file but fails to read it. Returns the repair. */
+function unreadable(file: string): () => void {
+  chmodSync(file, 0o000);
+  return () => chmodSync(file, 0o644);
+}
+/** The drive fails even to say what the file is. */
+function broken(file: string): () => void {
+  const content = readFileSync(file);
+  rmSync(file);
+  symlinkSync(file, file); // points to itself
+  return () => {
+    rmSync(file);
+    writeFileSync(file, content);
+  };
+}
+const URL = 'https://www.youtube.com/watch?v=abcdefghijk';
+
+describe('a restore from a drive that fails to read some files', () => {
+  for (const method of ['database', 'sidecars'] as const) {
+    it(`BAK-4.13, BAK-4.15, BAK-4.16, BAK-4.17: everything else is restored, and the files are named (${method})`, async () => {
+      const h = await harness();
+      const lost = local(h, 'Lost', { source_url: URL, notes: 'Frame', thumb_version: 3 });
+      const bare = local(h, 'Bare');
+      const link = makeVideo(h, 'Link', { source_url: URL, thumb_version: 1 });
+      mkdirSync(h.ctx.paths.videoDir(link), { recursive: true });
+      writeFileSync(h.ctx.paths.thumb(link), 'thumb.jpg');
+      const fine = local(h, 'Fine');
+      await h.api('PUT', `/api/videos/${lost}/categories`, { valueIds: [V.lindy] });
+      await h.api('PUT', `/api/videos/${lost}/tags`, { tags: ['turns'] });
+      await h.api('POST', `/api/videos/${lost}/markers`, { timeMs: 42_000, label: 'Kick' });
+      await h.api('POST', `/api/videos/${lost}/loops`, { name: 'A', startMs: 1000, endMs: 9000 });
+      h.ctx.services.practice.write([fine, lost]);
+      const path = drive(h);
+      await backup(h, path);
+      const before = await detail(h, lost);
+      unreadable(inBackup(path, lost, 'video.mp4'));
+      unreadable(inBackup(path, bare, 'thumb.jpg'));
+      broken(inBackup(path, bare, 'preview.mp4'));
+      unreadable(inBackup(path, link, 'thumb.jpg'));
+      if (method === 'sidecars') rmSync(join(root(path), 'library.sqlite'));
+
+      const n = await harness();
+      const warn = vi.spyOn(n.ctx.log, 'warn');
+      const r = await restore(n, path);
+      expect(r).toMatchObject({ count: 4, method });
+      const named = [
+        { id: lost, title: 'Lost', file: 'video.mp4' },
+        { id: bare, title: 'Bare', file: 'preview.mp4' },
+        { id: bare, title: 'Bare', file: 'thumb.jpg' },
+        { id: link, title: 'Link', file: 'thumb.jpg' },
+      ];
+      const byName = (a: { id: string; file: string }, b: { id: string; file: string }) =>
+        `${a.id}${a.file}`.localeCompare(`${b.id}${b.file}`);
+      expect([...r.notCopied!].sort(byName)).toEqual([...named].sort(byName));
+      const logged = JSON.stringify(warn.mock.calls);
+      for (const f of named) expect(logged).toContain(`videos/${f.id}/${f.file}`);
+
+      const v = await detail(n, lost);
+      expect(v).toMatchObject({
+        kind: 'local',
+        status: 'error',
+        error: FILE_NOT_RESTORED,
+        videoUrl: null,
+        previewUrl: null,
+        notes: 'Frame',
+        tags: ['turns'],
+        practicePosition: 2,
+      });
+      expect(v.thumbUrl).not.toBeNull();
+      expect(v.categories.map((c) => c.valueId)).toEqual(before.categories.map((c) => c.valueId));
+      expect(v.markers).toMatchObject([{ timeMs: 42_000, label: 'Kick' }]);
+      expect(v.loops).toMatchObject([{ name: 'A', startMs: 1000, endMs: 9000 }]);
+      expect(readdirSync(n.ctx.paths.videoDir(lost)).sort()).toEqual([
+        'preview.mp4',
+        'thumb.jpg',
+        'video.json',
+      ]);
+      expect(await detail(n, bare)).toMatchObject({
+        status: 'ready',
+        error: null,
+        thumbUrl: null,
+        previewUrl: null,
+      });
+      expect(await detail(n, link)).toMatchObject({ status: 'linked', thumbUrl: null });
+      expect(await detail(n, fine)).toMatchObject({ status: 'ready', practicePosition: 1 });
+      expect(readFileSync(n.ctx.paths.videoFile(fine), 'utf8')).toBe('video.mp4');
+      // Only the video that has its file can have its pictures made again.
+      expect(jobs(n)).toEqual([{ type: 'preview', video_id: bare }]);
+    });
+  }
+
+  it('BAK-4.13, BAK-4.14: a file is read a second time, and only counts as unreadable if the drive still answers', async () => {
+    const h = await harness();
+    const src = join(h.base, 'src.mp4');
+    const dest = join(h.base, 'dest.mp4');
+    writeFileSync(src, 'video');
+    const repair = unreadable(src);
+    expect(copyFromDrive(src, dest, () => true)).toBe(false);
+    expect(existsSync(dest)).toBe(false);
+    expect(() => copyFromDrive(src, dest, () => false)).toThrow('EACCES');
+    let asked = 0;
+    expect(() => copyFromDrive(src, dest, () => ++asked === 1)).toThrow('EACCES');
+    // It can be read by the second time.
+    const answers = () => {
+      repair();
+      return true;
+    };
+    expect(copyFromDrive(src, dest, answers)).toBe(true);
+    expect(readFileSync(dest, 'utf8')).toBe('video');
+    // What was already there stays whole when the new one can't be read.
+    unreadable(src);
+    expect(copyFromDrive(src, dest, () => true)).toBe(false);
+    expect(readFileSync(dest, 'utf8')).toBe('video');
+    expect(readdirSync(h.base).filter((f) => f.includes('.partial'))).toEqual([]);
+  });
+
+  it('BAK-4.13: a file that is still in the library’s folder, from before its database was lost, is used and never removed', async () => {
+    const h = await harness();
+    const id = local(h, 'A');
+    const path = drive(h);
+    await backup(h, path);
+    const bad = inBackup(path, id, 'video.mp4');
+    for (const f of [bad, h.ctx.paths.videoFile(id)]) utimesSync(f, 1_750_000_000, 1_750_000_000);
+    unreadable(bad);
+    const n = await harness();
+    mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+    cpSync(h.ctx.paths.videoFile(id), n.ctx.paths.videoFile(id), { preserveTimestamps: true });
+    const warn = vi.spyOn(n.ctx.log, 'warn');
+    expect(await restore(n, path)).toEqual({ count: 1, method: 'database' });
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+    expect(await detail(n, id)).toMatchObject({ status: 'ready', error: null });
+    // The drive's copy is a bad one, though it looks the same: it's named in the log, and the next backup replaces it.
+    expect(JSON.stringify(warn.mock.calls)).toContain(`videos/${id}/video.mp4`);
+    await backup(n, path);
+    expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
+  });
+
+  it('BAK-4.14, BAK-4.11: an unplugged drive, a Mac that cannot write, or no video at all fails, and leaves the library empty', async () => {
+    const h = await harness();
+    const ids = [local(h, 'A'), local(h, 'B'), local(h, 'C')].sort();
+    const path = drive(h);
+    await backup(h, path);
+    const n = await harness();
+    const empty = () => {
+      expect(n.ctx.db.all('SELECT id FROM videos')).toEqual([]);
+      expect(jobs(n)).toEqual([]);
+    };
+    const { paths } = n.ctx;
+
+    // Unplugged at the second video.
+    const videoDir = paths.videoDir.bind(paths);
+    const away = `${path}-away`;
+    paths.videoDir = (id) => {
+      if (id === ids[1] && existsSync(path)) renameSync(path, away);
+      return videoDir(id);
+    };
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('ENOENT');
+    paths.videoDir = videoDir;
+    renameSync(away, path);
+    empty();
+    expect(readdirSync(paths.videos)).toEqual([]);
+
+    // The Mac can't write one copy: something is in its place.
+    const inTheWay = join(paths.videoDir(ids[1]!), 'video.mp4');
+    mkdirSync(inTheWay, { recursive: true });
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow();
+    empty();
+    expect(statSync(inTheWay).isDirectory()).toBe(true);
+    rmSync(paths.videoDir(ids[1]!), { recursive: true });
+
+    // Another drive in its place: its manifest can be read, and says something else.
+    const manifest = join(root(path), 'backup-manifest.json');
+    const said = readFileSync(manifest, 'utf8');
+    const repairOne = unreadable(inBackup(path, ids[1]!, 'video.mp4'));
+    paths.videoDir = (id) => {
+      if (id === ids[1])
+        writeFileSync(manifest, said.replace('"videoCount": 3', '"videoCount": 9'));
+      return videoDir(id);
+    };
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('EACCES');
+    paths.videoDir = videoDir;
+    writeFileSync(manifest, said);
+    repairOne();
+    empty();
+
+    // Not one video can be read, though the drive answers.
+    const repairs = ids.map((id) => unreadable(inBackup(path, id, 'video.mp4')));
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('can be read');
+    empty();
+    expect(readdirSync(paths.videos)).toEqual([]);
+
+    // Each time, the backup is as it was: the restore works once the cause is gone.
+    for (const repair of repairs) repair();
+    expect(await restore(n, path)).toEqual({ count: 3, method: 'database' });
+  });
+
+  it('BAK-4.15: the restore script names the files too', async () => {
+    const h = await harness();
+    const lost = local(h, 'Lost');
+    local(h, 'Fine');
+    const path = drive(h);
+    await backup(h, path);
+    unreadable(inBackup(path, lost, 'video.mp4'));
+    const { stdout } = await run(
+      process.execPath,
+      ['scripts/restore.ts', '--from', path, '--to', join(h.base, 'new-library')],
+      { env: { ...process.env, DL_TEST: '1' } },
+    );
+    expect(stdout).toContain('Restored 2 videos');
+    expect(stdout).toContain(`videos/${lost}/video.mp4`);
+  });
+
+  it('BAK-4.16, BAK-6.14: a video downloaded again plays with its details, and the next backup takes its new file', async () => {
+    const h = await harness();
+    const lost = local(h, 'Lost', { source_url: URL, source_site: 'youtube', notes: 'Frame' });
+    local(h, 'Fine');
+    await h.api('POST', `/api/videos/${lost}/markers`, { timeMs: 500, label: 'Kick' });
+    await h.api('POST', `/api/videos/${lost}/loops`, { name: 'A', startMs: 200, endMs: 900 });
+    const path = drive(h);
+    await backup(h, path);
+    const old = inBackup(path, lost, 'video.mp4');
+    unreadable(old);
+
+    const n = await harness();
+    await restore(n, path);
+    n.startQueue();
+    // A download that fails leaves the page as it was, from there and from the Queue.
+    n.downloader.failNextDownload(URL);
+    await n.api('POST', `/api/videos/${lost}/download`);
+    await n.drain();
+    const missing = { kind: 'local', status: 'error', error: FILE_NOT_RESTORED };
+    expect(await detail(n, lost)).toMatchObject(missing);
+    const failed = n.ctx.db.get<{ id: number; error: string }>(
+      "SELECT id, error FROM jobs WHERE status = 'error'",
+    )!;
+    expect(failed.error).not.toBe(FILE_NOT_RESTORED); // the Queue says what went wrong
+    n.downloader.failNextDownload(URL);
+    await n.api('POST', `/api/jobs/${failed.id}/retry`);
+    await n.drain();
+    expect(await detail(n, lost)).toMatchObject(missing);
+    await n.api('POST', `/api/videos/${lost}/download`);
+    await n.drain();
+    const v = await detail(n, lost);
+    expect(v).toMatchObject({ status: 'ready', error: null, notes: 'Frame' });
+    expect(v.videoUrl).not.toBeNull();
+    expect(v.markers).toMatchObject([{ timeMs: 500, label: 'Kick' }]);
+    expect(v.loops).toMatchObject([{ name: 'A', startMs: 200, endMs: 900 }]);
+    await backup(n, path);
+    expect(readFileSync(old).equals(readFileSync(n.ctx.paths.videoFile(lost)))).toBe(true);
+  });
+
+  it('BAK-4.17, BAK-6.14: a missing thumbnail and preview are made again at the same moment, and reach the backup', async () => {
+    const h = await harness({ startQueue: true });
+    const id = await importTestVideo(h, 'pictures', { seconds: 4 });
+    const short = await importTestVideo(h, 'short', { seconds: 1 }); // shorter than the shortest preview
+    await h.api('POST', `/api/videos/${id}/thumbnail`, { timeMs: 3000 });
+    h.ctx.services.processing.setPreview(id, 1000, 2000);
+    await h.drain();
+    const path = drive(h);
+    await backup(h, path);
+    const old = await detail(h, id);
+    const files = [id, short].flatMap((v) =>
+      ['thumb.jpg', 'preview.mp4'].map((f) => inBackup(path, v, f)),
+    );
+    for (const f of files) {
+      utimesSync(f, 1_750_000_000, 1_750_000_000); // the new ones are as big, and not made in the same second
+      unreadable(f);
+    }
+
+    const n = await harness();
+    const frame = vi.spyOn(n.ctx.adapters.media, 'extractFrame');
+    const preview = vi.spyOn(n.ctx.adapters.media, 'makePreview');
+    await restore(n, path);
+    // 0 is "no picture" for the previous release too, which only ever adds 1 (docs/process.md § 9).
+    expect(
+      n.ctx.db.all('SELECT DISTINCT thumb_version AS t, preview_version AS p FROM videos'),
+    ).toEqual([{ t: 0, p: 0 }]);
+    n.startQueue();
+    await n.drain();
+    const v = await detail(n, id);
+    expect(v.thumbUrl).not.toBeNull();
+    expect(v.previewUrl).not.toBeNull();
+    // Browsers keep each address for good: the new pictures have one that was never used before.
+    const version = (url: string | null) => Number(url!.split('?v=')[1]);
+    expect(version(v.thumbUrl)).toBeGreaterThan(version(old.thumbUrl));
+    expect(version(v.previewUrl)).toBeGreaterThan(version(old.previewUrl));
+    const s = await detail(n, short);
+    const frames = frame.mock.calls.map((c) => [c[0], c[1]]);
+    expect(frames).toHaveLength(2);
+    expect(frames).toContainEqual([n.ctx.paths.videoFile(id), 3000]);
+    expect(frames).toContainEqual([n.ctx.paths.videoFile(short), s.thumbTimeMs]);
+    const windows = preview.mock.calls.map((c) => [c[0], c[2], c[3]]);
+    expect(windows).toHaveLength(2);
+    expect(windows).toContainEqual([n.ctx.paths.videoFile(id), 1000, 2000]);
+    expect(windows).toContainEqual([n.ctx.paths.videoFile(short), 0, s.durationMs]);
+    expect(s).toMatchObject({ status: 'ready', error: null });
+    expect(s.previewUrl).not.toBeNull();
+    await backup(n, path);
+    for (const f of files) expect(readFileSync(f).length).toBeGreaterThan(0);
+  });
+
+  it('BAK-4.18: a later restore gives a video its file back when it can be read by then', async () => {
+    const h = await harness();
+    const lost = local(h, 'Lost');
+    const fine = local(h, 'Fine');
+    const link = makeVideo(h, 'Link', { source_url: URL, thumb_version: 1 });
+    mkdirSync(h.ctx.paths.videoDir(link), { recursive: true });
+    writeFileSync(h.ctx.paths.thumb(link), 'thumb.jpg');
+    const path = drive(h);
+    await backup(h, path);
+    const repairs = [
+      inBackup(path, lost, 'video.mp4'),
+      inBackup(path, lost, 'thumb.jpg'),
+      inBackup(path, link, 'thumb.jpg'),
+      inBackup(path, fine, 'preview.mp4'),
+    ].map(unreadable);
+    const first = await harness();
+    await restore(first, path);
+    expect(jobs(first).map((j) => j.video_id)).toEqual([fine]); // nothing to make the lost one's pictures from
+    await backup(first, path); // its database says that the video has no file
+    // Still not readable: it stays missing.
+    const second = await harness();
+    expect((await restore(second, path)).notCopied).toHaveLength(4);
+    expect(await detail(second, lost)).toMatchObject({
+      status: 'error',
+      error: FILE_NOT_RESTORED,
+      thumbUrl: null, // BAK-4.17: there's no video to make it from
+    });
+    expect(jobs(second).map((j) => j.video_id)).toEqual([fine]);
+    for (const repair of repairs) repair();
+    for (const method of ['database', 'sidecars']) {
+      if (method === 'sidecars') rmSync(join(root(path), 'library.sqlite'));
+      const n = await harness();
+      const r = await restore(n, path);
+      expect(r).toEqual({ count: 3, method });
+      const v = await detail(n, lost);
+      expect(v).toMatchObject({ kind: 'local', status: 'ready', error: null });
+      expect(v.videoUrl).not.toBeNull();
+      expect(v.thumbUrl).not.toBeNull();
+      expect(readFileSync(n.ctx.paths.videoFile(lost), 'utf8')).toBe('video.mp4');
+      expect((await detail(n, link)).thumbUrl).not.toBeNull();
+      const f = await detail(n, fine);
+      expect(f.status).toBe('ready');
+      expect(f.previewUrl).not.toBeNull();
+      expect(jobs(n)).toEqual([]);
+    }
+  });
+
+  it('BAK-4.18: also a video that was made a link while its file was missing', async () => {
+    const h = await harness();
+    const id = local(h, 'Lost', { source_url: URL });
+    const kept = local(h, 'Kept as a link', { source_url: URL });
+    local(h, 'Fine');
+    const path = drive(h);
+    await backup(h, path);
+    const repair = unreadable(inBackup(path, id, 'video.mp4'));
+    const first = await harness();
+    await restore(first, path);
+    first.ctx.services.videos.patch(id, { kind: 'linked', status: 'linked', error: null });
+    first.ctx.services.trash.trashFile(kept);
+    await backup(first, path);
+    repair();
+    const n = await harness();
+    await restore(n, path);
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+    expect((await detail(n, id)).videoUrl).not.toBeNull();
+    // Not one that I kept as a link myself, whose file is still in the backup until it leaves the trash.
+    expect(await detail(n, kept)).toMatchObject({ kind: 'linked', videoUrl: null });
+  });
+
+  it('BAK-4.16: what was wrong with the download of such a video never hides that its file is missing', async () => {
+    const h = await harness();
+    const a = local(h, 'Downloading', { source_url: URL });
+    const b = local(h, 'Shrinking', { source_url: `${URL}2` });
+    local(h, 'Fine');
+    const path = drive(h);
+    await backup(h, path);
+    for (const id of [a, b]) unreadable(inBackup(path, id, 'video.mp4'));
+    const first = await harness();
+    await restore(first, path);
+    // Both are being downloaded again while a backup runs, to a drive that never had their files.
+    first.ctx.services.videos.patch(a, { status: 'pending', error: null });
+    first.ctx.services.videos.patch(b, { status: 'processing', error: null });
+    const other = drive(h, 'Other');
+    await backup(first, other);
+    const n = await harness();
+    n.downloader.failNextDownload(URL);
+    await restore(n, other);
+    n.startQueue();
+    await n.drain();
+    const missing = { kind: 'local', status: 'error', error: FILE_NOT_RESTORED };
+    expect(await detail(n, a)).toMatchObject(missing);
+    expect(await detail(n, b)).toMatchObject(missing);
+
+    // A new download takes the place of the one that failed: retrying that one later could only do harm.
+    vi.spyOn(n.ctx.adapters.media, 'transcode').mockRejectedValueOnce(new Error('disk full'));
+    await n.api('POST', `/api/videos/${a}/download`);
+    await n.drain();
+    expect(await detail(n, a)).toMatchObject(missing);
+    const failed = () =>
+      n.ctx.db.all<{ type: string }>(
+        "SELECT type FROM jobs WHERE status = 'error' AND video_id = ?",
+        a,
+      );
+    expect(failed().map((j) => j.type)).toEqual(['transcode']);
+    await n.api('POST', `/api/videos/${a}/download`);
+    await n.drain();
+    expect(await detail(n, a)).toMatchObject({ status: 'ready', error: null });
+    expect(failed()).toEqual([]);
+  });
+
+  it('BAK-4.16, BAK-6.14: a library rebuilt from a drive that never had the file knows that it is missing', async () => {
+    const h = await harness();
+    const lost = local(h, 'Lost', { source_url: URL });
+    const clip = local(h, 'Clip', { source_url: URL, parent_id: lost });
+    local(h, 'Fine');
+    const path = drive(h);
+    await backup(h, path);
+    const repairs = [lost, clip].map((id) => unreadable(inBackup(path, id, 'video.mp4')));
+    const first = await harness();
+    await restore(first, path);
+    const other = drive(h, 'Other');
+    await backup(first, other);
+    rmSync(join(root(other), 'library.sqlite'));
+    const n = await harness();
+    // This library gave the file up once, before all its videos were deleted.
+    n.ctx.db.run("INSERT INTO purged_files (video_id, purged_at) VALUES (?, '2026-01-01')", lost);
+    expect((await restore(n, other)).method).toBe('sidecars');
+    for (const id of [lost, clip])
+      expect(await detail(n, id)).toMatchObject({
+        kind: 'local',
+        status: 'error',
+        error: FILE_NOT_RESTORED,
+      });
+    expect((await backup(n, path)).removed).toBe(0);
+    for (const repair of repairs) repair();
+    expect(readFileSync(inBackup(path, lost, 'video.mp4'), 'utf8')).toBe('video.mp4');
+  });
+
+  it('BAK-4.19: with a usable database, a video.json that cannot be read is written again, here and in the backup', async () => {
+    const h = await harness();
+    const a = local(h, 'A', { notes: 'Frame' });
+    const b = local(h, 'B');
+    const path = drive(h);
+    await backup(h, path);
+    const good = JSON.parse(readFileSync(inBackup(path, a, 'video.json'), 'utf8')) as object;
+    unreadable(inBackup(path, a, 'video.json'));
+    broken(inBackup(path, b, 'video.json'));
+    const n = await harness();
+    expect(await restore(n, path)).toEqual({ count: 2, method: 'database' });
+    expect(JSON.parse(readFileSync(n.ctx.paths.sidecar(a), 'utf8'))).toEqual(good);
+    await backup(n, path);
+    expect(JSON.parse(readFileSync(inBackup(path, a, 'video.json'), 'utf8'))).toEqual(good);
+    expect(readFileSync(inBackup(path, b, 'video.json'), 'utf8')).toContain('"title": "B"');
+  });
+});
+
+describe('the next backups', () => {
+  it('BAK-6.14: leave the files the library is missing as they are, on every drive', async () => {
+    const h = await harness();
+    const lost = local(h, 'Lost', { source_url: URL });
+    const link = makeVideo(h, 'Link', { source_url: URL, thumb_version: 1 });
+    mkdirSync(h.ctx.paths.videoDir(link), { recursive: true });
+    writeFileSync(h.ctx.paths.thumb(link), 'thumb.jpg');
+    local(h, 'Fine');
+    const path = drive(h);
+    const other = drive(h, 'Other'); // with good copies, older than the backup restored
+    await backup(h, other);
+    await backup(h, path);
+    const files: [string, string][] = [
+      [lost, 'video.mp4'],
+      [lost, 'thumb.jpg'],
+      [lost, 'preview.mp4'],
+      [link, 'thumb.jpg'],
+    ];
+    const repairs = files.map(([id, f]) => unreadable(inBackup(path, id, f)));
+    const times = files.map(([id, f]) => statSync(inBackup(path, id, f)).mtimeMs);
+
+    const n = await harness();
+    await restore(n, path);
+    for (const p of [path, other, path]) {
+      expect((await backup(n, p)).removed).toBe(0);
+      expect((await status(n)).lastRun?.status).toBe('ok');
+    }
+    expect(files.map(([id, f]) => statSync(inBackup(path, id, f)).mtimeMs)).toEqual(times);
+    for (const repair of repairs) repair();
+    for (const p of [path, other])
+      for (const [id, f] of files) expect(readFileSync(inBackup(p, id, f), 'utf8')).toBe(f);
+
+    // Deleted for good: gone from the backup, like any other video.
+    n.ctx.services.trash.trashVideo(lost, 'deleted');
+    n.ctx.services.trash.emptyNow();
+    expect((await backup(n, path)).removed).toBe(1);
+    expect(existsSync(inBackup(path, lost, 'video.mp4'))).toBe(false);
+  });
+
+  it('BAK-6.14: a video that becomes a link in any other way does not lose its file in the backup', async () => {
+    const h = await harness();
+    const asLink = local(h, 'Added as a link', { source_url: URL });
+    const inTrash = local(h, 'In the trash', { source_url: URL });
+    const rebuilt = local(h, 'Rebuilt', { source_url: URL });
+    local(h, 'Fine');
+    h.ctx.services.trash.trashFile(inTrash);
+    const path = drive(h);
+    await backup(h, path);
+    // Kept as a link after a backup, so its file is there and its trash entry in the database.
+    cpSync(inBackup(path, asLink, 'video.mp4'), inBackup(path, inTrash, 'video.mp4'));
+    const ids = [asLink, inTrash, rebuilt];
+    const repairs = ids.map((id) => unreadable(inBackup(path, id, 'video.mp4')));
+
+    const n = await harness();
+    await restore(n, path);
+    // "Add as link" in a collection takes it for a failed download.
+    n.ctx.services.videos.patch(asLink, { kind: 'linked', status: 'linked', error: null });
+    const [item] = n.ctx.services.trash.list();
+    n.ctx.services.trash.restore(item!.id);
+    expect((await backup(n, path)).removed).toBe(0);
+
+    // A drive that never had the files, and a library rebuilt from its video.json files: the first drive keeps them.
+    const other = drive(h, 'Other');
+    await backup(n, other);
+    rmSync(join(root(other), 'library.sqlite'));
+    const again = await harness();
+    expect((await restore(again, other)).method).toBe('sidecars');
+    expect((await backup(again, path)).removed).toBe(0);
+    for (const repair of repairs) repair();
+    for (const id of ids)
+      expect(readFileSync(inBackup(path, id, 'video.mp4'), 'utf8')).toBe('video.mp4');
+  });
+
+  /** Downloads a video kept as a link again. The file it had stays in the trash. */
+  function downloadAgain(h: Harness, id: string): void {
+    mkdirSync(h.ctx.paths.videoDir(id), { recursive: true });
+    writeFileSync(h.ctx.paths.videoFile(id), 'downloaded again');
+    h.ctx.services.videos.patch(id, { kind: 'local', status: 'ready', has_file: 1 });
+  }
+
+  it('BAK-6.14: an older file of the video that leaves the trash does not give up the one a restore could not read', async () => {
+    const h = await harness();
+    const id = local(h, 'Again', { source_url: URL });
+    local(h, 'Fine');
+    h.ctx.services.trash.trashFile(id);
+    downloadAgain(h, id);
+    const path = drive(h);
+    await backup(h, path);
+    const file = inBackup(path, id, 'video.mp4');
+    const repair = unreadable(file);
+    for (const asLink of [false, true]) {
+      const n = await harness();
+      await restore(n, path);
+      if (asLink)
+        n.ctx.services.videos.patch(id, { kind: 'linked', status: 'linked', error: null });
+      n.ctx.services.trash.emptyNow();
+      expect((await backup(n, path)).removed).toBe(0);
+    }
+    repair();
+    expect(readFileSync(file, 'utf8')).toBe('downloaded again');
+  });
+
+  it('BAK-6.14: an older file still in the trash of this Mac can be put back when a restore could not read the newer one', async () => {
+    const h = await harness();
+    const id = local(h, 'Again', { source_url: URL });
+    local(h, 'Fine');
+    const item = h.ctx.services.trash.trashFile(id);
+    downloadAgain(h, id);
+    const path = drive(h);
+    await backup(h, path);
+    unreadable(inBackup(path, id, 'video.mp4'));
+    // Only the library's database was lost: its trash is still there.
+    const n = await harness();
+    const inTrash = n.ctx.paths.trashItemDir(item);
+    cpSync(h.ctx.paths.trashItemDir(item), inTrash, { recursive: true });
+    await restore(n, path);
+    expect(n.ctx.services.trash.list().map((t) => t.id)).toEqual([item]);
+    n.ctx.services.trash.restore(item);
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+  });
+
+  it('BAK-6.3: a restore puts a file kept as link only back in the trash, from where it comes back or leaves the backup', async () => {
+    const h = await harness();
+    const back = local(h, 'Back', { source_url: URL });
+    const gone = local(h, 'Gone', { source_url: `${URL}2` });
+    local(h, 'Fine');
+    const path = drive(h);
+    await backup(h, path);
+    const items = [back, gone].map((id) => h.ctx.services.trash.trashFile(id));
+    await backup(h, path);
+    const n = await harness();
+    await restore(n, path);
+    for (const [i, id] of [back, gone].entries()) {
+      expect(existsSync(n.ctx.paths.videoFile(id))).toBe(false);
+      expect(readdirSync(n.ctx.paths.trashItemDir(items[i]!)).sort()).toEqual([
+        'preview.mp4',
+        'video.mp4',
+      ]);
+    }
+    n.ctx.services.trash.restore(items[0]!);
+    expect(await detail(n, back)).toMatchObject({ kind: 'local', status: 'ready' });
+    n.ctx.services.trash.emptyNow();
+    expect((await backup(n, path)).removed).toBe(2);
+    expect(existsSync(inBackup(path, gone, 'video.mp4'))).toBe(false);
+    expect(existsSync(inBackup(path, back, 'video.mp4'))).toBe(true);
+  });
+
+  /** A backup made while the file of a video kept as a link only was in the trash. */
+  async function backedUpInTrash() {
+    const h = await harness();
+    const id = local(h, 'Kept', { source_url: URL });
+    local(h, 'Fine');
+    const path = drive(h);
+    await backup(h, path);
+    const item = h.ctx.services.trash.trashFile(id);
+    await backup(h, path);
+    return { h, id, path, item };
+  }
+
+  it('BAK-6.14: a file I put back that the restore could not read stays in the backup when an older one leaves the trash', async () => {
+    const { h, id, path } = await backedUpInTrash();
+    // Kept as a link only twice.
+    h.ctx.db.run(
+      `INSERT INTO trash_items (kind, video_id, title, reason, size, trashed_at)
+       SELECT kind, video_id, title, reason, size, trashed_at FROM trash_items WHERE video_id = ?`,
+      id,
+    );
+    await backup(h, path);
+    const repair = unreadable(inBackup(path, id, 'video.mp4'));
+    const n = await harness();
+    await restore(n, path);
+    const items = n.ctx.services.trash.list().map((x) => x.id);
+    expect(items).toHaveLength(2);
+    n.ctx.services.trash.restore(Math.max(...items));
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', error: FILE_NOT_RESTORED });
+    n.ctx.services.trash.emptyNow();
+    await backup(n, path);
+    repair();
+    expect(readFileSync(inBackup(path, id, 'video.mp4'), 'utf8')).toBe('video.mp4');
+  });
+
+  it('BAK-6.3, BAK-6.14: while the older file is still on this Mac, it can be put back instead', async () => {
+    const h = await harness();
+    const id = local(h, 'Twice', { source_url: URL });
+    const older = h.ctx.services.trash.trashFile(id);
+    writeFileSync(h.ctx.paths.videoFile(id), 'newer');
+    h.ctx.db.run(
+      "UPDATE videos SET kind = 'local', status = 'ready', has_file = 1 WHERE id = ?",
+      id,
+    );
+    const newer = h.ctx.services.trash.trashFile(id);
+    rmSync(h.ctx.paths.trashItemDir(newer), { recursive: true });
+    h.ctx.services.trash.restore(newer);
+    expect(await detail(h, id)).toMatchObject({ kind: 'linked', status: 'linked', error: null });
+    h.ctx.services.trash.restore(older);
+    expect(await detail(h, id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+  });
+
+  for (const method of ['database', 'sidecars'] as const)
+    it(`BAK-6.14: another file of a video's folder that a restore could not read stays in the backup (${method})`, async () => {
+      const h = await harness();
+      const id = local(h, 'Extra');
+      writeFileSync(join(h.ctx.paths.videoDir(id), 'notes.pdf'), 'steps');
+      const path = drive(h);
+      await backup(h, path);
+      if (method === 'sidecars') rmSync(join(root(path), 'library.sqlite'));
+      const repair = unreadable(inBackup(path, id, 'notes.pdf'));
+      const n = await harness();
+      expect((await restore(n, path)).notCopied).toEqual([
+        { id, title: 'Extra', file: 'notes.pdf' },
+      ]);
+      await backup(n, path);
+      expect((await backup(n, path)).removed).toBe(0);
+      repair();
+      expect(readFileSync(inBackup(path, id, 'notes.pdf'), 'utf8')).toBe('steps');
+      // Another restore, also from this backup, that can read it: then it's the library's again, and leaves with it.
+      const m = await harness();
+      expect((await restore(m, path)).notCopied).toBeUndefined();
+      await backup(m, path);
+      rmSync(join(m.ctx.paths.videoDir(id), 'notes.pdf'));
+      expect((await backup(m, path)).removed).toBe(1);
+      expect(existsSync(inBackup(path, id, 'notes.pdf'))).toBe(false);
+    });
+
+  it('BAK-6.14: a rebuild keeps an unreadable file in the backup, also when this library had given it up before', async () => {
+    const { id, path } = await backedUpInTrash();
+    const repair = unreadable(inBackup(path, id, 'video.mp4'));
+    rmSync(join(root(path), 'library.sqlite'));
+    const n = await harness();
+    n.ctx.db.run("INSERT INTO purged_files (video_id, purged_at) VALUES (?, '2026-01-01')", id);
+    const r = await restore(n, path);
+    expect(r).toMatchObject({ method: 'sidecars', notCopied: [{ id, file: 'video.mp4' }] });
+    await backup(n, path);
+    repair();
+    expect(existsSync(inBackup(path, id, 'video.mp4'))).toBe(true);
+  });
+
+  it('BAK-4.11, BAK-4.13: a restore that fails leaves such a file of the library where it was', async () => {
+    const { id, path } = await backedUpInTrash();
+    // Put back from the trash after that backup. Then only the library's database was lost.
+    const n = await harness();
+    mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+    writeFileSync(n.ctx.paths.videoFile(id), 'mine');
+    const write = vi.spyOn(n.ctx.services.sidecars, 'write').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('disk full');
+    expect(existsSync(n.ctx.paths.videoFile(id))).toBe(true);
+    write.mockRestore();
+    await restore(n, path);
+    const [item] = n.ctx.services.trash.list();
+    n.ctx.services.trash.restore(item!.id);
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready' });
+  });
+
+  it('BAK-6.3: a restore over a trash that is still on this Mac leaves no copy behind once it is purged', async () => {
+    const { h, id, path, item } = await backedUpInTrash();
+    const n = await harness();
+    cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), { recursive: true });
+    await restore(n, path);
+    n.ctx.services.trash.emptyNow();
+    expect(readdirSync(n.ctx.paths.videoDir(id)).sort()).toEqual(['thumb.jpg', 'video.json']);
+    expect((await backup(n, path)).removed).toBe(2);
+    expect(existsSync(inBackup(path, id, 'video.mp4'))).toBe(false);
+  });
+
+  it('BAK-6.3: a file that an earlier version restored into the video’s own folder is found when it is put back', async () => {
+    const { h, id, item } = await backedUpInTrash();
+    const trashed = h.ctx.paths.trashItemDir(item);
+    for (const f of ['video.mp4', 'preview.mp4'])
+      renameSync(join(trashed, f), join(h.ctx.paths.videoDir(id), f));
+    h.ctx.services.trash.restore(item);
+    const v = await detail(h, id);
+    expect(v).toMatchObject({ kind: 'local', status: 'ready', error: null });
+    expect(v.previewUrl).not.toBeNull();
+  });
+
+  it('BAK-4.16, BAK-6.14: putting back a trashed file that the restore could not read says that it is missing', async () => {
+    const h = await harness();
+    const id = local(h, 'Kept', { source_url: URL });
+    local(h, 'Fine');
+    const path = drive(h);
+    await backup(h, path);
+    const item = h.ctx.services.trash.trashFile(id);
+    await backup(h, path);
+    const repair = unreadable(inBackup(path, id, 'video.mp4'));
+    const n = await harness();
+    await restore(n, path);
+    n.ctx.services.trash.restore(item);
+    expect(await detail(n, id)).toMatchObject({
+      kind: 'local',
+      status: 'error',
+      error: FILE_NOT_RESTORED,
+    });
+    expect((await backup(n, path)).removed).toBe(0);
+    repair();
+    expect(readFileSync(inBackup(path, id, 'video.mp4'), 'utf8')).toBe('video.mp4');
+  });
+
+  it('BAK-4.17: a file put back from the trash without its preview gets a new one', async () => {
+    const h = await harness();
+    const id = local(h, 'No preview', { source_url: URL, preview_version: 0 });
+    rmSync(h.ctx.paths.preview(id));
+    h.ctx.services.trash.restore(h.ctx.services.trash.trashFile(id));
+    expect(await detail(h, id)).toMatchObject({ status: 'ready', previewUrl: null });
+    expect(jobs(h)).toEqual([{ type: 'preview', video_id: id }]);
+  });
+
+  it('BAK-6.3: a video kept as a link twice stays in the backup until its last file leaves the trash', async () => {
+    const h = await harness();
+    const id = local(h, 'Twice', { source_url: URL });
+    h.ctx.services.trash.trashFile(id);
+    downloadAgain(h, id);
+    const path = drive(h);
+    await backup(h, path);
+    h.ctx.services.trash.trashFile(id);
+    h.ctx.db.run(
+      "UPDATE trash_items SET trashed_at = '2000-01-01T00:00:00.000Z' WHERE id = (SELECT MIN(id) FROM trash_items)",
+    );
+    expect(h.ctx.services.trash.purgeExpired()).toBe(1);
+    expect(h.ctx.services.trash.list()).toHaveLength(1);
+    expect((await backup(h, path)).removed).toBe(0);
+    h.ctx.services.trash.emptyNow();
+    expect((await backup(h, path)).removed).toBe(1);
+  });
+
+  it('BAK-6.3: a video rebuilt with its file is not given up, also when this library had given it up before', async () => {
+    const h = await harness();
+    const id = local(h, 'Rebuilt', { source_url: URL });
+    const path = drive(h);
+    await backup(h, path);
+    rmSync(join(root(path), 'library.sqlite'));
+    const n = await harness();
+    n.ctx.db.run("INSERT INTO purged_files (video_id, purged_at) VALUES (?, '2026-01-01')", id);
+    expect((await restore(n, path)).method).toBe('sidecars');
+    n.ctx.services.trash.trashFile(id);
+    expect((await backup(n, path)).removed).toBe(0);
+  });
+
+  it('BAK-6.14, BAK-6.3: a file kept as link only still leaves the backup once it is purged', async () => {
+    const h = await harness();
+    const id = local(h, 'Kept as link', { source_url: URL });
+    const path = drive(h);
+    await backup(h, path);
+    h.ctx.services.trash.trashFile(id);
+    expect((await backup(h, path)).removed).toBe(0);
+    h.ctx.services.trash.emptyNow();
+    expect((await backup(h, path)).removed).toBe(2);
+    expect(readdirSync(join(root(path), 'videos', id)).sort()).toEqual(['thumb.jpg', 'video.json']);
+  });
+
+  it('BAK-6.6, BAK-6.12: a first backup over an empty one from before 1.3.0 writes the ID first too', async () => {
+    const h = await harness();
+    makeVideo(h, 'A');
+    const path = drive(h);
+    await backup(h, path);
+    // Made later than that backup, by an earlier version, of a library that was still empty.
+    const blank = await harness();
+    const old = drive(h, 'Old');
+    await backup(blank, old);
+    const manifest = join(root(old), 'backup-manifest.json');
+    const m = JSON.parse(readFileSync(manifest, 'utf8')) as Record<string, unknown>;
+    delete m.libraryId;
+    writeFileSync(manifest, JSON.stringify({ ...m, createdAt: '2999-01-01T00:00:00.000Z' }));
+
+    const n = await harness();
+    await restore(n, path);
+    await n.api('PUT', '/api/backup/target', { path: old });
+    const snapshot = n.ctx.db.snapshotTo.bind(n.ctx.db);
+    n.ctx.db.snapshotTo = () => {
+      throw new Error('unplugged');
+    };
+    await n.api('POST', '/api/backup/run', undefined, 500);
+    n.ctx.db.snapshotTo = snapshot;
+    expect((await status(n)).refused).toBeNull();
+    await backup(n, old);
+    expect((await status(n)).lastRun?.status).toBe('ok');
+  });
+});
