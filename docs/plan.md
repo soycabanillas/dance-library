@@ -257,6 +257,7 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | MAC-3.7   | Later: #47: the build time shown, and the Mac's row first in the table (both versions shown is tested)                                                          |
 | MAC-3.8   | Later: #47: the notice's "updates the next time you open it" sentence (the notice and Reload are tested)                                                        |
 | MAC-3.10  | Later: #47: the Diagnostics page in Spanish (the Spanish words are tested)                                                                                      |
+| OFF-1.4   | Bug #119: when the phone address answers with an error page (the Mac's app stopped), that page shows instead of the stored app                                  |
 | OFF-1.5   | Later: #47: `npm run dev` registers no service worker (needs a Playwright project on the dev server)                                                            |
 | OFF-1.6   | Later: #47: the Share, View More and Android "⋮ › Install app" steps ("Add to Home Screen" is tested)                                                           |
 | OFF-1.7   | Later: #47: the Install button when the browser offers its own install prompt                                                                                   |
@@ -281,7 +282,9 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | OFF-4.1   | Later: #47: a sync on opening, after a Keep offline change here, and every 10 minutes (the connection coming back is tested)                                    |
 | OFF-4.3   | Later: #47: the progress on the Offline page and the header's indicator (downloading one at a time is tested)                                                   |
 | OFF-4.4   | Bug #45: a new file of the same size isn't downloaded                                                                                                           |
-| OFF-4.8   | Bug #44: one failing video stops the sync for every video after it                                                                                              |
+| OFF-4.5   | Bug #119: details answered from the phone's own copy count as refreshed when the Mac stops answering during a sync                                              |
+| OFF-4.7   | Bug #119: after a failed refresh, or a removal during one, a copy counts with a file missing                                                                    |
+| OFF-4.8   | Bug #44: one failing video stops the sync for every video after it; Bug #119: a download cut off by closing the app can leave files behind                      |
 | OFF-4.9   | Later: #47: the message on the Offline page (the sync stopping is tested)                                                                                       |
 | OFF-5.1   | Bug #44: the space used grows each time a thumbnail or preview changes; Later: #47: the space shown                                                             |
 | OFF-5.2   | Bug #44: a phone that never touches the switch never asks; By hand: README › Phones › "Check on your phones" step 4                                             |
