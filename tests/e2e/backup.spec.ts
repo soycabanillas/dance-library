@@ -65,7 +65,10 @@ test('BAK-1.1, BAK-1.4, BAK-4.1, BAK-4.3, BAK-5.1, BAK-5.2: choose a drive, back
   await expect(page.getByTestId('backup-panel')).toContainText('Drive connected');
   await page.getByTestId('backup-now').click();
   await expect(page.getByTestId('toast')).toContainText(/Copied \d+/);
-  await expect(page.getByTestId('last-backup')).toContainText('Last backup');
+  // When it ran, in this browser's time.
+  const { lastSuccessAt } = (await (await request.get('/api/backup')).json()) as BackupStatus;
+  const when = await page.evaluate((iso) => new Date(iso).toLocaleString('en'), lastSuccessAt!);
+  await expect(page.getByTestId('last-backup')).toHaveText(`Last backup: ${when}`);
   await expect(page.getByTestId('backup-warning')).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('backup-pill')).toHaveCount(0);
@@ -92,7 +95,7 @@ test('BAK-1.1, BAK-1.4, BAK-4.1, BAK-4.3, BAK-5.1, BAK-5.2: choose a drive, back
     .toBeGreaterThanOrEqual(2);
 });
 
-test('BAK-4.5, BAK-4.6, BAK-4.7, BAK-6.9, BAK-6.10: a drive with a backup is never overwritten: restore it first, or choose another', async ({
+test('BAK-1.1, BAK-4.5, BAK-4.6, BAK-4.7, BAK-6.9, BAK-6.10: a drive with a backup is never overwritten: restore it first, or choose another', async ({
   page,
   request,
 }) => {

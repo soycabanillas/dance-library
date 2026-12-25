@@ -78,5 +78,9 @@ describe("the service worker when the Mac's app is updated", () => {
     // Without a connection it's the new version too.
     running = null;
     expect(await after.open()).toBe('new /index.html');
+    const script = new Request(`${PHONE_ORIGIN}/assets/index-new.js`);
+    expect(await (await after.send('fetch', { request: script }))?.text()).toBe(
+      'new /assets/index-new.js',
+    );
   });
 });
