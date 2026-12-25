@@ -79,14 +79,18 @@ skill has the prefix and is named in `docs/runbook.md`, and that the runbook nam
   can move an issue to another priority at any time.
   - **`P1`:** it can lose or strand files, can let a private name into the repository in an everyday case, or
     gets in the way of every release.
-  - **`P2`:** a bug you can see in the app, a spec and the app disagreeing, a gap in a check that lets something
-    wrong through only in a rare case, or a feature you asked for.
-  - **`P3`:** small review leftovers and missing tests, where nothing is wrong today. A "Left from the review of
-    #N" issue is `P3`, unless one of its findings is `P1` or `P2` by the lines above: then the highest of them
-    sets the issue's priority.
+  - **`P2`:** the app does something wrong at an ordinary window size and with ordinary settings; a spec and the
+    app disagree; the privacy check can miss a private name, however rare the case; a tool fails or does something
+    wrong in ordinary work (a test that fails now and then, a deploy that closes the wrong issue); or a feature you
+    asked for.
+  - **`P3`:** nothing is wrong today. A check or guard other than the privacy check lets through, or refuses, a
+    form that nobody writes today; the app looks wrong only at an unusual window size, zoom or font setting; a test
+    is missing; a review left something small.
+  - An issue with several findings, such as "Left from the review of #N", takes the highest priority among them.
+    A finding that could be `P2` or `P3` is `P3`.
   - **Kinds**, one per issue: `bug` (the app does something wrong), `feature`, `spec` (a spec and the app
-    disagree, and you decide which one changes), `tests` (missing tests) and `tooling` (checks, guards, deploy and
-    scripts, not the app: a bug in one of them is `tooling`, not `bug`).
+    disagree, and you decide which one changes), `tests` (missing tests) and `tooling` (checks, guards, deploy,
+    scripts, guides and skills, not the app: a bug in one of them is `tooling`, not `bug`).
   - A checklist of things only you can do by hand has neither.
 
 ## 5. Requirement IDs after 1.0.0

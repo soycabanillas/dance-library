@@ -166,8 +166,8 @@ rules reviewer can check each "Not fixed" reason against the code.
 - An older serious bug gets its own issue, so `/dl-fix-bug <number>` can start from it. If it needs a criterion,
   say so in it: it will be a `/dl-change-requirement`.
 - Each issue gets one priority and one kind with `--label`, as `docs/process.md` § 4 defines them: the kind is
-  `bug` when the app does something wrong and `tooling` for a check, a guard or a script; a leftovers issue is
-  `P3` unless one of its findings is `P1` or `P2` there.
+  `bug` when the app does something wrong and `tooling` for a check, a script, a guide or a skill; a leftovers issue
+  takes the highest priority among its findings.
 - Nothing left: no issue. So each finding ends in one of four ways: fixed, left as it is on the user's word,
   answered as a false alarm, or in an issue.
 
