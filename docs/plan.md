@@ -262,20 +262,15 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | OFF-1.7   | Later: #47: the Install button when the browser offers its own install prompt                                                                                   |
 | OFF-1.8   | Later: #47: no install help when opened from the home screen                                                                                                    |
 | OFF-1.9   | By hand: README › Phones › "Check on your phones" step 1 at the phone address (tests run at 127.0.0.1, already secure)                                          |
-| OFF-1.10  | Bug #45: when the Mac takes over 4 s to answer, the update shows one open later; Later: #47: a unit test of the service worker's update                         |
-| OFF-1.11  | Later: #47: a unit test of the service worker's update, which needs a test setup for the phone's code                                                           |
-| OFF-1.12  | Later: #47: a unit test of the service worker's update, which needs a test setup for the phone's code                                                           |
+| OFF-1.10  | Bug #45: when the Mac takes over 4 s to answer, the update shows one open later                                                                                 |
 | OFF-2.1   | Later: #47: the words "Keep offline" and "Don't keep offline" (the switch and both bulk buttons are tested)                                                     |
 | OFF-2.3   | Bug #44: bulk Keep offline counts the linked videos it skips in its "Updated N videos" message                                                                  |
 | OFF-2.4   | Later: #47: a linked video's switch shown off (disabled, with its sentence, is tested)                                                                          |
 | OFF-2.7   | Later: #47: setting N in Settings › Offline (the default, the limits and saving are tested)                                                                     |
 | OFF-2.10  | Later: #47: the switch's words "Keep offline copies on this device" (the switch is tested)                                                                      |
-| OFF-2.11  | Later: #47: on by default at the phone address, a unit test of the phone's code (off at 127.0.0.1 is tested)                                                    |
-| OFF-2.12  | Later: #47: a sync stores nothing while the switch is off, a unit test of the phone's code                                                                      |
 | OFF-2.13  | Later: #47: turning the switch off removes this device's copies                                                                                                 |
 | OFF-2.14  | Later: #47: the badge's word "Offline" (the badge on stored cards is tested)                                                                                    |
-| OFF-3.1   | Bug #45: writes, other reads and pages with no service worker stay online if a slow Mac answers the check; Later: #47: the 6-second limit                       |
-| OFF-3.3   | Later: #47: the 15-second recheck, told apart from the network coming back (the banner going is tested)                                                         |
+| OFF-3.1   | Bug #45: writes, other reads and pages with no service worker stay online if a slow Mac answers the check; Later: #47: the service worker's 6 seconds           |
 | OFF-3.5   | Later: #47: opening offline in the last language; By hand: from the home screen                                                                                 |
 | OFF-3.6   | Later: #47: New offline, and a card's length and practice place (the offline library is tested)                                                                 |
 | OFF-3.7   | Bug #45: the practice place isn't shown; Later: #47: speed, frame step, saved loops, full screen, synced details; By hand: full screen on iPhone                |
@@ -284,13 +279,10 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | OFF-3.12  | Later: #47: previews from storage (videos and thumbnails are tested)                                                                                            |
 | OFF-3.13  | Later: #47: the 206's Content-Length (the part sent is tested)                                                                                                  |
 | OFF-4.1   | Later: #47: a sync on opening, after a Keep offline change here, and every 10 minutes (the connection coming back is tested)                                    |
-| OFF-4.3   | Later: #47: one at a time, the progress on the Offline page and the header's indicator (downloading is tested)                                                  |
-| OFF-4.4   | Bug #45: a new file of the same size isn't downloaded; Later: #47: the sync downloading the new file and dropping the old one (the plan is tested)              |
-| OFF-4.5   | Later: #47: a changed thumbnail or preview downloaded again (a new title is tested)                                                                             |
-| OFF-4.7   | Later: #47: a copy counts only once all its files are stored, a unit test of the phone's code                                                                   |
-| OFF-4.8   | Bug #44: one failing video stops the sync for every video after it; Later: #47: no partial copy, tried again                                                    |
-| OFF-4.9   | Later: #47: a full phone stops the sync and says so                                                                                                             |
-| OFF-4.10  | Later: #47: one sync at a time, a unit test of the phone's code                                                                                                 |
+| OFF-4.3   | Later: #47: the progress on the Offline page and the header's indicator (downloading one at a time is tested)                                                   |
+| OFF-4.4   | Bug #45: a new file of the same size isn't downloaded                                                                                                           |
+| OFF-4.8   | Bug #44: one failing video stops the sync for every video after it                                                                                              |
+| OFF-4.9   | Later: #47: the message on the Offline page (the sync stopping is tested)                                                                                       |
 | OFF-5.1   | Bug #44: the space used grows each time a thumbnail or preview changes; Later: #47: the space shown                                                             |
 | OFF-5.2   | Bug #44: a phone that never touches the switch never asks; By hand: README › Phones › "Check on your phones" step 4                                             |
 | OFF-5.3   | Later: #47: which answer is shown; By hand: the real browsers' answer (README › Phones › "Check on your phones" step 4)                                         |

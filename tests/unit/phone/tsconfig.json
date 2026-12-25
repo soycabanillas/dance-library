@@ -1,0 +1,9 @@
+{
+  "//": "Unit tests of the phone's page code (src/client/offline): Node plus the page's DOM types.",
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"]
+  },
+  "include": ["."],
+  "exclude": ["sw"]
+}

@@ -32,5 +32,5 @@
     "playwright.config.ts",
     "playwright.visual.config.ts"
   ],
-  "exclude": ["tests/e2e", "tests/visual"]
+  "exclude": ["tests/e2e", "tests/visual", "tests/unit/phone"]
 }
