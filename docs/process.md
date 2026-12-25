@@ -86,8 +86,9 @@ skill has the prefix and is named in `docs/runbook.md`, and that the runbook nam
   - **`P3`:** nothing is wrong today. A check or guard other than the privacy check lets through, or refuses, a
     form that nobody writes today; the app looks wrong only at an unusual window size, zoom or font setting; a test
     is missing; a review left something small.
-  - An issue with several findings, such as "Left from the review of #N", takes the highest priority among them.
-    A finding that could be `P2` or `P3` is `P3`.
+  - An issue with several findings, such as "Left from the review of #N", takes the highest priority among them,
+    and the kind of the finding that has it (of the first one, when several do). A finding that could be `P2` or
+    `P3` is `P3`.
   - **Kinds**, one per issue: `bug` (the app does something wrong), `feature`, `spec` (a spec and the app
     disagree, and you decide which one changes), `tests` (missing tests) and `tooling` (checks, guards, deploy,
     scripts, guides and skills, not the app: a bug in one of them is `tooling`, not `bug`).

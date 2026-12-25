@@ -54,8 +54,8 @@ answers, don't trigger the Keychain prompt, and put everything that needs the us
    - Keep the differences in `.git/info/drift-differences.txt` (private, on this Mac; one line each), so none is lost
      when nobody acts on the report: drop the lines that are fixed by now or have an issue, and add the new ones. All
      of them go under "Needs you", each with its skill: `/dl-fix-bug` (the spec is right), `/dl-change-requirement`
-     (the spec should change), `/dl-small-change` (a guide or a command). Offer one issue for them, with its priority and kind
-     (`docs/process.md` § 4).
+     (the spec should change), `/dl-small-change` (a guide or a command). Offer one issue for them, with
+     its priority and kind (`docs/process.md` § 4).
 7. **Report** to the user, short and in plain words:
    - one line per area: app and version, backups, disk, logs, download tools, live tests, dependencies (PR link or
      "up to date"), privacy list, clean-up candidates, drift (what the audit and the reviewer found, or "none");

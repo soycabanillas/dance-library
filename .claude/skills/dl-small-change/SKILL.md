@@ -10,6 +10,7 @@ Runbook: docs/runbook.md › A small change. Rules: `docs/process.md`.
 ## Steps
 
 1. Worktree and branch (§ 3): keep the session's branch, or create `change/<slug>` (`docs/<slug>` for docs only).
+   If the change starts from an issue that has no priority or kind label yet, set both (§ 4).
 2. Check it really is small: if any requirement or acceptance criterion would read differently afterwards, stop and
    use `/dl-change-requirement` (spec gate) instead.
 3. Make the change. Wording changes update both `en` and `es`. Layout changes follow `docs/design.md`
