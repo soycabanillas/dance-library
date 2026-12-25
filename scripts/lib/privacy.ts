@@ -5,7 +5,8 @@
 // - generic patterns that are never right in this repository (tokens, cookie values, real-looking Tailscale names,
 //   email addresses outside test domains);
 // - a private denylist of your own terms (collection names, usernames, the Mac's name), kept outside the repository
-//   in `<git common dir>/info/privacy-denylist`, one term per line, `#` for comments.
+//   in `<git common dir>/info/privacy-denylist`, one term per line, `#` for comments. A term is looked for whatever
+//   its capitals and with or without its accents (`Canción` and `cancion` are the same).
 //
 // Each line is read as written and with its addresses decoded (`%C3%B3`, a query's `+`); a page also as shown. The
 // names of the repository's files are checked too.
@@ -116,8 +117,33 @@ const plain = (text: string) =>
     .normalize('NFKC')
     .replace(/[\p{Pd}\u2212]/gu, '-');
 
-/** A term, or the text it's looked for in: also any run of spaces or tabs as one space, and small letters. */
+/** Any run of spaces or tabs as one space, and small letters. */
 const comparable = (text: string) => plain(text).replace(/\s+/g, ' ').toLowerCase();
+
+/** Letters that aren't a letter with an accent, as they are typed on a keyboard that lacks them. */
+const UNACCENTED: Record<string, string> = {
+  ø: 'o',
+  ł: 'l',
+  đ: 'd',
+  ð: 'd',
+  ħ: 'h',
+  ı: 'i',
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  þ: 'th',
+};
+
+/**
+ * A private term, or the text or file's name it's looked for in: as `comparable`, and without accents, which names
+ * are often typed without (`Canción` as `cancion`, in a link, a folder or a command). So a term that without its
+ * accents is an ordinary word is found where that word is.
+ */
+const unaccented = (text: string) =>
+  comparable(text)
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[øłđðħıßæœþ]/g, (letter) => UNACCENTED[letter]!);
 
 /** Bytes as text: UTF-8, where those that aren't become a mark. */
 const utf8 = (bytes: Buffer) => new TextDecoder().decode(bytes);
@@ -193,7 +219,7 @@ export function scanLines(
     if (!seen.has(key)) findings.push({ file, line, rule, hint });
     seen.add(key);
   };
-  const terms = denylist.map(comparable);
+  const terms = denylist.map(unaccented);
   for (const { n, text: written } of lines) {
     const text = plain(written);
     for (const rule of RULES) {
@@ -205,7 +231,7 @@ export function scanLines(
         if (m[0].length === 0) rule.re.lastIndex++;
       }
     }
-    const lower = comparable(text);
+    const lower = unaccented(text);
     for (let i = 0; i < terms.length; i++)
       if (lower.includes(terms[i]!)) add(n, PRIVATE, `${i}`, `term #${i + 1}`);
   }
@@ -225,9 +251,6 @@ const textReadings = (text: string) =>
  * when it ends as most do; with another ending it isn't.
  */
 const NOT_ADDRESS = /@(?=\d)(?![^/]*\.(?:com|net|org|io)(?![a-z0-9]))/gi;
-
-/** A term or a file's name as they're compared: also without accents, which names are often typed without. */
-const unaccented = (text: string) => comparable(text).normalize('NFD').replace(/\p{M}/gu, '');
 
 /**
  * Each private term as it can be in a file's name: with any signs, or none, between its words (`lindy-friends`,
@@ -278,6 +301,15 @@ export const scanNames = (paths: readonly string[], denylist: readonly string[] 
 /** Scans a whole file's text. */
 export const scanText = (file: string, text: string, denylist: readonly string[] = []) =>
   shown(scanLines(file, textReadings(text), denylist), denylist);
+
+/** The terms of `denylist` that a file's text holds, as the check finds them. */
+export const termsIn = (file: string, text: string, denylist: readonly string[]) => [
+  ...new Set(
+    scanLines(file, textReadings(text), denylist)
+      .filter((f) => f.rule === PRIVATE)
+      .map((f) => denylist[Number(f.hint.replace('term #', '')) - 1]!),
+  ),
+];
 
 /** Scans a commit's message. */
 export const scanMessage = (commit: string, text: string, denylist: readonly string[] = []) =>
@@ -562,13 +594,24 @@ const GENERIC = new Set(
 );
 
 /**
- * Cleans candidate terms: trims, splits URLs into their identifying parts, drops generic words, numbers under six
- * digits and anything shorter than 4 characters, and removes duplicates (case ignored).
+ * A term as a line of the private list: on one line, and without the `#` that would make it a comment (nor the `@` of
+ * an account), so `parseDenylist` reads it back. The check then finds it with or without that sign.
+ */
+const listed = (term: string) =>
+  term
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[@#\s]+/, '');
+
+/**
+ * Cleans candidate terms: one line each without a leading `#` or `@`, splits URLs into their identifying parts, drops
+ * generic words, numbers under six digits and anything shorter than 4 characters, and removes duplicates (case
+ * ignored).
  */
 export function denylistTerms(candidates: readonly (string | null | undefined)[]): string[] {
   const out = new Map<string, string>();
   const add = (raw: string) => {
-    const t = raw.trim().replace(/^@/, '');
+    const t = listed(raw);
     const key = t.toLowerCase();
     if (t.length < 4 || GENERIC.has(key) || /^\d{1,5}$/.test(t)) return;
     if (!out.has(key)) out.set(key, t);
@@ -592,17 +635,106 @@ export function denylistTerms(candidates: readonly (string | null | undefined)[]
   return [...out.values()].sort((a, b) => a.localeCompare(b));
 }
 
-/** Replaces the refreshed block of the denylist file with `terms`, keeping every line you wrote yourself. */
-export function mergeDenylist(existing: string, terms: readonly string[]): string {
+/** The lines of the denylist file: those of its refreshed block, and the ones you wrote yourself. */
+function denylistParts(existing: string): { block: string[]; own: string[] } {
   const lines = existing.split('\n');
   const begin = lines.indexOf(DENYLIST_BEGIN);
   const end = lines.indexOf(DENYLIST_END);
-  const own =
-    begin >= 0 && end > begin ? [...lines.slice(0, begin), ...lines.slice(end + 1)] : lines;
-  const kept = own.join('\n').trim();
+  return begin >= 0 && end > begin
+    ? {
+        block: lines.slice(begin + 1, end),
+        own: [...lines.slice(0, begin), ...lines.slice(end + 1)],
+      }
+    : { block: [], own: lines };
+}
+
+/**
+ * Replaces the refreshed block of the denylist file with `terms`, keeping every line you wrote yourself. Each term is
+ * written as a line the check reads back (`listed`).
+ */
+export function mergeDenylist(existing: string, terms: readonly string[]): string {
+  const kept = denylistParts(existing).own.join('\n').trim();
   const header = kept
     ? kept
-    : '# Private terms the privacy check refuses (docs/process.md § 10). One per line; # for comments.\n' +
+    : '# Private terms the privacy check refuses (docs/process.md § 10). One per line; # for comments, so write a\n' +
+      '# term that starts with # without it. Capitals and accents make no difference.\n' +
       '# Add your own above the BEGIN line; never commit this file (it lives in .git/info).';
-  return `${header}\n\n${DENYLIST_BEGIN}\n${terms.join('\n')}${terms.length ? '\n' : ''}${DENYLIST_END}\n`;
+  const block = terms.map(listed).filter(Boolean);
+  return `${header}\n\n${DENYLIST_BEGIN}\n${block.join('\n')}${block.length ? '\n' : ''}${DENYLIST_END}\n`;
+}
+
+/** What `npm run privacy:refresh` reads: null for a source that didn't answer. */
+export interface RefreshSources {
+  /** `GET /api/collections` */
+  overview: {
+    collections: {
+      name: string;
+      owner: string | null;
+      url: string;
+      webUrl: string;
+      origin: string;
+    }[];
+  } | null;
+  /** `GET /api/accounts` */
+  accounts: { accountKey: string; accountName: string }[] | null;
+  /** `GET /api/phones` */
+  phones: { host: string | null; login: string | null } | null;
+  /** `tailscale status --json` */
+  tailscale: {
+    Self?: TailscaleNode;
+    Peer?: Record<string, TailscaleNode>;
+    MagicDNSSuffix?: string;
+    User?: Record<string, { LoginName?: string; DisplayName?: string }>;
+  } | null;
+}
+interface TailscaleNode {
+  HostName?: string;
+  DNSName?: string;
+}
+
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
+
+/**
+ * The private list after a refresh. Its block is replaced by what the app and Tailscale say, without the terms the
+ * repository already holds (`inRepository` picks them: they would block every commit that touches those lines, so a
+ * person checks them). When one of the two doesn't answer (also: answers something else, or Tailscale knows no name
+ * of this Mac), nothing leaves the block: the terms it had stay, with what the other one says, because the block
+ * doesn't say which term came from where. `unanswered` names them.
+ */
+export function refreshedDenylist(
+  existing: string,
+  sources: RefreshSources,
+  inRepository: (terms: string[]) => string[] = () => [],
+): { text: string; terms: string[]; skipped: string[]; unanswered: string[] } {
+  const { overview, accounts, phones, tailscale: ts } = sources;
+  const app =
+    isObject(overview) &&
+    Array.isArray(overview.collections) &&
+    Array.isArray(accounts) &&
+    isObject(phones);
+  const named = isObject(ts) && isObject(ts.Self) && !!(ts.Self.HostName || ts.Self.DNSName);
+  const candidates: (string | null | undefined)[] = [];
+  if (app) {
+    for (const c of overview.collections) {
+      if (c.origin === 'account' && !c.owner) continue; // the built-in lists (Liked videos, Watch later, Saved)
+      candidates.push(c.name, c.owner, c.url, c.webUrl);
+    }
+    for (const a of accounts) candidates.push(a.accountName, a.accountKey);
+    candidates.push(phones.host, phones.login);
+  }
+  if (named) {
+    for (const node of [ts.Self, ...Object.values(ts.Peer ?? {})])
+      candidates.push(node?.HostName, node?.DNSName);
+    candidates.push(ts.MagicDNSSuffix);
+    for (const u of Object.values(ts.User ?? {})) candidates.push(u.LoginName, u.DisplayName);
+  }
+  const unanswered = [...(app ? [] : ['the app']), ...(named ? [] : ['Tailscale'])];
+  const found = denylistTerms(candidates.filter((c) => typeof c === 'string'));
+  const skipped = inRepository(found).filter((t) => found.includes(t));
+  const terms = new Map<string, string>();
+  const had = unanswered.length ? parseDenylist(denylistParts(existing).block.join('\n')) : [];
+  for (const term of [...had, ...found.filter((t) => !skipped.includes(t))])
+    if (!terms.has(term.toLowerCase())) terms.set(term.toLowerCase(), term);
+  const sorted = [...terms.values()].sort((a, b) => a.localeCompare(b));
+  return { text: mergeDenylist(existing, sorted), terms: sorted, skipped, unanswered };
 }

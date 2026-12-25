@@ -120,6 +120,13 @@ Then answer with the same text.
   It is a seatbelt, not a lock: note 5 › Limits says what it can't see.
 - A command written on purpose to get past the guard is a known limit (note 5 › Limits lists them), not a finding.
   A refusal of an ordinary command, or an opening an honest slip could hit, is a finding.
+- The private list of the privacy check (`docs/process.md` § 10; `scripts/lib/privacy.ts`,
+  `scripts/refresh-privacy-denylist.ts`): a term is compared without capitals and accents (`unaccented`) in texts and
+  in names alike; whatever writes a term to the list writes a line `parseDenylist` reads back (one line, no leading
+  `#`); the refresh leaves terms out with the check's own comparison (`termsIn`), and a refresh whose source didn't
+  answer takes no term out of the list and ends with an error. A change that compares a term another way in one
+  place, or lets a failed read shorten the list, is a finding. Tests and descriptions use made-up terms only, and
+  nothing prints the list.
 - Private Claude pages (`docs/process.md` § 10, ADR 0014) are made from the repository's Markdown
   (`scripts/render-guide.ts`), pass `npm run check:privacy -- --file <page>` before every publish (the guide
   `--guide`, which lets the account's name through only in the exact address of a file or folder of this repository's

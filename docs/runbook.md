@@ -194,7 +194,8 @@ Skill: `/dl-maintenance`. A Claude Desktop scheduled task runs it on the **1st o
 also ask for it any time.
 
 - It runs `npm run health` (app, login item, version, backup age, disk, download tools, failed jobs, log errors),
-  `npm run test:live` (real YouTube, a few MB), refreshes the private privacy list (`npm run privacy:refresh`), checks
+  `npm run test:live` (real YouTube, a few MB), refreshes the private privacy list (`npm run privacy:refresh`; when the app
+  or Tailscale doesn't answer, the list keeps what it had and the report says to run it again), checks
   for dependency updates and, if there are any, prepares them as a PR, and lists clean-up candidates.
 - It looks for **drift**: places where the guides, the specs and the code no longer say the same. `npm run audit:drift`
   finds what a script can see (a guide that names a file or command that's gone, a page without a screenshot, an old
