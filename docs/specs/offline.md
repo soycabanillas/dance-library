@@ -49,7 +49,9 @@ Words used below:
 - `OFF-2.7` N is set in Settings › Offline: default 10, 0 turns it off, at most 100.
 - `OFF-2.8` A video leaves the automatic set when it drops below N.
 - `OFF-2.9` `GET /api/offline` lists what devices should keep: every ready, downloaded, non-trashed video that is
-  marked or in the top N, with the reason (marked, practice or both), its size and its media URLs, plus N.
+  marked or in the top N, with the reason (marked, practice or both), its size and its media URLs, plus N. It also
+  names (`waiting`, their IDs) the downloaded, non-trashed videos that are marked or in the top N and have no file to
+  give right now: the file is missing, in error, or being downloaded or shrunk.
 - `OFF-2.10` **Per device:** the Offline page has a "Keep offline copies on this device" switch.
 - `OFF-2.11` It's on by default when the app is opened at the phone address (any address other than `localhost`,
   `127.0.0.1` or `[::1]`), and off on the Mac.
@@ -90,11 +92,23 @@ Words used below:
     in the header;
   - `OFF-4.4` downloads again a video whose file changed (its URL changes);
   - `OFF-4.5` refreshes every kept video's details, thumbnail and preview;
-  - `OFF-4.6` removes copies that are no longer in the list.
+  - `OFF-4.6` removes the copies of videos that are neither in the list nor among its `waiting` ones (OFF-4.11).
 - `OFF-4.7` A copy only counts as offline once everything it needs is stored.
 - `OFF-4.8` A download that fails or is cut off leaves no partial copy and is tried again at the next sync.
 - `OFF-4.9` If the phone's storage is full, the sync stops and says "The phone is out of space for offline copies".
 - `OFF-4.10` Only one sync runs at a time.
+- `OFF-4.11` **Given** a copy on this device of a video that is still marked or in the top N, **when** the Mac has no
+  file to give for it (a restore couldn't read it, BAK-4.16; its download or shrink failed; it's being downloaded or
+  shrunk again), **then** a sync leaves the copy as it is: its file, thumbnail, preview and the details of the last
+  sync before that. It still plays offline (OFF-3.7), and it's still in the offline list and in the space used
+  (OFF-5.1).
+- `OFF-4.12` Once the Mac has a file for that video again, the next sync treats the copy like any other: it's
+  downloaded again if the file changed (OFF-4.4), and its details are refreshed (OFF-4.5).
+- `OFF-4.13` A sync removes a copy only when the video is in the trash or deleted for good, when it's neither marked
+  nor in the top N any more, or when it was made a link only. Other than that, a copy only goes when I remove it on
+  this device (OFF-2.13, OFF-5.4, OFF-5.8).
+- Note: a phone still running the app of 1.6 removes such a copy until it has updated (OFF-1.10), which takes one
+  opening of the app while connected.
 
 ### OFF-5 — Storage used, and removing copies
 

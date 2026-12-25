@@ -34,6 +34,11 @@ export interface OfflineList {
   /** How many of the practice list's first videos are kept automatically (0 = none). */
   practiceTopN: number;
   items: OfflineItem[];
+  /**
+   * IDs of videos a device should still keep that have no file to give right now (missing, in error, or being
+   * downloaded or shrunk): a device leaves its copy of them as it is (OFF-4.11). Not sent before 1.7.0.
+   */
+  waiting?: string[];
 }
 
 /** What a device has stored for one video (its `meta` entry). */
@@ -61,13 +66,19 @@ export type SyncAction =
 /**
  * Compares what the Mac wants kept with what this device has (OFF-4). Removals come first (they free space), then
  * downloads in the Mac's order (the practice list first), then refreshes of copies whose file didn't change.
- * A copy whose file URL changed is downloaded again (the Mac re-shrank or replaced it).
+ * A copy whose file URL changed is downloaded again (the Mac re-shrank or replaced it). A copy of a `waiting` video
+ * gets no action at all: the Mac has no file for it now, and this copy may be the last one (OFF-4.11).
  */
-export function planOfflineSync(wanted: OfflineItem[], have: OfflineCopy[]): SyncAction[] {
+export function planOfflineSync(
+  wanted: OfflineItem[],
+  have: OfflineCopy[],
+  waiting: string[] = [],
+): SyncAction[] {
   const want = new Map(wanted.map((w) => [w.id, w]));
   const copies = new Map(have.map((c) => [c.id, c]));
+  const keep = new Set(waiting);
   const removes: SyncAction[] = have
-    .filter((c) => !want.has(c.id))
+    .filter((c) => !want.has(c.id) && !keep.has(c.id))
     .map((c) => ({ kind: 'remove', id: c.id }));
   const downloads: SyncAction[] = [];
   const refreshes: SyncAction[] = [];

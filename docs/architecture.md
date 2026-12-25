@@ -212,7 +212,9 @@ tailscale serve on the Mac ──► http://127.0.0.1:4747 (same server; adds Ta
   `/sw.js` by a plugin in `vite.config.ts` that injects the list of the app's files) keeps the app shell and answers
   stored media with Range support. The page's sync (`src/client/offline/*`) stores what `GET /api/offline` lists in
   Cache Storage. Marks live on the Mac (`videos.keep_offline`). Pure pieces (`parseRange`, `planOfflineSync`) are in
-  `src/shared/offline.ts`; the server's selection (`offlineWanted`) in `src/server/domain/offline.ts`.
+  `src/shared/offline.ts`; the server's selection (`offlineWanted`, and `offlineWaiting` for the videos
+  whose copies a phone keeps although the Mac has no file to give right now, OFF-4.11) in
+  `src/server/domain/offline.ts`.
 
 ## Releases (from 1.1.0)
 

@@ -3,6 +3,16 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.7.0] - 2026-12-25
+
+### Changed
+
+- A phone keeps its offline copy of a video whose file the Mac no longer has: a restore couldn't read it, its
+  download or shrink failed, or the file is being made again. Until now the phone removed that copy at its next sync,
+  and it could be the last copy of the video. A copy now goes only when you delete the video, stop keeping it offline
+  (the switch, or it leaves the first videos of the practice list), make it a link only, or remove copies on that
+  phone. A phone gets this the first time it opens the app while connected after the update (OFF-2, OFF-4).
+
 ## [1.6.3] - 2026-12-25
 
 ### Fixed

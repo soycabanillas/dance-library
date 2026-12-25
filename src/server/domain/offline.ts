@@ -25,20 +25,40 @@ export function canKeepOffline(
   return c.kind === 'local' && c.status === 'ready' && !c.deleted && !!c.videoUrl;
 }
 
-/**
- * The list `GET /api/offline` returns. The automatic set is the first `topN` places of the practice list; a linked
- * video in one of those places just isn't kept (the next one doesn't move up). Practice videos come first, in list
- * order, then the other marked ones by title.
- */
-export function offlineWanted(candidates: OfflineCandidate[], topN: number): OfflineItem[] {
+/** The automatic set: who has the first `topN` places of the practice list, linked videos included. */
+function practiceTop(candidates: OfflineCandidate[], topN: number): Set<string> {
   const n = Math.max(0, Math.min(MAX_PRACTICE_TOP_N, Math.floor(topN)));
-  const top = new Set(
+  return new Set(
     candidates
       .filter((c) => c.practicePosition !== null && !c.deleted)
       .sort((a, b) => a.practicePosition! - b.practicePosition!)
       .slice(0, n)
       .map((c) => c.id),
   );
+}
+
+/**
+ * The videos a device should still keep that have no file to give right now (OFF-2.9): downloaded ones, not in the
+ * trash, marked or in the automatic set, whose file is missing, in error, or being downloaded or shrunk. A device
+ * leaves its copy of these alone (OFF-4.11): it may be the last copy. A video made a link only isn't one of them.
+ */
+export function offlineWaiting(candidates: OfflineCandidate[], topN: number): string[] {
+  const top = practiceTop(candidates, topN);
+  return candidates
+    .filter(
+      (c) =>
+        c.kind === 'local' && !c.deleted && (c.keepOffline || top.has(c.id)) && !canKeepOffline(c),
+    )
+    .map((c) => c.id);
+}
+
+/**
+ * The list `GET /api/offline` returns. The automatic set is the first `topN` places of the practice list; a linked
+ * video in one of those places just isn't kept (the next one doesn't move up). Practice videos come first, in list
+ * order, then the other marked ones by title.
+ */
+export function offlineWanted(candidates: OfflineCandidate[], topN: number): OfflineItem[] {
+  const top = practiceTop(candidates, topN);
   const items: OfflineItem[] = [];
   for (const c of candidates) {
     if (!canKeepOffline(c)) continue;

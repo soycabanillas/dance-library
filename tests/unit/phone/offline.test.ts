@@ -129,6 +129,8 @@ const item = (id: string, extra: Partial<OfflineItem> = {}): OfflineItem => ({
 /** The Mac as the sync sees it: the offline list, each video's details and its files. */
 class FakeMac {
   items: OfflineItem[] = [];
+  /** IDs the Mac names as waiting for a file; `null` is a Mac that doesn't know the word (before 1.7.0). */
+  waiting: string[] | null = [];
   /** Every request, in order. */
   asked: string[] = [];
   /** Files whose download goes wrong: the Mac answers with an error, or it breaks off after the first bytes. */
@@ -137,7 +139,11 @@ class FakeMac {
     this.asked.push(path);
     if (path === '/api/health') return Response.json({ ok: true });
     if (path === '/api/offline')
-      return Response.json({ practiceTopN: 0, items: this.items } satisfies OfflineList);
+      return Response.json({
+        practiceTopN: 0,
+        items: this.items,
+        ...(this.waiting ? { waiting: this.waiting } : {}),
+      } satisfies OfflineList);
     const details = this.items.find((i) => path === `/api/videos/${i.id}`);
     if (details) return Response.json({ id: details.id, title: details.title });
     if (!this.items.some((i) => [i.videoUrl, i.thumbUrl, i.previewUrl].includes(path)))
@@ -257,6 +263,52 @@ describe('offline: the sync of this device', () => {
       [thumbUrl, '/media/a/preview.mp4?v=1'],
       ['/media/b/thumb.jpg?v=1', previewUrl],
     ]);
+  });
+
+  it('OFF-4.6, OFF-4.11: a copy whose video has no file on the Mac right now stays as it is, with its old details', async () => {
+    mac.items = [item('a'), item('lost')];
+    await sync.run();
+    const before = await listCopies();
+    // The Mac lost the file: the video leaves the list, and is named as waiting.
+    mac.items = [item('a')];
+    mac.waiting = ['lost'];
+    mac.asked = [];
+    await sync.run();
+    expect(sync.status).toMatchObject({ running: false, error: null, done: 1, total: 1 });
+    expect(mac.asked).toEqual(['/api/offline', '/api/videos/a']);
+    expect(stored()).toEqual([...allOf('a'), ...allOf('lost')].sort());
+    expect((await listCopies()).find((c) => c.id === 'lost')).toEqual(
+      before.find((c) => c.id === 'lost'),
+    );
+  });
+
+  it('OFF-4.12: once the Mac has a file again, the copy is downloaded again if it changed', async () => {
+    mac.items = [item('lost')];
+    await sync.run();
+    mac.items = [];
+    mac.waiting = ['lost'];
+    await sync.run();
+    mac.items = [item('lost', { videoUrl: '/media/lost/video.mp4?v=600' })];
+    mac.waiting = [];
+    mac.asked = [];
+    await sync.run();
+    expect(mac.asked).toContain('/media/lost/video.mp4?v=600');
+    expect(stored().filter((p) => p.includes('/video.mp4'))).toEqual([
+      '/media/lost/video.mp4?v=600',
+    ]);
+  });
+
+  it('OFF-4.13: a copy goes when its video is neither in the list nor waiting, also with a Mac that names none', async () => {
+    mac.items = [item('a'), item('b'), item('c')];
+    await sync.run();
+    mac.items = [item('a')];
+    mac.waiting = ['b'];
+    await sync.run();
+    expect(await copies()).toEqual(['a', 'b']);
+    mac.waiting = null;
+    await sync.run();
+    expect(await copies()).toEqual(['a']);
+    expect(stored()).toEqual(allOf('a'));
   });
 
   it('OFF-4.7: a video counts as a copy only once its file, thumbnail, preview and details are stored', async () => {

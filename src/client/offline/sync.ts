@@ -151,7 +151,7 @@ export class OfflineSync {
     const res = await fetch('/api/offline', { cache: 'no-store' });
     if (!res.ok) throw new Error(`offline list: ${res.status}`);
     const list = (await res.json()) as OfflineList;
-    const actions = planOfflineSync(list.items, await listCopies());
+    const actions = planOfflineSync(list.items, await listCopies(), list.waiting ?? []);
     const cache = await caches.open(OFFLINE_CACHE);
     this.set({ total: actions.filter((a) => a.kind !== 'remove').length, done: 0 });
     for (const a of actions) {

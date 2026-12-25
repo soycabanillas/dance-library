@@ -1,38 +1,40 @@
 // What phones keep offline (OFF-2): marks on videos plus the first N of the practice list.
 import type { AppContext } from '../context.ts';
 import { badRequest } from '../errors.ts';
-import { offlineWanted } from '../domain/offline.ts';
+import { offlineWaiting, offlineWanted, type OfflineCandidate } from '../domain/offline.ts';
 import type { OfflineList } from '../../shared/offline.ts';
 import { mediaUrls, type VideoRow } from './video-rows.ts';
 
 export function createOfflineService(ctx: AppContext) {
   return {
-    /** `GET /api/offline`: every video devices should keep, with the reason, its size and media URLs. */
+    /**
+     * `GET /api/offline`: every video devices should keep, with the reason, its size and media URLs, and the ones
+     * they should keep their copy of although the Mac has no file to give right now (OFF-4.11).
+     */
     list(): OfflineList {
       const practiceTopN = ctx.services.settings.get('offline.practiceTopN');
       const rows = ctx.db.all<VideoRow>(
         'SELECT * FROM videos WHERE deleted_at IS NULL AND (keep_offline = 1 OR practice_position IS NOT NULL)',
       );
-      const items = offlineWanted(
-        rows.map((r) => {
-          const { videoUrl, thumbUrl, previewUrl } = mediaUrls(r);
-          return {
-            id: r.id,
-            title: r.title,
-            kind: r.kind,
-            status: r.status,
-            keepOffline: r.keep_offline === 1,
-            practicePosition: r.practice_position,
-            deleted: r.deleted_at !== null,
-            size: r.file_size,
-            videoUrl,
-            thumbUrl,
-            previewUrl,
-          };
-        }),
-        practiceTopN,
-      );
-      return { practiceTopN, items };
+      const candidates = rows.map((r): OfflineCandidate => {
+        const { videoUrl, thumbUrl, previewUrl } = mediaUrls(r);
+        return {
+          id: r.id,
+          title: r.title,
+          kind: r.kind,
+          status: r.status,
+          keepOffline: r.keep_offline === 1,
+          practicePosition: r.practice_position,
+          deleted: r.deleted_at !== null,
+          size: r.file_size,
+          videoUrl,
+          thumbUrl,
+          previewUrl,
+        };
+      });
+      const items = offlineWanted(candidates, practiceTopN);
+      const waiting = offlineWaiting(candidates, practiceTopN);
+      return { practiceTopN, items, waiting };
     },
 
     /** Marks or unmarks videos. Linked videos can't be kept offline: one alone is refused, in bulk they're skipped. */
