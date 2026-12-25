@@ -137,12 +137,13 @@ const UNACCENTED: Record<string, string> = {
 /**
  * A private term, or the text or file's name it's looked for in: as `comparable`, and without accents, which names
  * are often typed without (`Canción` as `cancion`, in a link, a folder or a command). So a term that without its
- * accents is an ordinary word is found where that word is.
+ * accents is an ordinary word is found where that word is. Only the accents of Latin letters go: in other scripts a
+ * mark makes another letter or word (`パ` and `ハ`), and stays.
  */
 const unaccented = (text: string) =>
   comparable(text)
     .normalize('NFD')
-    .replace(/\p{M}/gu, '')
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
     .replace(/[øłđðħıßæœþ]/g, (letter) => UNACCENTED[letter]!);
 
 /** Bytes as text: UTF-8, where those that aren't become a mark. */
@@ -219,7 +220,8 @@ export function scanLines(
     if (!seen.has(key)) findings.push({ file, line, rule, hint });
     seen.add(key);
   };
-  const terms = denylist.map(unaccented);
+  // A term that is next to nothing once compared (only accents, or signs nobody sees) would be in every line.
+  const terms = denylist.map(unaccented).map((term) => (term.length < 3 ? undefined : term));
   for (const { n, text: written } of lines) {
     const text = plain(written);
     for (const rule of RULES) {
@@ -232,8 +234,9 @@ export function scanLines(
       }
     }
     const lower = unaccented(text);
-    for (let i = 0; i < terms.length; i++)
-      if (lower.includes(terms[i]!)) add(n, PRIVATE, `${i}`, `term #${i + 1}`);
+    terms.forEach((term, i) => {
+      if (term !== undefined && lower.includes(term)) add(n, PRIVATE, `${i}`, `term #${i + 1}`);
+    });
   }
   return findings;
 }
@@ -608,8 +611,8 @@ const listed = (term: string) =>
 
 /**
  * Cleans candidate terms: one line each without a leading `#` or `@`, splits URLs into their identifying parts, drops
- * generic words, numbers under six digits and anything shorter than 4 characters, and removes duplicates (case
- * ignored).
+ * generic words, numbers under six digits and anything shorter than 4 characters, and removes duplicates (capitals
+ * and accents ignored).
  */
 export function denylistTerms(candidates: readonly (string | null | undefined)[]): string[] {
   const out = new Map<string, string>();
@@ -703,7 +706,8 @@ const isObject = (value: unknown): value is object => typeof value === 'object' 
  * The private list after a refresh. Its block is replaced by what the app and Tailscale say.
  *
  * `held` says which of some terms the tracked files hold: `checked`, in the files the check reads; `self`, in the
- * check's own two (`SELF_FILES`), which it doesn't read.
+ * check's own two (`SELF_FILES`), which it doesn't read. In their text, not in their names: a term in a name refuses
+ * no commit of a line, so it goes into the list, and the check notes the name for a person (`term #3 (1)`).
  * - `skipped`: new terms the checked files hold. They stay out of the list (they would refuse every commit that
  *   touches those lines) and a person checks them: a generic word, or a leak.
  * - `inOwnFiles`: new terms only the check's own files hold. They go into the list, since the check would find them
@@ -760,14 +764,13 @@ export function refreshedDenylist(
   }
   const unanswered = [...(app ? [] : ['the app']), ...(named ? [] : ['Tailscale'])];
   const found = denylistTerms(candidates.filter((c): c is string => typeof c === 'string'));
-  // Every line of the block is a term. One an earlier version wrote with its `#` was never looked for: it is new
-  // to the check, so it is left out like a new one when the repository holds it.
+  // The block's lines as terms, as `mergeDenylist` writes them: what is kept is what is written. A `#` right before
+  // a name is a term an earlier version wrote with its sign: the check never looked for it, so it is new to it, and
+  // is left out like a new one when the repository holds it. Any other `#` line is a comment and goes.
   const block = unanswered.length ? denylistParts(existing).block.map((l) => l.trim()) : [];
-  const revived = block
-    .filter((l) => l.startsWith('#'))
-    .map(listed)
-    .filter((t) => t.length >= 3);
-  const kept = block.filter((l) => l.length >= 3 && !l.startsWith('#'));
+  const asTerms = (lines: string[]) => lines.map(listed).filter((t) => t.length >= 3);
+  const revived = asTerms(block.filter((l) => /^#\S/.test(l)));
+  const kept = asTerms(block.filter((l) => !l.startsWith('#')));
   // One term for the check is one term here: compared as the check compares.
   const terms = new Map(kept.map((t) => [unaccented(t), t]));
   const fresh = new Map<string, string>();

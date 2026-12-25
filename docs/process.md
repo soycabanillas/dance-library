@@ -344,12 +344,13 @@ rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI 
 tree. A term of your list is found whatever its capitals and with or without its accents (`Canción` typed as `cancion`,
 `Straße` as `strasse`), so a term that without its accents is an ordinary word is found where that word is. In the list
 a line that starts with `#` is a comment: the refresh writes a term that starts with `#` or `@` without that sign, and
-so do you when you add one by hand. The refresh leaves out the terms the repository already holds, read as the check
-reads them, and lists them for you to check. It also counts the terms that only the check's own two files hold (they go
-into the list, and are for you to check there), the lines you wrote yourself that the repository holds, and, after a
-refresh that failed, the kept terms it holds: the check refuses those lines. When the app or Tailscale doesn't answer (a
-Tailscale that is stopped or signed out counts as not answering) it keeps the terms its part of the list had, adds what
-did answer, and ends with an error: run it again once both answer. Every line is read as written and with its addresses
+so do you when you add one by hand. The refresh leaves out the terms the repository already holds in the text of a file,
+read as the check reads them, and lists them for you to check (a term that is only in a file's name stays in the list,
+and the check notes that name). It also counts the terms that only the check's own two files hold (they go into the
+list, and are for you to check there), the lines you wrote yourself that the repository holds, and, after a refresh that
+failed, the kept terms it holds: the check refuses those lines. When the app or Tailscale doesn't answer (a Tailscale
+that is stopped or signed out counts as not answering) it keeps the terms its part of the list had, adds what did
+answer, and ends with an error: run it again once both answer. Every line is read as written and with its addresses
 decoded, as a browser reads them (`%C3%B3` is ó, and so is `%F3` in an older address; a `+` after a `?` is a space), so
 a name in an address pasted from the browser is found too. The names of files and folders are checked as well, with any
 signs or none between the words of a term, and with or without its accents (`lindy-friends`): of new and renamed files

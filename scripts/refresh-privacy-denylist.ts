@@ -40,7 +40,8 @@ function tailscale(): RefreshSources['tailscale'] {
 
 /**
  * Which of some terms the tracked files hold, read as the check reads a text: in the files the check reads, and in
- * its own two, which it skips. Binary files aren't read, as in the check: a short term is in one by chance.
+ * its own two, which it skips. Binary files aren't read, as in the check: a short term is in one by chance. Nor are
+ * the files' names, on purpose: a term in one stays in the list, and the check notes that name.
  */
 function held(terms: string[]): { checked: string[]; self: string[] } {
   const checked = new Set<string>();

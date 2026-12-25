@@ -206,6 +206,19 @@ describe('privacy patterns', () => {
     expect(rules('Canción Ñandú, cancion nandu', term)).toEqual(['private denylist']);
     // Another word stays another word.
     expect(rules('my Cancan Nandu list', term)).toEqual([]);
+    // Only the accents of Latin letters go: in other scripts a mark makes another word.
+    expect(rules('कल ハハ', ['किला', 'パパ'])).toEqual([]);
+    expect(rules('किला パパ', ['किला', 'パパ'])).toEqual(['private denylist', 'private denylist']);
+    // A term that is nothing once compared (only accents, signs nobody sees) is in no line, not in every one.
+    const nothing = [
+      '\u0301\u0300\u0302',
+      '\u20e3\u20e3\u20e3',
+      '\u200b\u200b\u200b',
+      'e\u0301\u0301\u0301',
+    ];
+    expect(rules('hello world, e', nothing)).toEqual([]);
+    expect(termsIn('hello world', nothing)).toEqual([]);
+    expect(scanNames(['docs/hello.md'], nothing)).toEqual([]);
   });
 
   it('checks a rendered page as the browser shows it: escaping and inline markup hide nothing', () => {
@@ -1016,6 +1029,32 @@ describe('refreshing the private denylist', () => {
     expect(common.terms).not.toContain('hash-faves');
     expect(common.terms).toContain('old-mac');
     expect(common.skipped).toEqual(['hash-faves']);
+    // A comment in the block stays a comment: only a # right before a name was a term.
+    const noted = `${DENYLIST_BEGIN}\n# note about this\n#\n#  spaced\nold-mac\n${DENYLIST_END}\n`;
+    expect(refreshedDenylist(noted, { ...app, tailscale: null }).terms).not.toEqual(
+      expect.arrayContaining(['note about this']),
+    );
+    expect(
+      parseDenylist(
+        refreshedDenylist(noted, { overview: null, accounts: null, phones: null, tailscale: null })
+          .text,
+      ),
+    ).toEqual(['old-mac']);
+    // What is kept is what is written: a line with a sign before it is the term without it, once, and counted.
+    const signed = `${DENYLIST_BEGIN}\n@new.teacher\n@@old.teacher\n@ab\n${DENYLIST_END}\n`;
+    const signs = refreshedDenylist(
+      signed,
+      { ...app, tailscale: null },
+      holds((t) => t.endsWith('.teacher')),
+    );
+    expect(signs.terms.filter((t) => t.includes('teacher'))).toEqual([
+      'new.teacher',
+      'old.teacher',
+    ]);
+    expect(signs.keptHeld).toEqual(['new.teacher', 'old.teacher']);
+    expect(signs.skipped).toEqual([]);
+    expect(signs.terms).not.toContain('@ab');
+    expect(parseDenylist(signs.text)).toEqual(signs.terms);
   });
 
   it('tells which terms a text holds as the check does: accents, capitals, addresses, any file', () => {

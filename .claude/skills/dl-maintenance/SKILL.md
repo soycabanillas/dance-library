@@ -24,8 +24,9 @@ answers, don't trigger the Keychain prompt, and put everything that needs the us
    `/dl-fix-downloads` steps 1–3 for the report, without changing anything.
 3. **Privacy list:** `npm run privacy:refresh`, then `npm run check:privacy`. If the refresh ends with an error
    because the app or Tailscale didn't answer, the list kept the terms it had: report it under "Needs you" (run it
-   again once both answer). Terms the repository already contains
-   are listed in the report as a number only (check them with `--show` only if the user is there). The private
+   again once both answer). Every count the refresh prints goes in the report as a number only (check them with
+   `--show` only if the user is there): terms the repository already contains, terms only in the check's own two
+   files, the user's own lines the repository contains, and kept terms it contains. The private
    terms the check notes in files' names (`term #3 (2)`) go in as numbers too: the third term of the private list, which
    is read only with the user there.
 4. **Dependencies:** `npm outdated` and `npm audit --omit=dev`. If anything is outdated or vulnerable, do
