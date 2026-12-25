@@ -165,6 +165,9 @@ rules reviewer can check each "Not fixed" reason against the code.
   where, in your words, and which round found it. Nothing personal in it (§ 10).
 - An older serious bug gets its own issue (`--label bug`), so `/dl-fix-bug <number>` can start from it. If it needs
   a criterion, say so in it: it will be a `/dl-change-requirement`.
+- Each issue gets its priority and its kind (`docs/process.md` § 4), with `--label`: a leftovers issue is `P3`
+  with `bug` (the app) or `tooling`, unless a finding in it can lose data or leak a private name, which makes it
+  `P1`; an older serious bug gets the priority § 4 gives it.
 - Nothing left: no issue. So each finding ends in one of four ways: fixed, left as it is on the user's word,
   answered as a false alarm, or in an issue.
 

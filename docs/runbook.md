@@ -23,6 +23,8 @@ in `docs/process.md`.
 
 From the phone: open an issue in the `dance-library` repository with the **Feature** or **Bug** template; start it
 later from the Mac with its number. Don't put real collection names, usernames or links in issues: describe them.
+Every open issue has a priority label (`P1`, `P2` or `P3`) and a kind label; Claude sets them, and you can change
+the priority on GitHub whenever you like (`docs/process.md` § 4).
 
 ### Which skill
 

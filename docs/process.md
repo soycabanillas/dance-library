@@ -74,6 +74,19 @@ skill has the prefix and is named in `docs/runbook.md`, and that the runbook nam
 - What a review leaves (§ 6 › What happens to the findings) goes into an issue before the merge gate: one per PR,
   titled "Left from the review of #N: …", with one line per finding. An older serious bug gets an issue of its own,
   so `/dl-fix-bug <number>` can start from it.
+- Every open issue has one **priority** and one **kind**, as GitHub labels. Whoever opens an issue sets both; an
+  issue opened from the phone gets them from the first session that reads it. Work is picked by priority, and you
+  can move an issue to another priority at any time.
+  - **`P1`:** it can lose or strand files, can let a private name into the repository in an everyday case, or
+    gets in the way of every release.
+  - **`P2`:** a bug you can see in the app, a spec and the app disagreeing, a rarer gap in a check, or a feature
+    you asked for.
+  - **`P3`:** small review leftovers and missing tests, where nothing is wrong today. A "Left from the review of
+    #N" issue is `P3`, unless one of its findings can lose data or leak a private name: then that finding sets the
+    priority.
+  - **Kinds:** `bug`, `feature`, `spec` (a spec and the app disagree, and you decide which one changes), `tests`
+    (missing tests) and `tooling` (checks, guards, deploy and scripts, not the app).
+  - A checklist of things only you can do by hand has neither.
 
 ## 5. Requirement IDs after 1.0.0
 
