@@ -282,23 +282,24 @@ describe('offline: the sync of this device', () => {
     expect(await copies()).toEqual(['a']);
   });
 
-  it.each(['error', 'cut off'] as const)(
-    'OFF-4.8: a download that fails or is cut off leaves nothing stored, and is tried again at the next sync (%s)',
-    async (how) => {
+  it('OFF-4.8: a download that fails or is cut off leaves nothing stored, and is tried again at the next sync', async () => {
+    for (const how of ['error', 'cut off'] as const) {
+      caches = stubCaches();
       mac.items = [item('a')];
+      mac.asked = [];
       mac.broken.set('/media/a/preview.mp4?v=1', how);
       await sync.run();
       // The file and the thumbnail were already stored when the preview went wrong.
-      expect(mac.asked).toContain('/media/a/preview.mp4?v=1');
-      expect(stored()).toEqual([]);
-      expect(sync.status).toMatchObject({ running: false, error: 'failed' });
+      expect(mac.asked, how).toContain('/media/a/preview.mp4?v=1');
+      expect(stored(), how).toEqual([]);
+      expect(sync.status, how).toMatchObject({ running: false, error: 'failed' });
 
       mac.broken.clear();
       await sync.run();
-      expect(sync.status.error).toBeNull();
-      expect(stored()).toEqual(allOf('a'));
-    },
-  );
+      expect(sync.status.error, how).toBeNull();
+      expect(stored(), how).toEqual(allOf('a'));
+    }
+  });
 
   it('OFF-4.9: when the phone is full the sync stops, and keeps the copies it had finished', async () => {
     mac.items = [item('a'), item('b'), item('c')];
