@@ -380,19 +380,23 @@ test('OFF-2.7: the number of practice videos kept offline is set in Settings ›
   request,
 }) => {
   await reset(request, 10);
-  await page.goto('/#/settings');
-  const n = page.getByLabel('Keep the first videos of the practice list offline on phones');
-  await expect(n).toHaveValue('10');
-  await n.fill('3');
-  await n.blur();
-  await expect
-    .poll(
-      async () => ((await (await request.get('/api/offline')).json()) as OfflineList).practiceTopN,
-    )
-    .toBe(3);
-  await page.reload();
-  await expect(n).toHaveValue('3');
-  await reset(request, 10);
+  try {
+    await page.goto('/#/settings');
+    const n = page.getByLabel('Keep the first videos of the practice list offline on phones');
+    await expect(n).toHaveValue('10');
+    await n.fill('3');
+    await n.blur();
+    await expect
+      .poll(
+        async () =>
+          ((await (await request.get('/api/offline')).json()) as OfflineList).practiceTopN,
+      )
+      .toBe(3);
+    await page.reload();
+    await expect(n).toHaveValue('3');
+  } finally {
+    await reset(request, 10);
+  }
 });
 
 test('OFF-2.10, OFF-2.13: turning "Keep offline copies on this device" off removes the copies', async ({
@@ -400,23 +404,26 @@ test('OFF-2.10, OFF-2.13: turning "Keep offline copies on this device" off remov
   request,
 }) => {
   await reset(request, 0);
-  const id = await importIntoInbox(request, unique('Switched '), 2);
-  await request.post('/api/videos/bulk', { data: { ids: [id], keepOffline: true } });
-  await keepCopiesHere(page);
-  await expect(copies(page)).toHaveCount(1, { timeout: 30_000 });
-  await expect(page.getByTestId('offline-sync')).toHaveAttribute('data-running', 'false');
-  /** Everything stored for offline copies. */
-  const stored = () =>
-    page.evaluate(async (name) => {
-      const keys = await (await caches.open(name)).keys();
-      return keys.map((r) => new URL(r.url).pathname);
-    }, OFFLINE_CACHE);
-  expect(await stored()).toContain(`/media/${id}/video.mp4`);
+  try {
+    const id = await importIntoInbox(request, unique('Switched '), 2);
+    await request.post('/api/videos/bulk', { data: { ids: [id], keepOffline: true } });
+    await keepCopiesHere(page);
+    await expect(copies(page)).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.getByTestId('offline-sync')).toHaveAttribute('data-running', 'false');
+    /** Everything stored for offline copies. */
+    const stored = () =>
+      page.evaluate(async (name) => {
+        const keys = await (await caches.open(name)).keys();
+        return keys.map((r) => new URL(r.url).pathname);
+      }, OFFLINE_CACHE);
+    expect(await stored()).toContain(`/media/${id}/video.mp4`);
 
-  await page
-    .getByRole('checkbox', { name: 'Keep offline copies on this device', exact: true })
-    .uncheck();
-  await expect(copies(page)).toHaveCount(0);
-  expect(await stored()).toEqual([]);
-  await reset(request, 10);
+    await page
+      .getByRole('checkbox', { name: 'Keep offline copies on this device', exact: true })
+      .uncheck();
+    await expect(copies(page)).toHaveCount(0);
+    expect(await stored()).toEqual([]);
+  } finally {
+    await reset(request, 10);
+  }
 });
