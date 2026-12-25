@@ -426,27 +426,30 @@ describe('a restore from a drive that fails to read some files', () => {
     }
   });
 
-  it('BAK-4.18: also a video that was made a link while its file was missing', async () => {
-    const h = await harness();
-    const id = local(h, 'Lost', { source_url: URL });
-    const kept = local(h, 'Kept as a link', { source_url: URL });
-    local(h, 'Fine');
-    const path = drive(h);
-    await backup(h, path);
-    const repair = unreadable(inBackup(path, id, 'video.mp4'));
-    const first = await harness();
-    await restore(first, path);
-    first.ctx.services.videos.patch(id, { kind: 'linked', status: 'linked', error: null });
-    first.ctx.services.trash.trashFile(kept);
-    await backup(first, path);
-    repair();
-    const n = await harness();
-    await restore(n, path);
-    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
-    expect((await detail(n, id)).videoUrl).not.toBeNull();
-    // Not one that I kept as a link myself, whose file is still in the backup until it leaves the trash.
-    expect(await detail(n, kept)).toMatchObject({ kind: 'linked', videoUrl: null });
-  });
+  for (const method of ['database', 'sidecars'] as const)
+    it(`BAK-4.18: also a video that was made a link while its file was missing (${method})`, async () => {
+      const h = await harness();
+      const id = local(h, 'Lost', { source_url: URL });
+      const kept = local(h, 'Kept as a link', { source_url: URL });
+      local(h, 'Fine');
+      const path = drive(h);
+      await backup(h, path);
+      const repair = unreadable(inBackup(path, id, 'video.mp4'));
+      const first = await harness();
+      await restore(first, path);
+      first.ctx.services.videos.patch(id, { kind: 'linked', status: 'linked', error: null });
+      first.ctx.services.trash.trashFile(kept);
+      await backup(first, path);
+      repair();
+      if (method === 'sidecars') rmSync(join(root(path), 'library.sqlite'));
+      const n = await harness();
+      expect((await restore(n, path)).method).toBe(method);
+      expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+      expect((await detail(n, id)).videoUrl).not.toBeNull();
+      // Not one that I kept as a link myself, whose file is still in the backup until it leaves the trash.
+      expect(await detail(n, kept)).toMatchObject({ kind: 'linked', videoUrl: null });
+      expect(n.ctx.services.trash.list().map((i) => i.videoId)).toEqual([kept]);
+    });
 
   it('BAK-4.16: what was wrong with the download of such a video never hides that its file is missing', async () => {
     const h = await harness();

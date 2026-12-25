@@ -392,9 +392,14 @@ export function createBackupService(ctx: AppContext) {
       const sc: SidecarV1 | null = ctx.services.sidecars.read(dir, id);
       if (!sc) throw new Error(`The copy of videos/${id}/video.json can't be read`);
       const inFolder = existsSync(join(dir, 'video.mp4'));
-      // Kept as a link only, with a file all the same: it was in the trash when the backup was made (BAK-6.3).
+      // Kept as a link only, with a file all the same: it was in the trash when the backup was made (BAK-6.3). Not one
+      // that was only missing its file, which this backup has (BAK-4.18).
       const trashed =
-        inFolder && sc.kind === 'linked' && sc.file === null && sc.source.url !== null;
+        inFolder &&
+        sc.kind === 'linked' &&
+        sc.file === null &&
+        sc.fileMissing !== true &&
+        sc.source.url !== null;
       const hasFile = inFolder && !trashed;
       alsoMissing.push(...missingIn(sc));
       const missing =
