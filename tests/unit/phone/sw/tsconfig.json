@@ -1,0 +1,9 @@
+{
+  "//": "Unit tests of the service worker (src/client/sw): Node plus worker types, which can't be mixed with the DOM's.",
+  "extends": "../../../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024", "webworker"]
+  },
+  "include": ["."],
+  "exclude": []
+}

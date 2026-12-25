@@ -361,5 +361,6 @@ The tests build the app the same way production does, with fakes: `createHarness
    `domain/offline.ts`, behind `GET /api/offline`); the pure parts shared by both sides are in `src/shared/offline.ts`
    (`planOfflineSync`, `parseRange`). The worker's list of app files is made at build time by the `serviceWorker()`
    plugin in `vite.config.ts`.
-5. Test the pure parts in `tests/unit/offline.test.ts` and the behaviour in `tests/e2e/offline.spec.ts`, the only
-   spec that allows the service worker (`context.setOffline(true)`). Background: ADR 0012.
+5. Test the pure parts in `tests/unit/offline.test.ts`, the sync, the connection check and the worker's events in
+   `tests/unit/phone` (with an in-memory Cache Storage), and what the pages show in `tests/e2e/offline.spec.ts`, the
+   only spec that allows the service worker (`context.setOffline(true)`). Background: ADR 0012.
