@@ -58,11 +58,7 @@ export function createTrashService(ctx: AppContext) {
         item.video_id,
         item.id,
       ).changes;
-      // A restore may have left a copy in the video's own folder. Not while a download is putting a new one there.
-      if (givenUp && ctx.services.videos.get(item.video_id)?.status === 'linked') {
-        rmSync(ctx.paths.videoFile(item.video_id), { force: true });
-        rmSync(ctx.paths.preview(item.video_id), { force: true });
-      }
+      if (givenUp) service.dropGivenUpCopy(item.video_id);
     }
     ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
     ctx.log.info(
@@ -174,13 +170,17 @@ export function createTrashService(ctx: AppContext) {
       ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
       // A restore couldn't read it: the backup keeps the file I want back (BAK-6.14).
       if (v && !v.has_file && !found) {
-        // An older file that is still in the trash can be put back instead: then the video stays a link for now.
-        const older = ctx.db
+        const others = ctx.db
           .all<{ id: number }>(
             "SELECT id FROM trash_items WHERE video_id = ? AND kind = 'file'",
             item.video_id,
           )
-          .some((t) => existsSync(join(ctx.paths.trashItemDir(t.id), 'video.mp4')));
+          .filter((t) => existsSync(join(ctx.paths.trashItemDir(t.id), 'video.mp4')));
+        // The video's last file is still in the trash, in a newer entry: this entry's file was replaced long ago, and no
+        // backup has it. Nothing is missing, so deleting the newer one still gives the file up (BAK-6.3).
+        if (others.some((t) => t.id > item.id)) return;
+        // An older file that is still in the trash can be put back instead: then the video stays a link for now.
+        const older = others.length > 0;
         const busy = ['pending', 'downloading', 'processing'].includes(v.status);
         ctx.services.videos.patch(item.video_id, {
           file_missing: 1,
@@ -188,6 +188,22 @@ export function createTrashService(ctx: AppContext) {
           ...(older || busy ? {} : { status: 'error' as const, error: FILE_NOT_RESTORED }),
         });
       }
+    },
+
+    /**
+     * A restore may have left a copy of a given-up file in the video's own folder, from where it would never leave the
+     * library nor its backups (BAK-6.3). Not while a shrink runs: that file may be the new one, just finished. If that
+     * shrink fails, it calls this again.
+     */
+    dropGivenUpCopy(videoId: string): void {
+      const v = ctx.db.get<{ status: string }>(
+        `SELECT status FROM videos WHERE id = ? AND has_file = 0
+           AND id IN (SELECT video_id FROM purged_files)`,
+        videoId,
+      );
+      if (!v || v.status === 'processing') return;
+      rmSync(ctx.paths.videoFile(videoId), { force: true });
+      rmSync(ctx.paths.preview(videoId), { force: true });
     },
 
     /** Deletes items older than 30 days for good. Returns how many. */

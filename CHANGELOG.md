@@ -3,6 +3,22 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.6.2] - 2026-12-25
+
+### Fixed
+
+- After a restore from a drive that couldn't read a video's file, the next backup now writes the good file to the drive
+  again also when that file had gone back to the Trash and you put it back. Until now the drive kept its unreadable copy
+  and the backup said all was well (BAK-4).
+- A restore that worked no longer answers with an error when one file of the library is locked in Finder; the list of
+  the files the drive couldn't read is shown as it should (BAK-4).
+- Emptying the Trash no longer leaves a copy of a file kept as a link only in the library and in every later backup,
+  when a download was waiting or running, or a shrink had failed (BAK-6).
+- Putting back an older Trash entry of a video kept as a link only twice no longer makes the backup keep the file you
+  then delete for good (BAK-6).
+- When a library is rebuilt from the `video.json` files and the drive can't read some other file of a video's folder, a
+  video file you had deleted for good no longer stays in your other backups (BAK-6).
+
 ## [1.6.1] - 2026-12-24
 
 ### Fixed

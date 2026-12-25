@@ -717,23 +717,33 @@ describe('the next backups', () => {
     expect(readFileSync(inBackup(path, id, 'video.mp4'), 'utf8')).toBe('video.mp4');
   });
 
-  it('BAK-6.3, BAK-6.14: while the older file is still on this Mac, it can be put back instead', async () => {
-    const h = await harness();
-    const id = local(h, 'Twice', { source_url: URL });
-    const older = h.ctx.services.trash.trashFile(id);
-    writeFileSync(h.ctx.paths.videoFile(id), 'newer');
-    h.ctx.db.run(
-      "UPDATE videos SET kind = 'local', status = 'ready', has_file = 1 WHERE id = ?",
-      id,
-    );
-    const newer = h.ctx.services.trash.trashFile(id);
-    rmSync(h.ctx.paths.trashItemDir(newer), { recursive: true });
-    h.ctx.services.trash.restore(newer);
-    expect(await detail(h, id)).toMatchObject({ kind: 'linked', status: 'linked', error: null });
-    h.ctx.services.trash.restore(older);
-    expect(await detail(h, id)).toMatchObject({ kind: 'local', status: 'ready' });
-    expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
-  });
+  for (const then of ['put the older one back', 'empty the trash'] as const)
+    it(`BAK-6.3, BAK-6.14: while the older file is still on this Mac, it can be put back instead; the newer one stays in the backup (${then})`, async () => {
+      const h = await harness();
+      const id = local(h, 'Twice', { source_url: URL });
+      const older = h.ctx.services.trash.trashFile(id);
+      writeFileSync(h.ctx.paths.videoFile(id), 'newer');
+      h.ctx.db.run(
+        "UPDATE videos SET kind = 'local', status = 'ready', has_file = 1 WHERE id = ?",
+        id,
+      );
+      const path = drive(h);
+      await backup(h, path);
+      const newer = h.ctx.services.trash.trashFile(id);
+      rmSync(h.ctx.paths.trashItemDir(newer), { recursive: true });
+      h.ctx.services.trash.restore(newer);
+      expect(await detail(h, id)).toMatchObject({ kind: 'linked', status: 'linked', error: null });
+      if (then === 'put the older one back') {
+        h.ctx.services.trash.restore(older);
+        expect(await detail(h, id)).toMatchObject({ kind: 'local', status: 'ready' });
+        expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+        return;
+      }
+      // The newer file, which I asked back, is only in the backup: deleting the older one doesn't give it up.
+      h.ctx.services.trash.emptyNow();
+      expect((await backup(h, path)).removed).toBe(0);
+      expect(readFileSync(inBackup(path, id, 'video.mp4'), 'utf8')).toBe('newer');
+    });
 
   for (const method of ['database', 'sidecars'] as const)
     it(`BAK-6.14: another file of a video's folder that a restore could not read stays in the backup (${method})`, async () => {
@@ -801,6 +811,102 @@ describe('the next backups', () => {
     expect(readdirSync(n.ctx.paths.videoDir(id)).sort()).toEqual(['thumb.jpg', 'video.json']);
     expect((await backup(n, path)).removed).toBe(2);
     expect(existsSync(inBackup(path, id, 'video.mp4'))).toBe(false);
+  });
+
+  it('BAK-4.13: the drive’s bad copy is written again also when its file went back to the trash and I put it back', async () => {
+    const { h, id, path, item } = await backedUpInTrash();
+    const bad = inBackup(path, id, 'video.mp4');
+    // Put back from the trash after that backup. Then only the library's database was lost.
+    const n = await harness();
+    mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+    cpSync(join(h.ctx.paths.trashItemDir(item), 'video.mp4'), n.ctx.paths.videoFile(id));
+    for (const f of [bad, n.ctx.paths.videoFile(id)]) utimesSync(f, 1_750_000_000, 1_750_000_000);
+    unreadable(bad);
+    expect(await restore(n, path)).toEqual({ count: 2, method: 'database' });
+    n.ctx.services.trash.restore(item);
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready' });
+    // It looks the same as the library's file, by size and time, but the drive can't read it.
+    await backup(n, path);
+    expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
+  });
+
+  it('BAK-6.3: putting back an older trash entry, which has no file, does not keep in the backup the file I then delete for good', async () => {
+    const { h, id, path } = await backedUpInTrash();
+    // Kept as a link only twice.
+    h.ctx.db.run(
+      `INSERT INTO trash_items (kind, video_id, title, reason, size, trashed_at)
+       SELECT kind, video_id, title, reason, size, trashed_at FROM trash_items WHERE video_id = ?`,
+      id,
+    );
+    await backup(h, path);
+    const n = await harness();
+    await restore(n, path);
+    const items = n.ctx.services.trash.list().map((x) => x.id);
+    expect(items).toHaveLength(2);
+    // The file is in the newest entry: the older one's file was never in the backup.
+    n.ctx.services.trash.restore(Math.min(...items));
+    expect(await detail(n, id)).toMatchObject({ kind: 'linked', status: 'linked', error: null });
+    n.ctx.services.trash.emptyNow();
+    expect((await backup(n, path)).removed).toBe(2);
+    expect(existsSync(inBackup(path, id, 'video.mp4'))).toBe(false);
+  });
+
+  for (const status of ['error', 'pending', 'downloading'] as const)
+    it(`BAK-6.3: emptying the trash leaves no copy in the video’s own folder, whatever was being tried (${status})`, async () => {
+      const { h, id, path, item } = await backedUpInTrash();
+      const n = await harness();
+      cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), { recursive: true });
+      await restore(n, path);
+      // A download that is waiting or running, or a shrink that failed.
+      n.ctx.services.videos.patch(id, { status, error: status === 'error' ? 'disk full' : null });
+      n.ctx.services.trash.emptyNow();
+      expect(readdirSync(n.ctx.paths.videoDir(id)).sort()).toEqual(['thumb.jpg', 'video.json']);
+      expect((await backup(n, path)).removed).toBe(2);
+      expect(existsSync(inBackup(path, id, 'video.mp4'))).toBe(false);
+    });
+
+  it('BAK-6.3: a copy left in the video’s own folder while a shrink was running goes when that shrink fails', async () => {
+    const { h, id, path, item } = await backedUpInTrash();
+    const n = await harness();
+    cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), { recursive: true });
+    await restore(n, path);
+    n.startQueue();
+    n.ctx.services.videos.patch(id, { status: 'processing' });
+    n.ctx.services.trash.emptyNow();
+    // It may be the new file, which the shrink has just finished.
+    expect(existsSync(n.ctx.paths.videoFile(id))).toBe(true);
+    vi.spyOn(n.ctx.adapters.media, 'transcode').mockRejectedValueOnce(new Error('disk full'));
+    await n.api('POST', `/api/videos/${id}/download`);
+    await n.drain();
+    expect(await detail(n, id)).toMatchObject({ kind: 'linked', status: 'error' });
+    expect(readdirSync(n.ctx.paths.videoDir(id)).sort()).toEqual(['thumb.jpg', 'video.json']);
+    expect((await backup(n, path)).removed).toBe(2);
+  });
+
+  it('BAK-6.3, BAK-6.14: a rebuild that cannot read another file of a folder does not take back the video file this library gave up', async () => {
+    const h = await harness();
+    const id = local(h, 'Extra', { source_url: URL });
+    local(h, 'Fine');
+    writeFileSync(join(h.ctx.paths.videoDir(id), 'notes.pdf'), 'steps');
+    const other = drive(h, 'Other');
+    await backup(h, other);
+    // Kept as a link only, and its file deleted for good: this drive has lost it, the other one not yet.
+    const path = drive(h);
+    await backup(h, path);
+    h.ctx.services.trash.trashFile(id);
+    h.ctx.services.trash.emptyNow();
+    expect((await backup(h, path)).removed).toBe(2);
+    unreadable(inBackup(path, id, 'notes.pdf'));
+    rmSync(join(root(path), 'library.sqlite'));
+    const n = await harness();
+    n.ctx.db.run("INSERT INTO purged_files (video_id, purged_at) VALUES (?, '2026-01-01')", id);
+    expect(await restore(n, path)).toMatchObject({
+      method: 'sidecars',
+      notCopied: [{ id, file: 'notes.pdf' }],
+    });
+    expect((await backup(n, other)).removed).toBe(2);
+    expect(existsSync(inBackup(other, id, 'video.mp4'))).toBe(false);
+    expect(readFileSync(inBackup(other, id, 'notes.pdf'), 'utf8')).toBe('steps');
   });
 
   it('BAK-6.3: a file that an earlier version restored into the video’s own folder is found when it is put back', async () => {
