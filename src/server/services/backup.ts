@@ -702,15 +702,29 @@ export function createBackupService(ctx: AppContext) {
           settleFiles(ids, notCopied);
           // This database may be the one that deleted them for good, before the restore. Now they stay in the backup.
           for (const id of leftOut) ctx.db.run('DELETE FROM purged_videos WHERE video_id = ?', id);
-          // Or that gave up a file which this backup still has (BAK-6.14).
+          // Or that gave up a file which this backup still has (BAK-6.14). Only the two files that giving up removes.
           for (const { id, file } of notCopied)
-            if (file !== 'thumb.jpg') ctx.db.run('DELETE FROM purged_files WHERE video_id = ?', id);
+            if (file === 'video.mp4' || file === 'preview.mp4')
+              ctx.db.run('DELETE FROM purged_files WHERE video_id = ?', id);
           writeSidecars();
         });
       }
     } catch (e) {
       for (const path of added) rmSync(path, { recursive: true, force: true });
       throw e;
+    }
+    // The next backup writes them again: the bad one may have the same size and time. Before any of them goes back to the
+    // trash, from where it would come back with its old time.
+    for (const file of badOnDrive) {
+      try {
+        if (existsSync(file)) utimesSync(file, now(), now());
+      } catch (err) {
+        // The library is restored (BAK-4.15). A file locked in Finder refuses this.
+        ctx.log.warn(
+          { err: errorMessage(err), file },
+          'restore: this file could not be marked for the next backup, which may leave the drive’s bad copy as it is',
+        );
+      }
     }
     for (const id of ids) {
       try {
@@ -723,8 +737,6 @@ export function createBackupService(ctx: AppContext) {
         );
       }
     }
-    // The next backup writes them again: the bad one may have the same size and time.
-    for (const file of badOnDrive) if (existsSync(file)) utimesSync(file, now(), now());
     return {
       count: videoIds().size,
       method: inDatabase ? 'database' : 'sidecars',
