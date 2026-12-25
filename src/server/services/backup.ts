@@ -533,13 +533,15 @@ export function createBackupService(ctx: AppContext) {
   }
 
   /** Where the trash keeps the file of a video kept as a link only, by the restored database; null if it has none there. */
-  function trashedFile(id: string): { dir: string; size: number } | null {
-    const item = ctx.db.get<{ id: number; size: number }>(
-      `SELECT t.id, t.size FROM trash_items t JOIN videos v ON v.id = t.video_id
+  function trashedFile(id: string): { dir: string; size: number; missing: boolean } | null {
+    const item = ctx.db.get<{ id: number; size: number; file_missing: number }>(
+      `SELECT t.id, t.size, v.file_missing FROM trash_items t JOIN videos v ON v.id = t.video_id
        WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' AND v.has_file = 0 ORDER BY t.id DESC LIMIT 1`,
       id,
     );
-    return item ? { dir: ctx.paths.trashItemDir(item.id), size: item.size } : null;
+    return item
+      ? { dir: ctx.paths.trashItemDir(item.id), size: item.size, missing: item.file_missing === 1 }
+      : null;
   }
 
   /**
@@ -749,7 +751,8 @@ export function createBackupService(ctx: AppContext) {
     const usesTrash = () => {
       for (const id of ids) {
         const item = trashedFile(id);
-        if (!item) continue;
+        // A video that is missing its file has a newer one in the backup than any that is in its trash (BAK-6.14).
+        if (!item || item.missing) continue;
         const { dir } = item;
         // The trash's numbers are used again: after the backup, this one may have gone to another video's file. Its
         // size is all the database says of it.

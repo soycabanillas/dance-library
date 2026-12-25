@@ -889,6 +889,17 @@ describe('the next backups', () => {
     });
   });
 
+  it('BAK-4.13, BAK-4.15: an older file in the trash of this Mac is not taken for the newer one the drive cannot read', async () => {
+    const { h, id, path, item } = await backedUpInTrash();
+    // Kept as a link twice: the newer file was put back but couldn't be found, and the drive has it.
+    h.ctx.services.videos.patch(id, { file_missing: 1 });
+    await backup(h, path);
+    unreadable(inBackup(path, id, 'video.mp4'));
+    const n = await harness();
+    cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), { recursive: true });
+    expect((await restore(n, path)).notCopied).toEqual([{ id, title: 'Kept', file: 'video.mp4' }]);
+  });
+
   it('BAK-6.3: a rebuild from the video.json files puts a file kept as link only back in the trash too', async () => {
     const h = await harness();
     const back = local(h, 'Back', { source_url: URL });
