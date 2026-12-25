@@ -1,21 +1,26 @@
 // What phones keep offline (OFF-2): marks on videos plus the first N of the practice list.
 import type { AppContext } from '../context.ts';
 import { badRequest } from '../errors.ts';
-import { offlineWaiting, offlineWanted, type OfflineCandidate } from '../domain/offline.ts';
+import {
+  offlineUnwanted,
+  offlineWaiting,
+  offlineWanted,
+  type OfflineCandidate,
+} from '../domain/offline.ts';
 import type { OfflineList } from '../../shared/offline.ts';
 import { mediaUrls, type VideoRow } from './video-rows.ts';
 
 export function createOfflineService(ctx: AppContext) {
   return {
     /**
-     * `GET /api/offline`: every video devices should keep, with the reason, its size and media URLs, and the ones
-     * they should keep their copy of although the Mac has no file to give right now (OFF-4.11).
+     * `GET /api/offline`: every video devices should keep, with the reason, its size and media URLs, the ones they
+     * should keep their copy of although the Mac has no file to give right now (OFF-4.11), and the ones they
+     * shouldn't keep (OFF-4.6).
      */
     list(): OfflineList {
       const practiceTopN = ctx.services.settings.get('offline.practiceTopN');
-      const rows = ctx.db.all<VideoRow>(
-        'SELECT * FROM videos WHERE deleted_at IS NULL AND (keep_offline = 1 OR practice_position IS NOT NULL)',
-      );
+      // Every video, also the trashed ones: a device removes a copy only of a video named as unwanted (OFF-4.6).
+      const rows = ctx.db.all<VideoRow>('SELECT * FROM videos');
       const candidates = rows.map((r): OfflineCandidate => {
         const { videoUrl, thumbUrl, previewUrl } = mediaUrls(r);
         return {
@@ -34,7 +39,14 @@ export function createOfflineService(ctx: AppContext) {
       });
       const items = offlineWanted(candidates, practiceTopN);
       const waiting = offlineWaiting(candidates, practiceTopN);
-      return { practiceTopN, items, waiting };
+      // Deleted for good: the library keeps those IDs (BAK-6.4).
+      const purged = ctx.db
+        .all<{ video_id: string }>(
+          'SELECT video_id FROM purged_videos WHERE video_id NOT IN (SELECT id FROM videos)',
+        )
+        .map((r) => r.video_id);
+      const unwanted = [...offlineUnwanted(candidates, practiceTopN), ...purged];
+      return { practiceTopN, items, waiting, unwanted };
     },
 
     /** Marks or unmarks videos. Linked videos can't be kept offline: one alone is refused, in bulk they're skipped. */

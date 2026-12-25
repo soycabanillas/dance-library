@@ -1,7 +1,12 @@
 // This device's side of offline (OFF-2 … OFF-4): whether it keeps copies, whether the Mac answers, and the sync,
 // against a fake Mac and an in-memory Cache Storage. What the pages show is in tests/e2e/offline.spec.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OFFLINE_CACHE, type OfflineItem, type OfflineList } from '../../../src/shared/offline.ts';
+import {
+  OFFLINE_CACHE,
+  type OfflineItem,
+  type OfflineList,
+  type OfflineWaiting,
+} from '../../../src/shared/offline.ts';
 import type { SyncStatus } from '../../../src/client/offline/sync.ts';
 import {
   PHONE_HOST,
@@ -18,6 +23,7 @@ const connection = await import('../../../src/client/offline/connection.ts');
 const { OfflineSync } = await import('../../../src/client/offline/sync.ts');
 const { deviceKeepsCopies, listCopies, removeAllCopies, setDeviceKeepsCopies } =
   await import('../../../src/client/offline/store.ts');
+const { removeFromDevice } = await import('../../../src/client/offline/remove.ts');
 
 beforeEach(() => {
   win.location.hostname = PHONE_HOST;
@@ -129,8 +135,11 @@ const item = (id: string, extra: Partial<OfflineItem> = {}): OfflineItem => ({
 /** The Mac as the sync sees it: the offline list, each video's details and its files. */
 class FakeMac {
   items: OfflineItem[] = [];
-  /** IDs the Mac names as waiting for a file; `null` is a Mac that doesn't know the word (before 1.7.0). */
-  waiting: string[] | null = [];
+  /** The videos the Mac names as waiting for a file, and as unwanted; `null` is a Mac of 1.6, which names neither. */
+  waiting: OfflineWaiting[] | null = [];
+  unwanted: string[] | null = [];
+  /** Videos the Mac knows that aren't in the list: asked to unmark one, it answers. Any other gets 404. */
+  known: string[] = [];
   /** Every request, in order. */
   asked: string[] = [];
   /** Files whose download goes wrong: the Mac answers with an error, or it breaks off after the first bytes. */
@@ -143,9 +152,20 @@ class FakeMac {
         practiceTopN: 0,
         items: this.items,
         ...(this.waiting ? { waiting: this.waiting } : {}),
+        ...(this.unwanted ? { unwanted: this.unwanted } : {}),
       } satisfies OfflineList);
+    const unmark = /^\/api\/videos\/([a-z0-9]+)\/offline$/i.exec(path)?.[1];
+    if (unmark)
+      return this.items.some((i) => i.id === unmark) || this.known.includes(unmark)
+        ? Response.json({ id: unmark, keepOffline: false })
+        : Response.json({ error: 'not_found', message: 'Video not found' }, { status: 404 });
     const details = this.items.find((i) => path === `/api/videos/${i.id}`);
-    if (details) return Response.json({ id: details.id, title: details.title });
+    if (details)
+      return Response.json({
+        id: details.id,
+        title: details.title,
+        practicePosition: details.practicePosition,
+      });
     if (!this.items.some((i) => [i.videoUrl, i.thumbUrl, i.previewUrl].includes(path)))
       return new Response('not found', { status: 404 });
     const broken = this.broken.get(path);
@@ -265,13 +285,20 @@ describe('offline: the sync of this device', () => {
     ]);
   });
 
+  const waits = (id: string, extra: Partial<OfflineWaiting> = {}): OfflineWaiting => ({
+    id,
+    reason: 'marked',
+    practicePosition: null,
+    ...extra,
+  });
+
   it('OFF-4.6, OFF-4.11: a copy whose video has no file on the Mac right now stays as it is, with its old details', async () => {
     mac.items = [item('a'), item('lost')];
     await sync.run();
     const before = await listCopies();
     // The Mac lost the file: the video leaves the list, and is named as waiting.
     mac.items = [item('a')];
-    mac.waiting = ['lost'];
+    mac.waiting = [waits('lost')];
     mac.asked = [];
     await sync.run();
     expect(sync.status).toMatchObject({ running: false, error: null, done: 1, total: 1 });
@@ -282,11 +309,31 @@ describe('offline: the sync of this device', () => {
     );
   });
 
+  it('OFF-4.11: only the reason and the practice position of such a copy follow the Mac', async () => {
+    mac.items = [item('lost')];
+    await sync.run();
+    const [before] = await listCopies();
+    mac.items = [];
+    mac.waiting = [waits('lost', { reason: 'both', practicePosition: 2 })];
+    mac.asked = [];
+    await sync.run();
+    expect(sync.status).toMatchObject({ running: false, error: null });
+    expect(mac.asked).toEqual(['/api/offline']);
+    expect(stored()).toEqual(allOf('lost'));
+    const [now] = await listCopies();
+    expect(now).toEqual({
+      ...before!,
+      reason: 'both',
+      practicePosition: 2,
+      card: { ...before!.card, practicePosition: 2 },
+    });
+  });
+
   it('OFF-4.12: once the Mac has a file again, the copy is downloaded again if it changed', async () => {
     mac.items = [item('lost')];
     await sync.run();
     mac.items = [];
-    mac.waiting = ['lost'];
+    mac.waiting = [waits('lost')];
     await sync.run();
     mac.items = [item('lost', { videoUrl: '/media/lost/video.mp4?v=600' })];
     mac.waiting = [];
@@ -298,16 +345,76 @@ describe('offline: the sync of this device', () => {
     ]);
   });
 
-  it('OFF-4.13: a copy goes when its video is neither in the list nor waiting, also with a Mac that names none', async () => {
+  it('OFF-4.6, OFF-4.13: a copy goes when the Mac names its video as unwanted; with a Mac of 1.6, when it is not in the list', async () => {
     mac.items = [item('a'), item('b'), item('c')];
     await sync.run();
     mac.items = [item('a')];
-    mac.waiting = ['b'];
+    mac.waiting = [waits('b')];
+    mac.unwanted = ['c'];
     await sync.run();
     expect(await copies()).toEqual(['a', 'b']);
     mac.waiting = null;
+    mac.unwanted = null;
     await sync.run();
     expect(await copies()).toEqual(['a']);
+    expect(stored()).toEqual(allOf('a'));
+  });
+
+  it('OFF-4.14: a Mac whose library does not know the videos, as before a restore, takes no copy away', async () => {
+    mac.items = [item('a'), item('b')];
+    await sync.run();
+    // A new, empty library: nothing to keep, nothing waiting, nothing it could call unwanted.
+    mac.items = [];
+    mac.asked = [];
+    await sync.run();
+    expect(sync.status).toMatchObject({ running: false, error: null });
+    expect(mac.asked).toEqual(['/api/offline']);
+    expect(stored()).toEqual([...allOf('a'), ...allOf('b')].sort());
+  });
+
+  it('OFF-5.5, OFF-5.7, OFF-5.10: Remove unmarks on the Mac, then deletes the copy only if the Mac no longer keeps the video', async () => {
+    mac.items = ['gone', 'top', 'lost', 'unknown', 'old'].map((id) => item(id));
+    await sync.run();
+    const copy = async (id: string) => (await listCopies()).find((c) => c.id === id)!;
+    // What the Mac says after the unmarking, whatever reason this device stored ("marked" for all of them).
+    mac.items = [item('top', { reason: 'practice', practicePosition: 1 })];
+    mac.waiting = [waits('lost', { reason: 'practice', practicePosition: 2 })];
+    mac.unwanted = ['gone'];
+    mac.known = ['gone', 'lost'];
+    mac.asked = [];
+    expect(await removeFromDevice(await copy('gone'))).toBe(true);
+    expect(mac.asked).toEqual(['/api/videos/gone/offline', '/api/offline']);
+    // Now in the top N, and one of them without a file on the Mac: the copies stay.
+    expect(await removeFromDevice(await copy('top'))).toBe(false);
+    expect(await removeFromDevice(await copy('lost'))).toBe(false);
+    // The Mac doesn't know the video at all: the copy goes.
+    expect(await removeFromDevice(await copy('unknown'))).toBe(true);
+    expect((await copies()).sort()).toEqual(['lost', 'old', 'top']);
+
+    // A Mac of 1.6 doesn't say: the stored reason decides, as before.
+    mac.items = [];
+    mac.waiting = null;
+    mac.unwanted = null;
+    mac.known = ['old', 'top'];
+    expect(await removeFromDevice(await copy('old'))).toBe(true);
+    expect(await removeFromDevice({ ...(await copy('top')), reason: 'both' })).toBe(false);
+    expect((await copies()).sort()).toEqual(['lost', 'top']);
+  });
+
+  it('OFF-5.5: Remove without an answer from the Mac deletes nothing', async () => {
+    mac.items = [item('a')];
+    await sync.run();
+    const [copy] = await listCopies();
+    stubFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+    await expect(removeFromDevice(copy!)).rejects.toThrow('Needs a connection to the Mac');
+    stubFetch((path) =>
+      Promise.resolve(
+        path === '/api/offline'
+          ? Response.json({ error: 'internal' }, { status: 500 })
+          : mac.answer(path),
+      ),
+    );
+    await expect(removeFromDevice(copy!)).rejects.toThrow();
     expect(stored()).toEqual(allOf('a'));
   });
 

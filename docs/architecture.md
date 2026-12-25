@@ -212,8 +212,9 @@ tailscale serve on the Mac ──► http://127.0.0.1:4747 (same server; adds Ta
   `/sw.js` by a plugin in `vite.config.ts` that injects the list of the app's files) keeps the app shell and answers
   stored media with Range support. The page's sync (`src/client/offline/*`) stores what `GET /api/offline` lists in
   Cache Storage. Marks live on the Mac (`videos.keep_offline`). Pure pieces (`parseRange`, `planOfflineSync`) are in
-  `src/shared/offline.ts`; the server's selection (`offlineWanted`, and `offlineWaiting` for the videos
-  whose copies a phone keeps although the Mac has no file to give right now, OFF-4.11) in
+  `src/shared/offline.ts`; the server's selection (`offlineWanted`; `offlineWaiting` for the videos
+  whose copies a phone keeps although the Mac has no file to give right now, OFF-4.11; `offlineUnwanted` for the only
+  copies a phone's sync removes, OFF-4.6) in
   `src/server/domain/offline.ts`.
 
 ## Releases (from 1.1.0)
@@ -359,9 +360,9 @@ The tests build the app the same way production does, with fakes: `createHarness
 3. Otherwise, give the page an offline view built from the stored copies (`useOffline().offline`, `listCopies`; see
    `PracticePage` with `OfflineLibrary`).
 4. Requests that change data are never answered from storage. Cache names and media URLs stay readable by the
-   previous release (`docs/process.md` § 9). What the phones keep is decided on the Mac (`offlineWanted` in
-   `domain/offline.ts`, behind `GET /api/offline`); the pure parts shared by both sides are in `src/shared/offline.ts`
-   (`planOfflineSync`, `parseRange`). The worker's list of app files is made at build time by the `serviceWorker()`
+   previous release (`docs/process.md` § 9). What the phones keep is decided on the Mac (`offlineWanted`,
+   `offlineWaiting` and `offlineUnwanted` in `domain/offline.ts`, behind `GET /api/offline`); the pure parts shared by both sides are in `src/shared/offline.ts`
+   (`planOfflineSync`, `keptReason`, `parseRange`). The worker's list of app files is made at build time by the `serviceWorker()`
    plugin in `vite.config.ts`.
 5. Test the pure parts in `tests/unit/offline.test.ts`, the sync, the connection check and the worker's events in
    `tests/unit/phone` (with an in-memory Cache Storage), and what the pages show in `tests/e2e/offline.spec.ts`, the

@@ -3,14 +3,17 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  keptReason,
   parseRange,
   planOfflineSync,
+  removeShows,
   sortOfflineCopies,
   type OfflineCopy,
   type OfflineItem,
 } from '../../src/shared/offline.ts';
 import { rootVariables } from '../../scripts/lib/design.ts';
 import {
+  offlineUnwanted,
   offlineWaiting,
   offlineWanted,
   type OfflineCandidate,
@@ -102,60 +105,150 @@ describe('offline', () => {
 
   it('OFF-2.9: names the videos still to keep that have no file to give right now, whatever the reason', () => {
     const lost = { status: 'error', videoUrl: null, size: null } as const;
-    const waiting = offlineWaiting(
-      [
-        candidate('ready', { keepOffline: true }),
-        candidate('lost', { keepOffline: true, ...lost }),
-        candidate('shrinking', { keepOffline: true, status: 'processing' }),
-        candidate('downloading', { keepOffline: true, status: 'downloading', videoUrl: null }),
-        candidate('noFile', { keepOffline: true, videoUrl: null }),
-        candidate('p1', { practicePosition: 1, ...lost }),
-        candidate('p2', { practicePosition: 2 }),
-        candidate('p3', { practicePosition: 3, ...lost }),
-        candidate('unmarked', lost),
-        candidate('trashed', { keepOffline: true, deleted: true, ...lost }),
-        candidate('linkOnly', {
-          keepOffline: true,
-          kind: 'linked',
-          status: 'linked',
-          videoUrl: null,
-        }),
-        candidate('linkInTop', { practicePosition: 0, kind: 'linked', videoUrl: null }),
-      ],
-      3,
-    );
+    const all = [
+      candidate('ready', { keepOffline: true }),
+      candidate('lost', { keepOffline: true, ...lost }),
+      candidate('shrinking', { keepOffline: true, status: 'processing' }),
+      candidate('downloading', { keepOffline: true, status: 'downloading', videoUrl: null }),
+      candidate('noFile', { keepOffline: true, videoUrl: null }),
+      candidate('p1', { practicePosition: 1, ...lost }),
+      candidate('p2', { practicePosition: 2, keepOffline: true, ...lost }),
+      candidate('p3', { practicePosition: 3, ...lost }),
+      candidate('unmarked', lost),
+      candidate('trashed', { keepOffline: true, deleted: true, ...lost }),
+      candidate('linkOnly', {
+        keepOffline: true,
+        kind: 'linked',
+        status: 'linked',
+        videoUrl: null,
+      }),
+      candidate('linkInTop', { practicePosition: 0, kind: 'linked', videoUrl: null }),
+    ];
     // p3 is below the first 3 places (linkInTop, p1, p2) and isn't marked.
-    expect(waiting).toEqual(['lost', 'shrinking', 'downloading', 'noFile', 'p1']);
+    expect(offlineWaiting(all, 3).map((w) => [w.id, w.reason, w.practicePosition])).toEqual([
+      ['lost', 'marked', null],
+      ['shrinking', 'marked', null],
+      ['downloading', 'marked', null],
+      ['noFile', 'marked', null],
+      ['p1', 'practice', 1],
+      ['p2', 'both', 2],
+    ]);
     // No video is both in the list and waiting.
-    expect(offlineWanted([candidate('ready', { keepOffline: true })], 3)).toHaveLength(1);
-    expect(offlineWaiting([candidate('ready', { keepOffline: true })], 3)).toEqual([]);
+    expect(offlineWanted(all, 3).map((i) => i.id)).toEqual(['ready']);
     expect(offlineWaiting([candidate('p1', { practicePosition: 1, ...lost })], 0)).toEqual([]);
   });
 
-  it('OFF-4.6, OFF-4.11, OFF-4.13: a copy of a waiting video is left alone; one that is in neither is removed', () => {
+  it('OFF-2.9, OFF-4.13, OFF-4.15: names as unwanted what devices should not keep, but never a downloaded video without its file', () => {
+    const lost = { status: 'error', videoUrl: null, size: null } as const;
+    const all = [
+      candidate('kept', { keepOffline: true }),
+      candidate('waiting', { keepOffline: true, ...lost }),
+      candidate('plain'),
+      candidate('belowTop', { practicePosition: 2 }),
+      candidate('inTop', { practicePosition: 1 }),
+      candidate('trashed', { keepOffline: true, deleted: true }),
+      candidate('link', { kind: 'linked', status: 'linked', videoUrl: null }),
+      candidate('linkOnly', {
+        keepOffline: true,
+        kind: 'linked',
+        status: 'linked',
+        videoUrl: null,
+      }),
+      // OFF-4.15: not marked, not in the top N, but the Mac is missing the file.
+      candidate('lostUnmarked', lost),
+      candidate('lostBelowTop', { practicePosition: 3, ...lost }),
+      candidate('lostTrashed', { deleted: true, ...lost }),
+    ];
+    expect(offlineUnwanted(all, 1)).toEqual([
+      'plain',
+      'belowTop',
+      'trashed',
+      'link',
+      'linkOnly',
+      'lostTrashed',
+    ]);
+    // Every video is in the list, waiting, unwanted, or missing its file: never two of them.
+    const named = [
+      ...offlineWanted(all, 1).map((i) => i.id),
+      ...offlineWaiting(all, 1).map((w) => w.id),
+      ...offlineUnwanted(all, 1),
+      'lostUnmarked',
+      'lostBelowTop',
+    ];
+    expect(named.sort()).toEqual(all.map((c) => c.id).sort());
+  });
+
+  it('OFF-4.6, OFF-4.13, OFF-4.14: only a copy the Mac names as unwanted is removed; one it does not know stays', () => {
     const a = item('a');
-    const lost = item('lost');
-    const gone = item('gone');
-    const have = [copy(a), copy(lost), copy(gone)];
-    expect(planOfflineSync([a], have, ['lost', 'neverCopied'])).toEqual([
+    const have = [copy(a), copy(item('lost')), copy(item('gone')), copy(item('unknown'))];
+    const says = { waiting: [{ id: 'lost', reason: 'marked' as const, practicePosition: null }] };
+    expect(planOfflineSync([a], have, { ...says, unwanted: ['gone', 'neverCopied'] })).toEqual([
       { kind: 'remove', id: 'gone' },
       { kind: 'refresh', item: a, copy: copy(a) },
     ]);
-    // A Mac that names none (an older one, after a rollback) is understood as before.
+    // An empty library, before a restore: it knows nothing, so nothing goes.
+    expect(planOfflineSync([], have, { waiting: [], unwanted: [] })).toEqual([]);
+    // A Mac that names neither (1.6 again, after a rollback) is understood as before.
     expect(planOfflineSync([a], have).filter((p) => p.kind === 'remove')).toEqual([
       { kind: 'remove', id: 'lost' },
       { kind: 'remove', id: 'gone' },
+      { kind: 'remove', id: 'unknown' },
+    ]);
+  });
+
+  it('OFF-4.11: a copy of a waiting video only gets its reason and practice position from the Mac', () => {
+    const lost = item('lost');
+    const same = { id: 'lost', reason: 'marked' as const, practicePosition: null };
+    expect(planOfflineSync([], [copy(lost)], { waiting: [same], unwanted: [] })).toEqual([]);
+    const now = { id: 'lost', reason: 'both' as const, practicePosition: 4 };
+    expect(planOfflineSync([], [copy(lost)], { waiting: [now], unwanted: [] })).toEqual([
+      { kind: 'hold', copy: copy(lost), reason: 'both', practicePosition: 4 },
     ]);
   });
 
   it('OFF-4.12: once the Mac has a file again, the copy is refreshed, or downloaded again if the file changed', () => {
     const lost = item('lost');
-    expect(planOfflineSync([lost], [copy(lost)], [])).toEqual([
+    const says = { waiting: [], unwanted: [] };
+    expect(planOfflineSync([lost], [copy(lost)], says)).toEqual([
       { kind: 'refresh', item: lost, copy: copy(lost) },
     ]);
     const again = item('lost', 2);
-    expect(planOfflineSync([again], [copy(lost)], [])).toEqual([
+    expect(planOfflineSync([again], [copy(lost)], says)).toEqual([
       { kind: 'download', item: again, replaces: copy(lost) },
+    ]);
+  });
+
+  it('OFF-5.10: what the Mac says about a copy now: its reason while kept, none once unwanted or unknown', () => {
+    const list = {
+      practiceTopN: 3,
+      items: [item('a', 1, { reason: 'both' })],
+      waiting: [{ id: 'lost', reason: 'practice' as const, practicePosition: 2 }],
+      unwanted: ['gone'],
+    };
+    expect(['a', 'lost', 'gone', 'unknown'].map((id) => keptReason(list, id))).toEqual([
+      'both',
+      'practice',
+      null,
+      null,
+    ]);
+    // Remove shows on every copy but one the Mac keeps for the practice list alone, whatever the copy stored.
+    const stored = (id: string, reason: OfflineCopy['reason']) => ({ id, reason });
+    expect(
+      [stored('a', 'practice'), stored('lost', 'marked'), stored('gone', 'practice')].map((c) =>
+        removeShows(list, c),
+      ),
+    ).toEqual([true, false, true]);
+    expect(removeShows(list, stored('unknown', 'practice'))).toBe(true);
+    // Without the Mac's word (offline, or a Mac of 1.6), what the copy stored decides.
+    const old = { practiceTopN: 3, items: list.items };
+    expect(
+      [null, old].map((l) => [
+        removeShows(l, stored('x', 'practice')),
+        removeShows(l, stored('x', 'both')),
+      ]),
+    ).toEqual([
+      [false, true],
+      [false, true],
     ]);
   });
 
@@ -165,7 +258,12 @@ describe('offline', () => {
     const c = item('c');
     const gone = item('gone');
     const plan = planOfflineSync([a, item('b', 2), c], [copy(b), copy(c), copy(gone)]);
-    expect(plan.map((p) => [p.kind, p.kind === 'remove' ? p.id : p.item.id])).toEqual([
+    expect(
+      plan.map((p) => [
+        p.kind,
+        p.kind === 'remove' ? p.id : p.kind === 'hold' ? p.copy.id : p.item.id,
+      ]),
+    ).toEqual([
       ['remove', 'gone'],
       ['download', 'a'],
       ['download', 'b'],

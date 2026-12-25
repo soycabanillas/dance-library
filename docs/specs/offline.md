@@ -50,8 +50,10 @@ Words used below:
 - `OFF-2.8` A video leaves the automatic set when it drops below N.
 - `OFF-2.9` `GET /api/offline` lists what devices should keep: every ready, downloaded, non-trashed video that is
   marked or in the top N, with the reason (marked, practice or both), its size and its media URLs, plus N. It also
-  names (`waiting`, their IDs) the downloaded, non-trashed videos that are marked or in the top N and have no file to
-  give right now: the file is missing, in error, or being downloaded or shrunk.
+  names (`waiting`, with their reason and practice position) the downloaded, non-trashed videos that are marked or in
+  the top N and have no file to give right now: the file is missing, in error, or being downloaded or shrunk. And it
+  names (`unwanted`, their IDs) the videos this library knows and devices shouldn't keep: in the trash or deleted for
+  good, neither marked nor in the top N, or made a link only (but see OFF-4.15).
 - `OFF-2.10` **Per device:** the Offline page has a "Keep offline copies on this device" switch.
 - `OFF-2.11` It's on by default when the app is opened at the phone address (any address other than `localhost`,
   `127.0.0.1` or `[::1]`), and off on the Mac.
@@ -92,7 +94,7 @@ Words used below:
     in the header;
   - `OFF-4.4` downloads again a video whose file changed (its URL changes);
   - `OFF-4.5` refreshes every kept video's details, thumbnail and preview;
-  - `OFF-4.6` removes the copies of videos that are neither in the list nor among its `waiting` ones (OFF-4.11).
+  - `OFF-4.6` removes the copies of the videos the list names as `unwanted`.
 - `OFF-4.7` A copy only counts as offline once everything it needs is stored.
 - `OFF-4.8` A download that fails or is cut off leaves no partial copy and is tried again at the next sync.
 - `OFF-4.9` If the phone's storage is full, the sync stops and says "The phone is out of space for offline copies".
@@ -101,14 +103,19 @@ Words used below:
   file to give for it (a restore couldn't read it, BAK-4.16; its download or shrink failed; it's being downloaded or
   shrunk again), **then** a sync leaves the copy as it is: its file, thumbnail, preview and the details of the last
   sync before that. It still plays offline (OFF-3.7), and it's still in the offline list and in the space used
-  (OFF-5.1).
+  (OFF-5.1). Only the copy's reason and practice position follow the Mac, so the Offline page says why it's kept
+  now.
 - `OFF-4.12` Once the Mac has a file for that video again, the next sync treats the copy like any other: it's
   downloaded again if the file changed (OFF-4.4), and its details are refreshed (OFF-4.5).
 - `OFF-4.13` A sync removes a copy only when the video is in the trash or deleted for good, when it's neither marked
   nor in the top N any more, or when it was made a link only. Other than that, a copy only goes when I remove it on
   this device (OFF-2.13, OFF-5.4, OFF-5.8).
-- Note: a phone still running the app of 1.6 removes such a copy until it has updated (OFF-1.10), which takes one
-  opening of the app while connected.
+- `OFF-4.14` A copy of a video this Mac's library doesn't know (an empty library before a restore, or one restored
+  from an older backup) stays until I remove it on this device.
+- `OFF-4.15` A downloaded video whose file the Mac is missing is never `unwanted`: its copy stays also after I unmark
+  it on the Mac, until I remove it on this device or the video is in the trash.
+- Note: a phone still running the app of 1.6 removes such copies until it has updated (OFF-1.10), which takes one
+  opening of the app while connected. And a phone whose Mac runs 1.6 again (after a rollback) removes them as 1.6 did.
 
 ### OFF-5 — Storage used, and removing copies
 
@@ -124,3 +131,6 @@ Words used below:
   - `OFF-5.7` for a video that's both, it turns Keep offline off on the Mac; the copy stays while it's in the top N.
 - `OFF-5.8` **Remove all from this device** deletes every copy and turns off "Keep offline copies on this device".
 - `OFF-5.9` It works offline too.
+- `OFF-5.10` Remove (OFF-5.4) decides from what the Mac says at that moment, not from the reason this device stored:
+  it shows on every copy the Mac doesn't keep for the practice list alone, and on a copy of a video the Mac doesn't
+  know or doesn't want kept it deletes the copy.

@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react';
 import { formatBytes } from '../../shared/format.ts';
-import { sortOfflineCopies, type OfflineCopy } from '../../shared/offline.ts';
+import {
+  keptReason,
+  removeShows,
+  sortOfflineCopies,
+  type OfflineCopy,
+  type OfflineList,
+  type OfflineReason,
+} from '../../shared/offline.ts';
 import { api } from '../api.ts';
 import { onTheMac } from '../device.ts';
 import { useToast } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
 import { useOffline } from '../offline/context.tsx';
+import { removeFromDevice } from '../offline/remove.ts';
 import { storageInfo, type StorageInfo } from '../offline/store.ts';
 import { href } from '../router.ts';
 
@@ -22,28 +30,32 @@ export function OfflinePage() {
   const t = useT();
   const o = useOffline();
   const [info, setInfo] = useState<StorageInfo | null>(null);
-  const [topN, setTopN] = useState<number | null>(null);
+  /** What the Mac keeps now, while it answers: a copy's stored reason may be older (OFF-5.10). */
+  const [list, setList] = useState<OfflineList | null>(null);
   const [toast, showToast] = useToast();
   useEffect(() => {
     void storageInfo().then(setInfo);
   }, [o.copies, o.deviceOn]);
   useEffect(() => {
-    if (!o.offline)
-      void api
-        .offline()
-        .then((l) => setTopN(l.practiceTopN))
-        .catch(() => undefined);
-  }, [o.offline]);
+    if (o.offline) return setList(null);
+    void api
+      .offline()
+      .then(setList)
+      .catch(() => undefined);
+    // Asked again after each sync, and when a copy comes or goes.
+  }, [o.offline, o.sync.lastSync, o.copies.length]);
 
   const copies = sortOfflineCopies(o.copies);
   const bytes = copies.reduce((n, c) => n + c.bytes, 0);
-  const n = topN ?? 10;
+  const n = list?.practiceTopN ?? 10;
+  /** Why the copy is kept, as the Mac says now; what the copy stored when the Mac doesn't say. */
+  const reasonOf = (c: OfflineCopy): OfflineReason => (list && keptReason(list, c.id)) || c.reason;
 
   const remove = async (c: OfflineCopy) => {
     try {
-      // The mark is on the Mac; a copy kept for the practice list stays (OFF-5).
-      await api.setKeepOffline(c.id, false);
-      if (c.reason === 'marked') await o.remove(c);
+      // The mark is on the Mac; a copy the Mac still keeps for the practice list stays (OFF-5).
+      await removeFromDevice(c);
+      await o.reload();
       o.syncNow();
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e));
@@ -96,23 +108,23 @@ export function OfflinePage() {
           ) : (
             <ul className="list panel" data-testid="offline-copies">
               {copies.map((c) => (
-                <li key={c.id} data-testid="offline-copy" data-id={c.id} data-reason={c.reason}>
+                <li key={c.id} data-testid="offline-copy" data-id={c.id} data-reason={reasonOf(c)}>
                   {c.card.thumbUrl ? (
                     <img src={c.card.thumbUrl} alt="" className="offline-thumb" />
                   ) : null}
                   <span className="grow">
                     <a href={href(`/video/${c.id}`)}>{c.card.title}</a>
                     <div className="muted" style={{ fontSize: '0.85rem' }}>
-                      {formatBytes(c.bytes)} · {t(`offline.reason.${c.reason}`, { n })}
+                      {formatBytes(c.bytes)} · {t(`offline.reason.${reasonOf(c)}`, { n })}
                     </div>
-                    {c.reason !== 'marked' && (
+                    {reasonOf(c) !== 'marked' && (
                       <div className="muted" style={{ fontSize: '0.85rem' }}>
                         {t('offline.practiceHint')}{' '}
                         <a href={href('/settings')}>{t('nav.settings')}</a>
                       </div>
                     )}
                   </span>
-                  {c.reason !== 'practice' && (
+                  {removeShows(list, c) && (
                     <button
                       type="button"
                       disabled={o.offline}

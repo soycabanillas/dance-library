@@ -284,8 +284,10 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 - **OFF-2, OFF-4** _(1.7.0)_: a phone keeps its copy of a video whose file the Mac no longer has (a restore couldn't
   read it, a download or shrink failed, or the file is being made again). Until then the phone removed it at its next
-  sync, and that copy may be the last one of the video. A copy now goes only when I delete the video, stop keeping it
-  offline, make it a link only, or turn offline copies off on that phone.
+  sync, and that copy may be the last one of the video. A phone now removes a copy only when the Mac
+  says that I deleted the video, stopped keeping it offline or made it a link only, or when I remove it on that phone.
+  So a copy also stays while the Mac's library doesn't know its video (a new, empty library before a restore), and a
+  video whose file the Mac is missing keeps its copies even when it's no longer marked.
 - **ADD-5, ADD-6, ADD-7, PHN-2** _(1.6.0)_: the original of a video that lost its file (a restore couldn't read it, or
   its shrinking failed) now goes back into that video, from the Inbox or a phone. Until then it was taken for a
   duplicate: the video stayed without its file, and the Inbox page offered to move the original, maybe the only copy

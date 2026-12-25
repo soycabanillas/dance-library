@@ -1,5 +1,5 @@
 // Which videos devices keep offline (OFF-2): marked ones plus the first N of the practice list, if they can be kept.
-import type { OfflineItem, OfflineReason } from '../../shared/offline.ts';
+import type { OfflineItem, OfflineReason, OfflineWaiting } from '../../shared/offline.ts';
 import type { VideoKind, VideoStatus } from '../../shared/types.ts';
 
 export const MAX_PRACTICE_TOP_N = 100;
@@ -37,18 +37,38 @@ function practiceTop(candidates: OfflineCandidate[], topN: number): Set<string> 
   );
 }
 
+const reasonOf = (c: OfflineCandidate, top: Set<string>): OfflineReason | null =>
+  top.has(c.id) ? (c.keepOffline ? 'both' : 'practice') : c.keepOffline ? 'marked' : null;
+
+/** A downloaded video, not in the trash, that has no file to give right now. */
+const withoutFile = (c: OfflineCandidate): boolean =>
+  c.kind === 'local' && !c.deleted && !canKeepOffline(c);
+
 /**
  * The videos a device should still keep that have no file to give right now (OFF-2.9): downloaded ones, not in the
  * trash, marked or in the automatic set, whose file is missing, in error, or being downloaded or shrunk. A device
  * leaves its copy of these alone (OFF-4.11): it may be the last copy. A video made a link only isn't one of them.
  */
-export function offlineWaiting(candidates: OfflineCandidate[], topN: number): string[] {
+export function offlineWaiting(candidates: OfflineCandidate[], topN: number): OfflineWaiting[] {
+  const top = practiceTop(candidates, topN);
+  const waiting: OfflineWaiting[] = [];
+  for (const c of candidates) {
+    const reason = reasonOf(c, top);
+    if (reason && withoutFile(c))
+      waiting.push({ id: c.id, reason, practicePosition: c.practicePosition });
+  }
+  return waiting;
+}
+
+/**
+ * The videos devices shouldn't keep (OFF-2.9), out of every video of the library: the only copies a device removes
+ * (OFF-4.6). In the trash, neither marked nor in the automatic set, or a link. Never a downloaded video that the Mac
+ * has no file of, marked or not, unless it's in the trash: a device's copy may be the last one (OFF-4.15).
+ */
+export function offlineUnwanted(candidates: OfflineCandidate[], topN: number): string[] {
   const top = practiceTop(candidates, topN);
   return candidates
-    .filter(
-      (c) =>
-        c.kind === 'local' && !c.deleted && (c.keepOffline || top.has(c.id)) && !canKeepOffline(c),
-    )
+    .filter((c) => c.deleted || c.kind !== 'local' || (!reasonOf(c, top) && !!c.videoUrl))
     .map((c) => c.id);
 }
 
@@ -62,10 +82,8 @@ export function offlineWanted(candidates: OfflineCandidate[], topN: number): Off
   const items: OfflineItem[] = [];
   for (const c of candidates) {
     if (!canKeepOffline(c)) continue;
-    const practice = top.has(c.id);
-    if (!practice && !c.keepOffline) continue;
-    const reason: OfflineReason =
-      practice && c.keepOffline ? 'both' : practice ? 'practice' : 'marked';
+    const reason = reasonOf(c, top);
+    if (!reason) continue;
     items.push({
       id: c.id,
       title: c.title,

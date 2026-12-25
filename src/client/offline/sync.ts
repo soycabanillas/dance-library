@@ -7,6 +7,7 @@ import {
   type OfflineCopy,
   type OfflineItem,
   type OfflineList,
+  type SyncAction,
 } from '../../shared/offline.ts';
 import type { VideoDetail } from '../../shared/types.ts';
 import { checkConnection } from './connection.ts';
@@ -151,14 +152,22 @@ export class OfflineSync {
     const res = await fetch('/api/offline', { cache: 'no-store' });
     if (!res.ok) throw new Error(`offline list: ${res.status}`);
     const list = (await res.json()) as OfflineList;
-    const actions = planOfflineSync(list.items, await listCopies(), list.waiting ?? []);
+    const actions = planOfflineSync(list.items, await listCopies(), list);
     const cache = await caches.open(OFFLINE_CACHE);
-    this.set({ total: actions.filter((a) => a.kind !== 'remove').length, done: 0 });
+    const counted = (a: SyncAction) => a.kind === 'download' || a.kind === 'refresh';
+    this.set({ total: actions.filter(counted).length, done: 0 });
     for (const a of actions) {
       if (!deviceKeepsCopies()) return;
       if (a.kind === 'remove') {
         const copy = (await listCopies()).find((c) => c.id === a.id);
         if (copy) await removeCopy(copy);
+        continue;
+      }
+      if (a.kind === 'hold') {
+        // The Mac has no file for it now: only why it's kept is written, the rest stays as it was (OFF-4.11).
+        const { reason, practicePosition } = a;
+        const card = { ...a.copy.card, practicePosition };
+        await putJson(cache, metaUrl(a.copy.id), { ...a.copy, reason, practicePosition, card });
         continue;
       }
       if (a.kind === 'download') await this.download(cache, a.item, a.replaces);

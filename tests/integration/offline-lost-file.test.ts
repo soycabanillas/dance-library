@@ -1,6 +1,6 @@
 // A phone keeps its copy of a video whose file the Mac no longer has (OFF-4.11 to OFF-4.13): what the Mac's list
 // says, and what a phone that has the copies would do with it.
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_DIR_NAME } from '../../src/server/domain/backup.ts';
@@ -51,39 +51,83 @@ const copies = (items: OfflineList['items']): OfflineCopy[] =>
   }));
 
 const list = (h: Harness) => h.api<OfflineList>('GET', '/api/offline');
+/** What the sync of a phone that has `phone` would do with the Mac's answer. */
+const plan = (l: OfflineList, phone: OfflineCopy[]) => planOfflineSync(l.items, phone, l);
+const removed = (l: OfflineList, phone: OfflineCopy[]) =>
+  plan(l, phone)
+    .map((a) => (a.kind === 'remove' ? a.id : ''))
+    .filter(Boolean)
+    .sort();
+const waitingIds = (l: OfflineList) => l.waiting!.map((w) => w.id).sort();
+const lose = (h: Harness, ...ids: string[]) =>
+  h.ctx.db.run(
+    `UPDATE videos SET status = 'error', has_file = 0, file_missing = 1, file_size = NULL
+      WHERE id IN (${ids.map(() => '?').join(',')})`,
+    ...ids,
+  );
+async function backup(h: Harness): Promise<string> {
+  const path = join(h.base, 'volumes', 'Backup');
+  mkdirSync(path, { recursive: true });
+  await h.api('PUT', '/api/backup/target', { path });
+  await h.api('POST', '/api/backup/run');
+  return path;
+}
+const inBackup = (path: string, id: string) =>
+  join(path, BACKUP_DIR_NAME, 'videos', id, 'video.mp4');
 const URL = 'https://www.youtube.com/watch?v=abcdefghijk';
 
 describe('a phone’s copy of a video whose file the Mac lost', () => {
-  it('OFF-2.9, OFF-4.11: after a restore that could not read its file, the video is named as waiting, and the phone’s sync leaves its copy alone', async () => {
-    const h = await harness();
-    const lost = local(h, 'Lost');
-    const fine = local(h, 'Fine');
-    const top = local(h, 'Top of the practice list');
-    await h.api('POST', '/api/videos/bulk', { ids: [lost, fine], keepOffline: true });
-    await h.api('POST', '/api/practice', { ids: [top] });
-    const phone = copies((await list(h)).items);
-    expect(phone.map((c) => c.title).sort()).toEqual(['Fine', 'Lost', 'Top of the practice list']);
-    expect((await list(h)).waiting).toEqual([]);
+  for (const method of ['database', 'sidecars'] as const) {
+    it(`OFF-2.9, OFF-4.11, OFF-4.14, OFF-4.15: before, during and after a restore that could not read its file, the phone’s sync leaves its copy alone (${method})`, async () => {
+      const h = await harness();
+      const lost = local(h, 'Lost');
+      const fine = local(h, 'Fine');
+      const top = local(h, 'Top of the practice list');
+      await h.api('POST', '/api/videos/bulk', { ids: [lost, fine], keepOffline: true });
+      await h.api('POST', '/api/practice', { ids: [top] });
+      const before = await list(h);
+      const phone = copies(before.items);
+      expect(phone.map((c) => c.title).sort()).toEqual([
+        'Fine',
+        'Lost',
+        'Top of the practice list',
+      ]);
+      expect([before.waiting, before.unwanted]).toEqual([[], []]);
 
-    const path = join(h.base, 'volumes', 'Backup');
-    mkdirSync(path, { recursive: true });
-    await h.api('PUT', '/api/backup/target', { path });
-    await h.api('POST', '/api/backup/run');
-    for (const id of [lost, top])
-      chmodSync(join(path, BACKUP_DIR_NAME, 'videos', id, 'video.mp4'), 0o000);
+      const path = await backup(h);
+      for (const id of [lost, top]) chmodSync(inBackup(path, id), 0o000);
+      if (method === 'sidecars') rmSync(join(path, BACKUP_DIR_NAME, 'library.sqlite'));
 
-    const n = await harness();
-    await n.api('POST', '/api/backup/restore', { from: path });
-    const d = await n.api<VideoDetail>('GET', `/api/videos/${lost}`);
-    expect([d.status, d.keepOffline]).toEqual(['error', true]);
+      // The new library, still empty: it knows none of the phone's videos, so the phone keeps them all.
+      const n = await harness();
+      const empty = await list(n);
+      expect(empty).toMatchObject({ items: [], waiting: [], unwanted: [] });
+      expect(plan(empty, phone)).toEqual([]);
 
-    const after = await list(n);
-    expect(after.items.map((i) => i.title)).toEqual(['Fine']);
-    expect([...after.waiting!].sort()).toEqual([lost, top].sort());
-    expect(planOfflineSync(after.items, phone, after.waiting).map((a) => a.kind)).toEqual([
-      'refresh',
-    ]);
-  });
+      await n.api('POST', '/api/backup/restore', { from: path });
+      const d = await n.api<VideoDetail>('GET', `/api/videos/${lost}`);
+      expect(d.status).toBe('error');
+      const after = await list(n);
+      if (method === 'database') {
+        expect(d.keepOffline).toBe(true);
+        expect(after.items.map((i) => i.title)).toEqual(['Fine']);
+        expect(waitingIds(after)).toEqual([lost, top].sort());
+        expect(after.waiting!.find((w) => w.id === top)).toEqual({
+          id: top,
+          reason: 'practice',
+          practicePosition: 1,
+        });
+        expect(removed(after, phone)).toEqual([]);
+      } else {
+        // A video.json doesn't keep the mark: "Lost" is no longer marked, and stays because its file is missing.
+        expect(d.keepOffline).toBe(false);
+        expect(after.unwanted).toEqual([fine]);
+        expect(waitingIds(after)).toEqual([top]);
+        // "Fine" lost its mark too, and the Mac has its file: only that copy goes.
+        expect(removed(after, phone)).toEqual([fine]);
+      }
+    });
+  }
 
   it('OFF-2.9, OFF-4.11: a marked video whose shrink failed, or that is being downloaded or shrunk again, is waiting too', async () => {
     const h = await harness();
@@ -93,8 +137,8 @@ describe('a phone’s copy of a video whose file the Mac lost', () => {
     for (const status of ['pending', 'downloading', 'processing', 'error']) {
       h.ctx.db.run('UPDATE videos SET status = ? WHERE id = ?', status, id);
       const now = await list(h);
-      expect([now.items, now.waiting], status).toEqual([[], [id]]);
-      expect(planOfflineSync(now.items, phone, now.waiting), status).toEqual([]);
+      expect([now.items, waitingIds(now), now.unwanted], status).toEqual([[], [id], []]);
+      expect(plan(now, phone), status).toEqual([]);
     }
   });
 
@@ -103,46 +147,56 @@ describe('a phone’s copy of a video whose file the Mac lost', () => {
     const id = local(h, 'Back');
     await h.api('PUT', `/api/videos/${id}/offline`, { keep: true });
     const phone = copies((await list(h)).items);
-    h.ctx.db.run(
-      "UPDATE videos SET status = 'error', has_file = 0, file_missing = 1, file_size = NULL WHERE id = ?",
-      id,
-    );
-    expect((await list(h)).waiting).toEqual([id]);
+    lose(h, id);
+    expect(waitingIds(await list(h))).toEqual([id]);
     h.ctx.db.run(
       "UPDATE videos SET status = 'ready', has_file = 1, file_missing = 0, file_size = 7 WHERE id = ?",
       id,
     );
     const now = await list(h);
     expect(now.waiting).toEqual([]);
-    expect(planOfflineSync(now.items, phone, now.waiting)).toMatchObject([
+    expect(plan(now, phone)).toMatchObject([
       { kind: 'download', item: { id, videoUrl: `/media/${id}/video.mp4?v=7` } },
     ]);
   });
 
-  it('OFF-4.13: the copy goes once I trash the video, unmark it, take it out of the top N, or make it a link only', async () => {
+  it('OFF-4.13: the copy goes once I trash the video or delete it for good, unmark it, take it out of the top N, or make it a link only', async () => {
     const h = await harness();
-    const ids = ['Trashed', 'Unmarked', 'Link only'].map((t) => local(h, t));
-    const [trashed, unmarked, linkOnly] = ids as [string, string, string];
+    const ids = ['Trashed', 'Purged', 'Unmarked', 'Link only'].map((t) => local(h, t));
+    const [trashed, purged, unmarked, linkOnly] = ids as [string, string, string, string];
     const practice = local(h, 'Out of the top');
     h.ctx.db.run('UPDATE videos SET source_url = ? WHERE id = ?', URL, linkOnly);
     await h.api('POST', '/api/videos/bulk', { ids, keepOffline: true });
     await h.api('POST', '/api/practice', { ids: [practice] });
     const phone = copies((await list(h)).items);
-    expect(phone).toHaveLength(4);
-    // None of them has a file to give any more, so each one is waiting.
-    h.ctx.db.run("UPDATE videos SET status = 'error', has_file = 0, file_missing = 1");
-    expect([...(await list(h)).waiting!].sort()).toEqual([...ids, practice].sort());
+    expect(phone).toHaveLength(5);
+    expect(removed(await list(h), phone)).toEqual([]);
 
     await h.api('DELETE', `/api/videos/${trashed}`);
+    expect(removed(await list(h), phone)).toEqual([trashed]);
+    await h.api('DELETE', `/api/videos/${purged}`);
+    await h.api('POST', '/api/trash/empty');
+    expect(h.ctx.services.videos.get(purged)).toBeUndefined();
     await h.api('PUT', `/api/videos/${unmarked}/offline`, { keep: false });
     await h.api('PATCH', '/api/settings', { offlinePracticeTopN: 0 });
-    h.ctx.services.videos.patch(linkOnly, { kind: 'linked', status: 'linked' });
+    await h.api('POST', `/api/videos/${linkOnly}/keep-link-only`);
     const now = await list(h);
     expect([now.items, now.waiting]).toEqual([[], []]);
-    expect(
-      planOfflineSync(now.items, phone, now.waiting)
-        .map((a) => a.kind === 'remove' && a.id)
-        .sort(),
-    ).toEqual([...ids, practice].sort());
+    expect(removed(now, phone)).toEqual([...ids, practice].sort());
+  });
+
+  it('OFF-4.15: a video whose file the Mac is missing keeps its copy when I unmark it, until it is in the trash', async () => {
+    const h = await harness();
+    const id = local(h, 'Lost and unmarked');
+    const other = local(h, 'Has its file');
+    await h.api('POST', '/api/videos/bulk', { ids: [id, other], keepOffline: true });
+    const phone = copies((await list(h)).items);
+    lose(h, id);
+    await h.api('POST', '/api/videos/bulk', { ids: [id, other], keepOffline: false });
+    const now = await list(h);
+    expect([now.items, now.waiting, now.unwanted]).toEqual([[], [], [other]]);
+    expect(removed(now, phone)).toEqual([other]);
+    await h.api('DELETE', `/api/videos/${id}`);
+    expect(removed(await list(h), phone)).toEqual([id, other].sort());
   });
 });

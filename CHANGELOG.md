@@ -9,9 +9,17 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
 - A phone keeps its offline copy of a video whose file the Mac no longer has: a restore couldn't read it, its
   download or shrink failed, or the file is being made again. Until now the phone removed that copy at its next sync,
-  and it could be the last copy of the video. A copy now goes only when you delete the video, stop keeping it offline
-  (the switch, or it leaves the first videos of the practice list), make it a link only, or remove copies on that
-  phone. A phone gets this the first time it opens the app while connected after the update (OFF-2, OFF-4).
+  and it could be the last copy of the video (OFF-2, OFF-4).
+- A phone now removes a copy only when the Mac says that you deleted the video, stopped keeping it offline (the
+  switch, or it left the first videos of the practice list) or made it a link only, or when you remove it on that
+  phone. So the copies also stay while the Mac's library doesn't know their videos, as with a new, empty library
+  before a restore; until now such a library emptied the phones. After restoring an older backup, copies of videos it
+  didn't have stay on the phone until you remove them there.
+- A video whose file the Mac is missing keeps its copies on the phones even when it's no longer marked Keep offline,
+  until you remove the copy on the phone or put the video in the Trash.
+- Remove on the Offline page asks the Mac whether the video is still kept for the practice list, instead of going by
+  what the phone stored at its last sync (OFF-5).
+- A phone gets all this the first time it opens the app while connected after the update.
 
 ## [1.6.3] - 2026-12-25
 
