@@ -3,7 +3,9 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { OFFLINE_CACHE, type OfflineList } from '../../src/shared/offline.ts';
 import type { VideoDetail } from '../../src/shared/types.ts';
+import { center, Finger } from './finger.ts';
 import { importIntoInbox, unique } from './helpers.ts';
+import { slowMac } from './slow-mac.ts';
 
 test.use({ serviceWorkers: 'allow' });
 
@@ -25,8 +27,8 @@ async function reset(request: APIRequestContext, topN: number): Promise<void> {
 }
 
 /** Turns on "Keep offline copies on this device" (off on 127.0.0.1, which counts as the Mac). */
-async function keepCopiesHere(page: Page): Promise<void> {
-  await page.goto('/#/offline');
+async function keepCopiesHere(page: Page, mac = ''): Promise<void> {
+  await page.goto(`${mac}/#/offline`);
   await controlled(page);
   const device = page.getByTestId('offline-device');
   await expect(device).not.toBeChecked();
@@ -34,6 +36,12 @@ async function keepCopiesHere(page: Page): Promise<void> {
 }
 
 const copies = (page: Page) => page.getByTestId('offline-copy');
+
+/** Marks videos Keep offline on the Mac, without this device. */
+async function markOnTheMac(request: APIRequestContext, ids: string[]): Promise<void> {
+  const res = await request.post('/api/videos/bulk', { data: { ids, keepOffline: true } });
+  expect(res.ok()).toBe(true);
+}
 
 test('OFF-1.1, OFF-1.2, OFF-1.3, OFF-1.4, OFF-1.6, OFF-3.1, OFF-3.2, OFF-3.3, OFF-3.4: installable, and the app opens without a connection', async ({
   page,
@@ -141,6 +149,15 @@ test('OFF-2.1, OFF-2.2, OFF-2.6, OFF-2.10, OFF-2.11, OFF-2.14, OFF-3.1, OFF-3.6,
   await expect(page.locator(`[data-testid="offline-copy"][data-id="${practice}"]`)).toContainText(
     'In the first 1 of the practice list',
   );
+  // It says how to stop keeping it.
+  const byPractice = page.locator(`[data-testid="offline-copy"][data-id="${practice}"]`);
+  await expect(byPractice).toContainText(
+    'To stop keeping it, change the number in Settings › Offline or move it down the practice list.',
+  );
+  await expect(byPractice.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute(
+    'href',
+    '#/settings',
+  );
   await expect(page.getByTestId('offline-persist')).toBeVisible();
   await expect(page.getByTestId('offline-estimate')).toBeVisible();
 
@@ -175,8 +192,16 @@ test('OFF-2.1, OFF-2.2, OFF-2.6, OFF-2.10, OFF-2.11, OFF-2.14, OFF-3.1, OFF-3.6,
     .toBeGreaterThan(0);
   await page.getByTestId('offline-search').fill('marked');
   await expect(cards).toHaveCount(1);
-  await page.goto('/#/practice');
-  await expect(page.getByTestId('offline-library').getByTestId('video-card')).toHaveCount(2);
+  for (const list of ['/#/practice', '/#/new']) {
+    await page.goto(list);
+    await expect(cards).toHaveCount(2);
+    await expect(cards.first()).toHaveAttribute('data-id', practice);
+  }
+  // Each with its length, and its place in the practice list.
+  await expect(cards.first().locator('.duration')).toHaveText('0:03');
+  await expect(cards.first()).toContainText('Practice #1');
+  await expect(cards.last().locator('.duration')).toHaveText('0:04');
+  await expect(cards.last()).not.toContainText('Practice #');
 
   // A stored video plays with the practice tools; editing needs the Mac.
   await page.goto(`/#/video/${marked}`);
@@ -212,6 +237,7 @@ test('OFF-2.1, OFF-2.2, OFF-2.6, OFF-2.10, OFF-2.11, OFF-2.14, OFF-3.1, OFF-3.6,
       return {
         status: r.status,
         bytes: (await r.arrayBuffer()).byteLength,
+        contentLength: r.headers.get('content-length'),
         contentRange: r.headers.get('content-range'),
         acceptRanges: r.headers.get('accept-ranges'),
       };
@@ -226,12 +252,14 @@ test('OFF-2.1, OFF-2.2, OFF-2.6, OFF-2.10, OFF-2.11, OFF-2.14, OFF-3.1, OFF-3.6,
   expect(ranges.part).toEqual({
     status: 206,
     bytes: 100,
+    contentLength: '100',
     contentRange: `bytes 0-99/${size}`,
     acceptRanges: 'bytes',
   });
   expect(ranges.tail).toMatchObject({
     status: 206,
     bytes: 10,
+    contentLength: '10',
     contentRange: `bytes ${size - 10}-${size - 1}/${size}`,
   });
   expect(ranges.past).toMatchObject({ status: 416, contentRange: `bytes */${size}` });
@@ -270,6 +298,12 @@ test('OFF-3.1, OFF-3.3, OFF-4.1, OFF-4.2, OFF-4.3, OFF-4.5, OFF-4.6, OFF-5.4, OF
   await page.reload();
   await expect(page.getByTestId('offline-banner')).toBeVisible();
   await expect(copies(page)).toHaveCount(2);
+  // Removing a marked video's copy needs the Mac.
+  const removeA = page
+    .locator(`[data-testid="offline-copy"][data-id="${a}"]`)
+    .getByTestId('offline-remove');
+  await expect(removeA).toBeDisabled();
+  await expect(removeA).toHaveAttribute('title', 'Needs a connection to the Mac');
 
   // Connected again: the sync brings the new title and removes b's copy.
   await context.setOffline(false);
@@ -425,5 +459,251 @@ test('OFF-2.10, OFF-2.13: turning "Keep offline copies on this device" off remov
     expect(await stored()).toEqual([]);
   } finally {
     await reset(request, 10);
+  }
+});
+
+test('OFF-3.1: a Mac that takes longer than 6 seconds to answer counts as offline', async ({
+  page,
+  baseURL,
+}) => {
+  const mac = await slowMac(baseURL!);
+  try {
+    await page.goto(mac.url);
+    await controlled(page);
+    await expect(page.getByTestId('count')).toBeVisible();
+    // Nothing answers any more, though the network is there. The service worker gives up after 6 seconds; without it,
+    // the page would ask the Mac once more and take 12.
+    mac.hold(/^\/api\//);
+    const from = Date.now();
+    await page.goto(`${mac.url}/#/practice`);
+    await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 10_000 });
+    expect(Date.now() - from).toBeGreaterThan(5500);
+  } finally {
+    await mac.close();
+  }
+});
+
+test('OFF-3.5: without a connection the app opens in the language last used', async ({
+  page,
+  request,
+  context,
+}) => {
+  await request.patch('/api/settings', { data: { language: 'es' } });
+  try {
+    await page.goto('/');
+    await controlled(page);
+    await expect(page.getByRole('navigation', { name: 'Menú' })).toContainText('Biblioteca');
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByTestId('offline-banner')).toHaveText(
+      'Sin conexión: se muestran los vídeos guardados en este dispositivo',
+    );
+    await expect(page.getByRole('navigation', { name: 'Menú' })).toContainText('Biblioteca');
+  } finally {
+    await context.setOffline(false);
+    await request.patch('/api/settings', { data: { language: 'auto' } });
+  }
+});
+
+test('OFF-3.7, OFF-3.8, OFF-3.9, OFF-3.12: offline, previews play, a video has its synced details and practice tools, and nothing else can be changed', async ({
+  page,
+  request,
+  context,
+  browserName,
+  isMobile,
+}) => {
+  await reset(request, 0);
+  const id = await importIntoInbox(request, unique('Tools '), 4);
+  const details = {
+    title: unique('Synced '),
+    notes: 'Keep the frame',
+    songTitle: 'Shiny Stockings',
+    songArtist: 'A big band',
+    recordedAt: '2026-05-01',
+  };
+  await request.patch(`/api/videos/${id}`, { data: details });
+  await request.put(`/api/videos/${id}/tags`, { data: { tags: ['musicality'] } });
+  await request.post(`/api/videos/${id}/loops`, {
+    data: { name: 'Turn', startMs: 1500, endMs: 2500 },
+  });
+  await request.post(`/api/videos/${id}/markers`, { data: { timeMs: 500, label: 'Start' } });
+  await markOnTheMac(request, [id]);
+  await keepCopiesHere(page);
+  await expect(copies(page)).toHaveCount(1, { timeout: 30_000 });
+
+  // Changed on the Mac while this device can't reach it: here the details stay as they were.
+  await context.setOffline(true);
+  await request.patch(`/api/videos/${id}`, { data: { notes: 'Changed since' } });
+  await page.reload();
+  await page.goto('/#/');
+
+  // A mouse over the thumbnail, or a finger held on it, plays the stored preview.
+  const card = page.getByTestId('offline-library').getByTestId('video-card');
+  const thumb = card.locator('.thumb');
+  await expect(thumb.locator('img')).toBeVisible();
+  if (isMobile) {
+    const at = await center(thumb);
+    await (await Finger.on(page, browserName)).down(at.x, at.y);
+  } else await thumb.hover();
+  const preview = card.getByTestId('hover-preview');
+  await expect(preview).toBeVisible();
+  await expect
+    .poll(() => preview.evaluate((v: HTMLVideoElement) => (v.error ? -1 : v.readyState)))
+    .toBeGreaterThanOrEqual(2);
+
+  await page.goto(`/#/video/${id}`);
+  const form = page.getByTestId('details-form');
+  for (const [name, value] of Object.entries(details))
+    await expect(form.locator(`[name="${name}"]`)).toHaveValue(value);
+  await expect(page.getByTestId('offline-categories')).toContainText('musicality');
+
+  const video = page.getByTestId('player-video');
+  const at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime);
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 20_000 })
+    .toBeGreaterThanOrEqual(2);
+  await page.getByTestId('speed').selectOption('0.5');
+  await expect(video).toHaveJSProperty('playbackRate', 0.5);
+  // The saved loop: from its start, repeating.
+  await page.getByTestId('loop-row').getByRole('button').click();
+  await expect.poll(at).toBeCloseTo(1.5, 1);
+  await expect(page.getByTestId('loop')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('set-b')).toContainText('0:02.5');
+  // One frame on, and back.
+  const { fps } = (await (await request.get(`/api/videos/${id}`)).json()) as VideoDetail;
+  const start = await at();
+  await page.getByTestId('frame-fwd').click();
+  await expect.poll(at).toBeGreaterThan(start + 0.5 / fps!);
+  expect(await at()).toBeLessThan(start + 1.9 / fps!);
+  await page.getByTestId('frame-back').click();
+  await expect.poll(at).toBeLessThan(start + 0.5 / fps!);
+  const player = page.getByTestId('player');
+  await page.getByTestId('fullscreen').click();
+  await expect(player).toHaveAttribute('data-fullscreen', /^(element|window)$/);
+  await page.getByTestId('fullscreen').click();
+  await expect(player).toHaveAttribute('data-fullscreen', 'off');
+
+  // Outside the player, only these answer: jumping to the marker and to the loop, and the name of a loop, which
+  // can't be saved.
+  const enabled = await page
+    .getByTestId('video-page')
+    .evaluate((el) =>
+      [...el.querySelectorAll<HTMLElement>('button, input, textarea, select')]
+        .filter((c) => !c.closest('[data-testid="player"]') && !c.matches(':disabled'))
+        .map((c) => c.dataset.testid ?? c.textContent),
+    );
+  expect(enabled).toEqual(['marker-jump', 'loop-name', '0:01.5–0:02.5']);
+  await context.setOffline(false);
+});
+
+test('OFF-4.1: this device syncs when the app opens, after a Keep offline change here, and every 10 minutes', async ({
+  page,
+  request,
+}) => {
+  await reset(request, 0);
+  const [first, onOpen, here, later] = [
+    await importIntoInbox(request, unique('First '), 2),
+    await importIntoInbox(request, unique('Open '), 2),
+    await importIntoInbox(request, unique('Here '), 2),
+    await importIntoInbox(request, unique('Later '), 2),
+  ];
+  await markOnTheMac(request, [first]);
+  await page.clock.install();
+  await keepCopiesHere(page);
+  await expect(copies(page)).toHaveCount(1, { timeout: 30_000 });
+  const copy = (id: string) => page.locator(`[data-testid="offline-copy"][data-id="${id}"]`);
+
+  await markOnTheMac(request, [onOpen]);
+  await page.reload();
+  await expect(copy(onOpen)).toBeVisible({ timeout: 30_000 });
+
+  // Only the address after the # changes, so the app doesn't open again.
+  await page.goto(`/#/video/${here}`);
+  await page.getByTestId('keep-offline').check();
+  await expect(page.getByTestId('offline-stored')).toBeVisible({ timeout: 30_000 });
+  await page.goto('/#/offline');
+  await expect(copies(page)).toHaveCount(3);
+  await expect(page.getByTestId('offline-sync')).toHaveAttribute('data-running', 'false');
+
+  await markOnTheMac(request, [later]);
+  await page.clock.fastForward('09:00');
+  await page.waitForTimeout(500);
+  await expect(copies(page)).toHaveCount(3);
+  await page.clock.fastForward('01:00');
+  await expect(copy(later)).toBeVisible({ timeout: 30_000 });
+});
+
+test('OFF-4.3: a download shows its progress on the Offline page and in the header', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await reset(request, 0);
+  const title = unique('Slow ');
+  const slow = await importIntoInbox(request, title, 4);
+  const next = await importIntoInbox(request, unique('Next '), 2);
+  await markOnTheMac(request, [slow, next]);
+  const mac = await slowMac(baseURL!);
+  try {
+    // Each stops halfway: whichever is first, the other waits for its turn.
+    const release = {
+      [slow]: mac.holdHalfway(new RegExp(`^/media/${slow}/video`)),
+      [next]: mac.holdHalfway(new RegExp(`^/media/${next}/video`)),
+    };
+    const { items } = (await (await request.get('/api/offline')).json()) as OfflineList;
+    await keepCopiesHere(page, mac.url);
+    const line = page.getByTestId('offline-sync');
+    const header = page.getByTestId('sync-indicator');
+    for (const [done, item] of items.entries()) {
+      await expect(line).toContainText(`Downloading ${item.title}: `);
+      await expect
+        .poll(() => line.locator('progress').evaluate((p: HTMLProgressElement) => p.position))
+        .toBeCloseTo(0.5, 1);
+      await expect(header).toContainText(`Updating offline copies ${done}/2`);
+      release[item.id]!();
+    }
+    await expect(copies(page)).toHaveCount(2, { timeout: 30_000 });
+    await expect(header).toHaveCount(0);
+    await expect(line.locator('progress')).toHaveCount(0);
+  } finally {
+    await mac.close();
+  }
+});
+
+test("OFF-4.9: when the phone's storage is full, the Offline page says so", async ({
+  page,
+  request,
+}) => {
+  await reset(request, 0);
+  await markOnTheMac(request, [await importIntoInbox(request, unique('Full '), 2)]);
+  // What the browser answers when nothing more fits.
+  await page.addInitScript(() => {
+    Cache.prototype.put = () => Promise.reject(new DOMException('full', 'QuotaExceededError'));
+  });
+  await keepCopiesHere(page);
+  await expect(page.getByTestId('offline-sync-error')).toHaveText(
+    'The phone is out of space for offline copies',
+  );
+  await expect(copies(page)).toHaveCount(0);
+});
+
+test('OFF-5.3: the Offline page says whether the copies are protected', async ({
+  context,
+  request,
+}) => {
+  await reset(request, 0);
+  for (const [answer, says] of [
+    [true, 'Protected from automatic cleanup'],
+    [false, "The phone may remove offline copies when it's short on space"],
+  ] as const) {
+    const page = await context.newPage();
+    await page.addInitScript((yes) => {
+      StorageManager.prototype.persist = () => Promise.resolve(yes);
+      StorageManager.prototype.persisted = () => Promise.resolve(yes);
+    }, answer);
+    await keepCopiesHere(page);
+    await expect(page.getByTestId('offline-persist')).toHaveText(says);
+    await page.getByTestId('offline-device').uncheck();
+    await page.close();
   }
 });

@@ -54,13 +54,15 @@
 - **Service worker in E2E:** the built app registers `/sw.js` (OFF-1). Requests a service worker handles can't be
   intercepted with `page.route`, so `serviceWorkers: 'block'` is the default; `offline.spec.ts` sets `'allow'` and
   goes offline with `context.setOffline(true)` (the page and the worker both lose the network).
+  For a Mac that answers slowly, or a download that stops halfway, it opens the app through a small proxy in front
+  of the test server (`tests/e2e/slow-mac.ts`).
 - **The phone's offline code in unit tests:** `tests/unit/phone` runs `src/client/offline` and, in its `sw` folder, the
   service worker in Node, with stand-ins for Cache Storage, `localStorage` and `fetch` (`browser.ts`). Each of the two
   folders has its own `tsconfig.json`, because the page's DOM types and the worker's can't be mixed, and the root one
   leaves both out. `npm run typecheck` checks all of them.
 - **Touch in E2E:** in the Pixel project a finger is a real touch through the DevTools protocol
   (`Input.dispatchTouchEvent`); Playwright's WebKit can only tap, so the iPhone project sends a press as touch
-  pointer events. iOS-only CSS (`-webkit-touch-callout`) and iPhone's lack of element full screen are checked in the
+  pointer events (`tests/e2e/finger.ts`). iOS-only CSS (`-webkit-touch-callout`) and iPhone's lack of element full screen are checked in the
   iOS Simulator instead (manual checklist in the README).
 - **Several app instances:** the E2E backup tests start a second `tests/e2e/server.ts` on ports 4798, 4800 and 4802, each with an
   empty temp library, and the screenshot tests one on 4794. Every E2E server deletes its temp library when it gets
