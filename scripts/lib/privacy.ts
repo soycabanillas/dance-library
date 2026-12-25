@@ -615,8 +615,9 @@ export function denylistTerms(candidates: readonly (string | null | undefined)[]
   const out = new Map<string, string>();
   const add = (raw: string) => {
     const t = listed(raw);
-    const key = t.toLowerCase();
-    if (t.length < 4 || GENERIC.has(key) || /^\d{1,5}$/.test(t)) return;
+    if (t.length < 4 || GENERIC.has(t.toLowerCase()) || /^\d{1,5}$/.test(t)) return;
+    // One term for the check is one term here: capitals and accents apart.
+    const key = unaccented(t);
     if (!out.has(key)) out.set(key, t);
   };
   for (const c of candidates) {
@@ -699,20 +700,40 @@ interface TailscaleNode {
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
 /**
- * The private list after a refresh. Its block is replaced by what the app and Tailscale say, without the terms the
- * repository already holds (`inRepository` picks them: they would block every commit that touches those lines, so a
- * person checks them). When one of the two doesn't answer (also: answers something else, or Tailscale isn't running
- * or knows no name of this Mac: stopped or signed out it may still print some names, not all), nothing leaves the
- * block: the terms it had stay, with what the other one says, because the block doesn't say which term came from
- * where; such a term isn't in `skipped` either. What a source did say is still added, also one of the app's three
- * answers without the others. `unanswered` names the sources. `ownHeld` are the lines you wrote yourself that the
- * repository holds: they stay, for you to check.
+ * The private list after a refresh. Its block is replaced by what the app and Tailscale say.
+ *
+ * `held` says which of some terms the tracked files hold: `checked`, in the files the check reads; `self`, in the
+ * check's own two (`SELF_FILES`), which it doesn't read.
+ * - `skipped`: new terms the checked files hold. They stay out of the list (they would refuse every commit that
+ *   touches those lines) and a person checks them: a generic word, or a leak.
+ * - `inOwnFiles`: new terms only the check's own files hold. They go into the list, since the check would find them
+ *   anywhere else, and are named because nothing else reports a real name in those files.
+ * - `ownHeld`: lines you wrote yourself that the checked files hold. They stay; the check refuses those lines.
+ *
+ * When the app or Tailscale doesn't answer (also: answers something else, or Tailscale isn't running or knows no name
+ * of this Mac: stopped or signed out it may still print some names, not all), nothing leaves the block: the terms it
+ * had stay, because the block doesn't say which term came from where, and what a source did say is added, also one
+ * of the app's three answers without the others. `unanswered` names the sources. `keptHeld` are the kept terms the
+ * checked files hold: they stay too, and the check refuses those lines until a refresh that both answer.
+ *
+ * A term is one term whatever its capitals and accents, as for the check: the one the block had stays as written.
  */
 export function refreshedDenylist(
   existing: string,
   sources: RefreshSources,
-  inRepository: (terms: string[]) => string[] = () => [],
-): { text: string; terms: string[]; skipped: string[]; ownHeld: string[]; unanswered: string[] } {
+  held: (terms: string[]) => { checked: string[]; self: string[] } = () => ({
+    checked: [],
+    self: [],
+  }),
+): {
+  text: string;
+  terms: string[];
+  skipped: string[];
+  inOwnFiles: string[];
+  ownHeld: string[];
+  keptHeld: string[];
+  unanswered: string[];
+} {
   const { overview, accounts, phones, tailscale: ts } = sources;
   // Each of the app's three answers is used when it is what the app sends; one missing makes the app unanswered.
   const collections = isObject(overview) && Array.isArray(overview.collections);
@@ -739,21 +760,35 @@ export function refreshedDenylist(
   }
   const unanswered = [...(app ? [] : ['the app']), ...(named ? [] : ['Tailscale'])];
   const found = denylistTerms(candidates.filter((c): c is string => typeof c === 'string'));
-  // Every line of the block is a term, also one an earlier version wrote with its `#`.
-  const had = unanswered.length
-    ? denylistParts(existing)
-        .block.map(listed)
-        .filter((t) => t.length >= 3)
-    : [];
-  const kept = new Set(had.map((t) => t.toLowerCase()));
-  const skipped = inRepository(found.filter((t) => !kept.has(t.toLowerCase()))).filter((t) =>
-    found.includes(t),
-  );
-  const terms = new Map<string, string>();
-  for (const term of [...had, ...found.filter((t) => !skipped.includes(t))])
-    if (!terms.has(term.toLowerCase())) terms.set(term.toLowerCase(), term);
+  // Every line of the block is a term. One an earlier version wrote with its `#` was never looked for: it is new
+  // to the check, so it is left out like a new one when the repository holds it.
+  const block = unanswered.length ? denylistParts(existing).block.map((l) => l.trim()) : [];
+  const revived = block
+    .filter((l) => l.startsWith('#'))
+    .map(listed)
+    .filter((t) => t.length >= 3);
+  const kept = block.filter((l) => l.length >= 3 && !l.startsWith('#'));
+  // One term for the check is one term here: compared as the check compares.
+  const terms = new Map(kept.map((t) => [unaccented(t), t]));
+  const fresh = new Map<string, string>();
+  for (const t of [...found, ...revived])
+    if (!terms.has(unaccented(t)) && !fresh.has(unaccented(t))) fresh.set(unaccented(t), t);
+  const news = [...fresh.values()];
+  const among = (list: readonly string[], of: readonly string[]) =>
+    of.filter((t) => list.includes(t));
+  const heldNews = held(news);
+  const skipped = among(heldNews.checked, news);
+  const inOwnFiles = among(heldNews.self, news).filter((t) => !skipped.includes(t));
+  for (const [key, t] of fresh) if (!skipped.includes(t)) terms.set(key, t);
   const sorted = [...terms.values()].sort((a, b) => a.localeCompare(b));
-  // The lines you wrote stay as they are; those the repository holds refuse every commit that touches such a line.
-  const ownHeld = inRepository(parseDenylist(denylistParts(existing).own.join('\n')));
-  return { text: mergeDenylist(existing, sorted), terms: sorted, skipped, ownHeld, unanswered };
+  const own = parseDenylist(denylistParts(existing).own.join('\n'));
+  return {
+    text: mergeDenylist(existing, sorted),
+    terms: sorted,
+    skipped,
+    inOwnFiles,
+    ownHeld: among(held(own).checked, own),
+    keptHeld: kept.length ? among(held(kept).checked, kept) : [],
+    unanswered,
+  };
 }

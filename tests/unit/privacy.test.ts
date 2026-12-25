@@ -850,6 +850,10 @@ describe('refreshing the private denylist', () => {
     User: { 1: { LoginName: 'someone@example.test', DisplayName: 'Some One' } },
   };
   const before = mergeDenylist('my-own-term', ['Old Faves', 'old-mac', 'old.teacher']);
+  /** What the repository holds: in the files the check reads, and in the check's own two. */
+  const holds =
+    (checked: (term: string) => boolean, self: (term: string) => boolean = () => false) =>
+    (terms: string[]) => ({ checked: terms.filter(checked), self: terms.filter(self) });
 
   it('replaces its block with what the app and Tailscale say when both answer', () => {
     const r = refreshedDenylist(before, { ...app, tailscale });
@@ -861,19 +865,32 @@ describe('refreshing the private denylist', () => {
     expect(r.terms).not.toContain('Liked videos');
     expect(r.text).not.toContain('Old Faves');
     // Terms the repository already holds go to the list to check, not to the file.
-    const some = refreshedDenylist(before, { ...app, tailscale }, (terms) =>
-      terms.filter((t) => t.startsWith('new-')),
+    const some = refreshedDenylist(
+      before,
+      { ...app, tailscale },
+      holds(
+        (t) => t.startsWith('new-'),
+        (t) => t === 'new-mac' || t === 'new.teacher',
+      ),
     );
     expect(some.skipped).toEqual(expect.arrayContaining(['new-mac', 'new-phone', 'new-faves']));
     expect(some.terms).toContain('New Faves');
     expect(some.terms).not.toContain('new-mac');
     expect(some.ownHeld).toEqual([]);
+    expect(some.keptHeld).toEqual([]);
+    // A term only the check's own two files hold goes into the file, as the check doesn't read them, and is named.
+    expect(some.inOwnFiles).toEqual(['new.teacher']);
+    expect(some.terms).toContain('new.teacher');
     // A line you wrote that the repository holds stays in the file, and is named for you to check.
     const own = refreshedDenylist(
       mergeDenylist('my-own-term\nmy-other-term', []),
       { ...app, tailscale },
-      (terms) => terms.filter((t) => t === 'my-own-term'),
+      holds(
+        (t) => t === 'my-own-term',
+        (t) => t === 'my-other-term',
+      ),
     );
+    // Only where the check reads: its own two files don't count for these.
     expect(own.ownHeld).toEqual(['my-own-term']);
     expect(parseDenylist(own.text)).toEqual(['my-own-term', 'my-other-term', ...own.terms]);
   });
@@ -950,13 +967,16 @@ describe('refreshing the private denylist', () => {
       expect(r.terms, JSON.stringify(ts)).toEqual(expect.arrayContaining(old));
     }
     // A kept term the repository holds by now stays in the file: nothing leaves it on a refresh that failed.
-    const held = refreshedDenylist(before, { ...app, tailscale: null }, () => [
-      'old-mac',
-      'New Faves',
-    ]);
+    const held = refreshedDenylist(
+      before,
+      { ...app, tailscale: null },
+      holds((t) => t === 'old-mac' || t === 'New Faves'),
+    );
     expect(held.terms).toContain('old-mac');
     expect(held.terms).not.toContain('New Faves');
     expect(held.skipped).toEqual(['New Faves']);
+    // It is named, since the check refuses its lines until a good refresh.
+    expect(held.keptHeld).toEqual(['old-mac']);
     // Nor is a kept term that the app names again said to be left out: it is still in the file.
     const again = refreshedDenylist(
       mergeDenylist('', ['new faves', 'old-mac']),
@@ -964,16 +984,38 @@ describe('refreshing the private denylist', () => {
         ...app,
         tailscale: null,
       },
-      (terms) => terms,
+      holds(() => true),
     );
     expect(again.terms).toEqual(expect.arrayContaining(['new faves', 'old-mac']));
     expect(again.skipped).not.toContain('New Faves');
     expect(again.skipped).toContain('new.teacher');
+    // The same term for the check is the same term here, whatever its accents: the one the list had stays, once.
+    const accents = refreshedDenylist(
+      mergeDenylist('', ['Nëw Favés', 'old-mac']),
+      { ...app, tailscale: null },
+      holds((t) => /faves/i.test(t)),
+    );
+    expect(accents.terms.filter((t) => /fav[eé]s$/i.test(t))).toEqual(['Nëw Favés']);
+    expect(accents.skipped).toEqual(['new-faves']);
+    const twice = refreshedDenylist(mergeDenylist('', ['Nëw Favés']), { ...app, tailscale: null });
+    expect(twice.terms.filter((t) => /^n[eë]w fav[eé]s$/i.test(t))).toEqual(['Nëw Favés']);
+    expect(denylistTerms(['Canción Faves', 'cancion faves', 'CANCIÓN FAVES'])).toEqual([
+      'Canción Faves',
+    ]);
     // A term an earlier version wrote in the block with its # is kept too, as a line the check reads.
     const hashed = `${DENYLIST_BEGIN}\n#hash-faves\nold-mac\n${DENYLIST_END}\n`;
     expect(refreshedDenylist(hashed, { ...app, tailscale: null }).terms).toEqual(
       expect.arrayContaining(['hash-faves', 'old-mac']),
     );
+    // The check never looked for it, so it is new to it: left out and named when the repository holds it.
+    const common = refreshedDenylist(
+      hashed,
+      { ...app, tailscale: null },
+      holds((t) => t === 'hash-faves'),
+    );
+    expect(common.terms).not.toContain('hash-faves');
+    expect(common.terms).toContain('old-mac');
+    expect(common.skipped).toEqual(['hash-faves']);
   });
 
   it('tells which terms a text holds as the check does: accents, capitals, addresses, any file', () => {
