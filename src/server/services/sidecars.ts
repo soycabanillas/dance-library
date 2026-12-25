@@ -18,6 +18,8 @@ export interface SidecarV1 {
   file: string | null;
   /** A restore couldn't read its file, so another backup may have the only copy (BAK-6.14). */
   fileMissing?: true;
+  /** Other files of its folder that a restore couldn't read: the backups keep them until the library has them again. */
+  missingFiles?: string[];
   categories: { group: string; path: string[] }[];
   tags: string[];
   notes: string;
@@ -110,6 +112,7 @@ export function createSidecarService(ctx: AppContext) {
         id,
       );
       const paths = ctx.services.categories.valuePaths();
+      const missing = ctx.services.settings.get('library.missingFiles')[id] ?? [];
       return {
         format: SIDECAR_FORMAT,
         formatVersion: 1,
@@ -118,6 +121,7 @@ export function createSidecarService(ctx: AppContext) {
         title: r.title,
         file: r.has_file ? 'video.mp4' : null,
         ...(r.file_missing ? { fileMissing: true as const } : {}),
+        ...(missing.length > 0 ? { missingFiles: missing } : {}),
         categories: cats.map((c) => ({
           group: c.group_name,
           path: (paths.get(c.id) ?? c.name).split(PATH_SEPARATOR),
