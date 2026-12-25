@@ -1,7 +1,7 @@
 // A restore that worked still answers when the Mac refuses to change one file's time (BAK-4.15). In its own file: it
 // stands in for `utimesSync`, which a file locked in Finder refuses.
 import type * as Fs from 'node:fs';
-import { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { BACKUP_DIR_NAME } from '../../src/server/domain/backup.ts';
@@ -72,6 +72,70 @@ it('BAK-4.13, BAK-4.15: a restore that worked says which files could not be read
     notCopied: [{ id: lost, title: 'Lost', file: 'video.mp4' }],
   });
   expect(readFileSync(n.ctx.paths.videoFile(mine), 'utf8')).toBe('video.mp4');
-  // The next backup can't know that the drive's copy is a bad one: the log says so.
-  expect(JSON.stringify(warn.mock.calls)).toContain('could not be marked');
+  expect(JSON.stringify(warn.mock.calls)).toContain('could not be given a new time');
+});
+
+const backup = async (h: Harness, path: string) => {
+  await h.api('PUT', '/api/backup/target', { path });
+  return (await h.api<{ result: { copied: number } }>('POST', '/api/backup/run')).result;
+};
+
+it('BAK-4.13: the next backup writes the drive’s bad copy again, also when the library’s file is locked and keeps its time', async () => {
+  const h = await harness();
+  const mine = local(h, 'Mine');
+  local(h, 'Fine');
+  const path = join(h.base, 'volumes', 'Backup');
+  const other = join(h.base, 'volumes', 'Other');
+  for (const p of [path, other]) mkdirSync(p, { recursive: true });
+  await backup(h, other);
+  await backup(h, path);
+  const bad = join(path, BACKUP_DIR_NAME, 'videos', mine, 'video.mp4');
+  // Only the library's database was lost: the file is still in its folder, locked in Finder.
+  const n = await harness();
+  mkdirSync(n.ctx.paths.videoDir(mine), { recursive: true });
+  cpSync(h.ctx.paths.videoFile(mine), n.ctx.paths.videoFile(mine));
+  // The drive's copy looks the same as the library's file, by size and time, but the drive can't read it.
+  for (const f of [bad, n.ctx.paths.videoFile(mine)]) utimesSync(f, 1_750_000_000, 1_750_000_000);
+  chmodSync(bad, 0o000);
+  locked.file = n.ctx.paths.videoFile(mine);
+  expect(await n.api('POST', '/api/backup/restore', { from: path })).toEqual({
+    count: 2,
+    method: 'database',
+  });
+  // A backup to another drive of this library, whose copy is good, doesn't use that up.
+  await backup(n, other);
+  await backup(n, path);
+  expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
+  // Once, not at every backup (BAK-2.3).
+  expect((await backup(n, path)).copied).toBe(0);
+});
+
+it('BAK-4.13: the same when the locked file went back to the trash and I put it back', async () => {
+  const h = await harness();
+  const id = local(h, 'Kept');
+  h.ctx.services.videos.patch(id, { source_url: 'https://www.youtube.com/watch?v=abcdefghijk' });
+  local(h, 'Fine');
+  const path = join(h.base, 'volumes', 'Backup');
+  mkdirSync(path, { recursive: true });
+  await backup(h, path);
+  const item = h.ctx.services.trash.trashFile(id);
+  await backup(h, path);
+  const bad = join(path, BACKUP_DIR_NAME, 'videos', id, 'video.mp4');
+  // Put back from the trash after that backup. Then only the library's database was lost.
+  const n = await harness();
+  mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+  cpSync(join(h.ctx.paths.trashItemDir(item), 'video.mp4'), n.ctx.paths.videoFile(id));
+  for (const f of [bad, n.ctx.paths.videoFile(id)]) utimesSync(f, 1_750_000_000, 1_750_000_000);
+  chmodSync(bad, 0o000);
+  locked.file = n.ctx.paths.videoFile(id);
+  expect(await n.api('POST', '/api/backup/restore', { from: path })).toEqual({
+    count: 2,
+    method: 'database',
+  });
+  // While it's in the trash there is nothing to write.
+  await backup(n, path);
+  n.ctx.services.trash.restore(item);
+  await backup(n, path);
+  expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
+  expect((await backup(n, path)).copied).toBe(0);
 });

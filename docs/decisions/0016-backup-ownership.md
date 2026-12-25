@@ -44,6 +44,10 @@ A backup made the drive look like the library: it removed every video folder the
   `missingFiles` in the `video.json`, for a rebuild) until they're back. For the same reason a video kept as a link
   has `trashedFile` in its `video.json` while its file is in the trash (since 1.6.3): a file next to a link's
   `video.json` may also be one the video was only missing.
+- **A bad copy on a drive is written again** (1.5.0, 1.7.1): when the library still has the file, a restore gives it a
+  new time, so every drive's next backup takes it for changed. A file locked in Finder keeps its time, so the library
+  remembers it by backup folder instead (`library.badCopies`, 1.7.1): only that drive's next backup writes it again,
+  once, when the file is in its video's folder.
 - **A file fails alone only while the drive answers** (1.5.0): the manifest, read again after the failure, tells one bad
   file from an unplugged drive, whose restore fails as a whole.
 

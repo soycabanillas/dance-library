@@ -37,6 +37,11 @@ export interface StoredSettings {
   'library.restoredFrom': Record<string, string | null>;
   /** By video ID, the files a restore couldn't read that no column tells about (BAK-6.14). */
   'library.missingFiles': Record<string, string[]>;
+  /**
+   * By backup folder, the files (`<video ID>/<name>`) of which that drive has a copy it can't read and whose time in the
+   * library couldn't be changed, so nothing else tells its next backup to write them again (BAK-4.13).
+   */
+  'library.badCopies': Record<string, string[]>;
 }
 
 export const SETTING_DEFAULTS: StoredSettings = {
@@ -66,6 +71,7 @@ export const SETTING_DEFAULTS: StoredSettings = {
   'library.restored': false,
   'library.restoredFrom': {},
   'library.missingFiles': {},
+  'library.badCopies': {},
 };
 
 export function createSettingsService(ctx: AppContext) {

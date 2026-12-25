@@ -3,6 +3,21 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.7.1] - 2026-12-25
+
+### Fixed
+
+- A library rebuilt from the `video.json` files keeps the Trash entry of a video kept as a link only also when the
+  backup drive can't read that video's file, or never had it. Before, the entry was lost, and with it the only way to
+  delete the file for good: it stayed in the backups, on every drive. Now emptying the entry removes it from them, and
+  Put back says that the file is missing, as after a restore from the database (BAK-6.3).
+- After a restore, the next backup writes again the drive's unreadable copy of a file that was still in the library's
+  folder, also when that file is locked in Finder. Before, the backup skipped it, because a locked file keeps its old
+  date, and the drive's bad copy stayed (BAK-4.13).
+- A restore uses the file that is still in the Trash folder of this Mac, instead of listing it as not restored, also
+  when its video was missing an older file that you had asked back from the Trash. The drive's unreadable copy is then
+  written again once you put the file back (BAK-4.13).
+
 ## [1.7.0] - 2026-12-25
 
 ### Changed
