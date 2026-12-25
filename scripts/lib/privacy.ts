@@ -302,10 +302,13 @@ export const scanNames = (paths: readonly string[], denylist: readonly string[] 
 export const scanText = (file: string, text: string, denylist: readonly string[] = []) =>
   shown(scanLines(file, textReadings(text), denylist), denylist);
 
-/** The terms of `denylist` that a file's text holds, as the check finds them. */
-export const termsIn = (file: string, text: string, denylist: readonly string[]) => [
+/**
+ * The terms of `denylist` that a text holds, as the check finds them in a file: whatever their capitals and accents,
+ * also in an address. Of any file: the check's own two (`SELF_FILES`) are read like the others.
+ */
+export const termsIn = (text: string, denylist: readonly string[]) => [
   ...new Set(
-    scanLines(file, textReadings(text), denylist)
+    scanLines('', textReadings(text), denylist)
       .filter((f) => f.rule === PRIVATE)
       .map((f) => denylist[Number(f.hint.replace('term #', '')) - 1]!),
   ),
@@ -681,6 +684,7 @@ export interface RefreshSources {
   phones: { host: string | null; login: string | null } | null;
   /** `tailscale status --json` */
   tailscale: {
+    BackendState?: string;
     Self?: TailscaleNode;
     Peer?: Record<string, TailscaleNode>;
     MagicDNSSuffix?: string;
@@ -697,44 +701,59 @@ const isObject = (value: unknown): value is object => typeof value === 'object' 
 /**
  * The private list after a refresh. Its block is replaced by what the app and Tailscale say, without the terms the
  * repository already holds (`inRepository` picks them: they would block every commit that touches those lines, so a
- * person checks them). When one of the two doesn't answer (also: answers something else, or Tailscale knows no name
- * of this Mac), nothing leaves the block: the terms it had stay, with what the other one says, because the block
- * doesn't say which term came from where. `unanswered` names them.
+ * person checks them). When one of the two doesn't answer (also: answers something else, or Tailscale isn't running
+ * or knows no name of this Mac: stopped or signed out it may still print some names, not all), nothing leaves the
+ * block: the terms it had stay, with what the other one says, because the block doesn't say which term came from
+ * where; such a term isn't in `skipped` either. What a source did say is still added, also one of the app's three
+ * answers without the others. `unanswered` names the sources. `ownHeld` are the lines you wrote yourself that the
+ * repository holds: they stay, for you to check.
  */
 export function refreshedDenylist(
   existing: string,
   sources: RefreshSources,
   inRepository: (terms: string[]) => string[] = () => [],
-): { text: string; terms: string[]; skipped: string[]; unanswered: string[] } {
+): { text: string; terms: string[]; skipped: string[]; ownHeld: string[]; unanswered: string[] } {
   const { overview, accounts, phones, tailscale: ts } = sources;
-  const app =
-    isObject(overview) &&
-    Array.isArray(overview.collections) &&
-    Array.isArray(accounts) &&
-    isObject(phones);
-  const named = isObject(ts) && isObject(ts.Self) && !!(ts.Self.HostName || ts.Self.DNSName);
-  const candidates: (string | null | undefined)[] = [];
-  if (app) {
+  // Each of the app's three answers is used when it is what the app sends; one missing makes the app unanswered.
+  const collections = isObject(overview) && Array.isArray(overview.collections);
+  const app = collections && Array.isArray(accounts) && isObject(phones);
+  const named =
+    isObject(ts) &&
+    ts.BackendState === 'Running' &&
+    isObject(ts.Self) &&
+    !!(ts.Self.HostName || ts.Self.DNSName);
+  const candidates: unknown[] = [];
+  if (collections)
     for (const c of overview.collections) {
-      if (c.origin === 'account' && !c.owner) continue; // the built-in lists (Liked videos, Watch later, Saved)
+      if (!isObject(c) || (c.origin === 'account' && !c.owner)) continue; // the built-in lists (Liked videos, Saved)
       candidates.push(c.name, c.owner, c.url, c.webUrl);
     }
-    for (const a of accounts) candidates.push(a.accountName, a.accountKey);
-    candidates.push(phones.host, phones.login);
-  }
+  if (Array.isArray(accounts))
+    for (const a of accounts) if (isObject(a)) candidates.push(a.accountName, a.accountKey);
+  if (isObject(phones)) candidates.push(phones.host, phones.login);
   if (named) {
     for (const node of [ts.Self, ...Object.values(ts.Peer ?? {})])
       candidates.push(node?.HostName, node?.DNSName);
     candidates.push(ts.MagicDNSSuffix);
-    for (const u of Object.values(ts.User ?? {})) candidates.push(u.LoginName, u.DisplayName);
+    for (const u of Object.values(ts.User ?? {})) candidates.push(u?.LoginName, u?.DisplayName);
   }
   const unanswered = [...(app ? [] : ['the app']), ...(named ? [] : ['Tailscale'])];
-  const found = denylistTerms(candidates.filter((c) => typeof c === 'string'));
-  const skipped = inRepository(found).filter((t) => found.includes(t));
+  const found = denylistTerms(candidates.filter((c): c is string => typeof c === 'string'));
+  // Every line of the block is a term, also one an earlier version wrote with its `#`.
+  const had = unanswered.length
+    ? denylistParts(existing)
+        .block.map(listed)
+        .filter((t) => t.length >= 3)
+    : [];
+  const kept = new Set(had.map((t) => t.toLowerCase()));
+  const skipped = inRepository(found.filter((t) => !kept.has(t.toLowerCase()))).filter((t) =>
+    found.includes(t),
+  );
   const terms = new Map<string, string>();
-  const had = unanswered.length ? parseDenylist(denylistParts(existing).block.join('\n')) : [];
   for (const term of [...had, ...found.filter((t) => !skipped.includes(t))])
     if (!terms.has(term.toLowerCase())) terms.set(term.toLowerCase(), term);
   const sorted = [...terms.values()].sort((a, b) => a.localeCompare(b));
-  return { text: mergeDenylist(existing, sorted), terms: sorted, skipped, unanswered };
+  // The lines you wrote stay as they are; those the repository holds refuse every commit that touches such a line.
+  const ownHeld = inRepository(parseDenylist(denylistParts(existing).own.join('\n')));
+  return { text: mergeDenylist(existing, sorted), terms: sorted, skipped, ownHeld, unanswered };
 }

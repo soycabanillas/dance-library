@@ -37,14 +37,13 @@ function tailscale(): RefreshSources['tailscale'] {
   return null;
 }
 
-/** The terms that the tracked files hold, read as the check reads them (binary files aren't). */
+/** The terms that the tracked files hold, read as the check reads a text; every file, also those the check skips. */
 function inRepository(terms: string[]): string[] {
   const found = new Set<string>();
   for (const f of git(['ls-files', '-z']).split('\0').filter(Boolean)) {
     if (!existsSync(join(ROOT, f))) continue;
-    const buf = readFileSync(join(ROOT, f));
-    if (buf.includes(0)) continue;
-    for (const term of termsIn(f, buf.toString('utf8'), terms)) found.add(term);
+    for (const term of termsIn(readFileSync(join(ROOT, f)).toString('utf8'), terms))
+      found.add(term);
   }
   return terms.filter((t) => found.has(t));
 }
@@ -62,7 +61,7 @@ const file = join(
   'info',
   'privacy-denylist',
 );
-const { text, terms, skipped, unanswered } = refreshedDenylist(
+const { text, terms, skipped, ownHeld, unanswered } = refreshedDenylist(
   existsSync(file) ? readFileSync(file, 'utf8') : '',
   { overview, accounts, phones, tailscale: tailscale() },
   inRepository,
@@ -79,13 +78,20 @@ if (skipped.length) {
   else
     console.log('  Run with --show to list them (on this Mac only; never paste them into GitHub).');
 }
+if (ownHeld.length) {
+  console.log(
+    `${ownHeld.length} term(s) you wrote in the list yourself appear in the repository (capitals and accents make ` +
+      'no difference): the check refuses those lines. Take a generic word out of the list; remove a real leak.',
+  );
+  if (SHOW) for (const t of ownHeld) console.log(`  - ${t}`);
+}
 if (unanswered.includes('the app'))
   console.error(
-    `! The app on port ${port} did not answer: its collection and account names were not read.`,
+    `! The app on port ${port} did not answer in full: some collection or account names may be missing.`,
   );
 if (unanswered.includes('Tailscale'))
   console.error(
-    '! tailscale status did not answer, or knows no name of this Mac: its names were not read.',
+    '! tailscale status did not answer, or Tailscale is not running or signed in: its names may be missing.',
   );
 if (unanswered.length) {
   console.error(

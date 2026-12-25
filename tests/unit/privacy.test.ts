@@ -20,6 +20,7 @@ import {
   scanPage,
   scanText,
   SELF_FILES,
+  termsIn,
 } from '../../scripts/lib/privacy.ts';
 
 const rules = (text: string, denylist: string[] = []) =>
@@ -842,6 +843,7 @@ describe('refreshing the private denylist', () => {
     phones: { host: 'new-mac.tail9f3c2a.ts.net', login: 'someone@example.test' },
   };
   const tailscale = {
+    BackendState: 'Running',
     Self: { HostName: 'new-mac', DNSName: 'new-mac.tail9f3c2a.ts.net.' },
     Peer: { a: { HostName: 'new-phone' } },
     MagicDNSSuffix: 'tail9f3c2a.ts.net',
@@ -865,6 +867,15 @@ describe('refreshing the private denylist', () => {
     expect(some.skipped).toEqual(expect.arrayContaining(['new-mac', 'new-phone', 'new-faves']));
     expect(some.terms).toContain('New Faves');
     expect(some.terms).not.toContain('new-mac');
+    expect(some.ownHeld).toEqual([]);
+    // A line you wrote that the repository holds stays in the file, and is named for you to check.
+    const own = refreshedDenylist(
+      mergeDenylist('my-own-term\nmy-other-term', []),
+      { ...app, tailscale },
+      (terms) => terms.filter((t) => t === 'my-own-term'),
+    );
+    expect(own.ownHeld).toEqual(['my-own-term']);
+    expect(parseDenylist(own.text)).toEqual(['my-own-term', 'my-other-term', ...own.terms]);
   });
 
   it('keeps the terms its block had when the app or Tailscale does not answer', () => {
@@ -904,8 +915,36 @@ describe('refreshing the private denylist', () => {
       expect(r.unanswered, JSON.stringify(part)).toEqual(['the app']);
       expect(r.terms, JSON.stringify(part)).toEqual(expect.arrayContaining(old));
     }
-    // So is a Tailscale that says nothing of this Mac (signed out, stopped).
-    for (const ts of [{}, { Self: {} }, { BackendState: 'Stopped', Self: { HostName: '' } }, 'x']) {
+    // What the app's other answers say is still added.
+    const noPhones = refreshedDenylist(before, { ...app, phones: null, tailscale });
+    expect(noPhones.terms).toEqual(expect.arrayContaining([...old, 'New Faves', 'New Account']));
+    const onlyAccounts = refreshedDenylist(before, {
+      ...app,
+      overview: null,
+      phones: null,
+      tailscale,
+    });
+    expect(onlyAccounts.terms).toEqual(expect.arrayContaining([...old, 'New Account']));
+    expect(onlyAccounts.terms).not.toContain('New Faves');
+    // An answer with a part that isn't what the app sends doesn't stop the refresh.
+    const odd = refreshedDenylist(before, {
+      ...app,
+      overview: { collections: [null, 'x', { name: 7 }, ...app.overview.collections] },
+      accounts: [null, ...app.accounts],
+      tailscale: { ...tailscale, User: { 1: null } },
+    } as never);
+    expect(odd.unanswered).toEqual([]);
+    expect(odd.terms).toEqual(expect.arrayContaining(['New Faves', 'New Account', 'new-phone']));
+    // So is a Tailscale that isn't running, though it still names this Mac, or that says nothing of this Mac.
+    for (const ts of [
+      { ...tailscale, BackendState: 'Stopped' },
+      { ...tailscale, BackendState: 'NeedsLogin', Peer: null, User: null },
+      { ...tailscale, BackendState: undefined },
+      { BackendState: 'Running' },
+      { BackendState: 'Running', Self: {} },
+      { BackendState: 'Running', Self: { HostName: '' } },
+      'x',
+    ]) {
       const r = refreshedDenylist(before, { ...app, tailscale: ts as never });
       expect(r.unanswered, JSON.stringify(ts)).toEqual(['Tailscale']);
       expect(r.terms, JSON.stringify(ts)).toEqual(expect.arrayContaining(old));
@@ -918,6 +957,34 @@ describe('refreshing the private denylist', () => {
     expect(held.terms).toContain('old-mac');
     expect(held.terms).not.toContain('New Faves');
     expect(held.skipped).toEqual(['New Faves']);
+    // Nor is a kept term that the app names again said to be left out: it is still in the file.
+    const again = refreshedDenylist(
+      mergeDenylist('', ['new faves', 'old-mac']),
+      {
+        ...app,
+        tailscale: null,
+      },
+      (terms) => terms,
+    );
+    expect(again.terms).toEqual(expect.arrayContaining(['new faves', 'old-mac']));
+    expect(again.skipped).not.toContain('New Faves');
+    expect(again.skipped).toContain('new.teacher');
+    // A term an earlier version wrote in the block with its # is kept too, as a line the check reads.
+    const hashed = `${DENYLIST_BEGIN}\n#hash-faves\nold-mac\n${DENYLIST_END}\n`;
+    expect(refreshedDenylist(hashed, { ...app, tailscale: null }).terms).toEqual(
+      expect.arrayContaining(['hash-faves', 'old-mac']),
+    );
+  });
+
+  it('tells which terms a text holds as the check does: accents, capitals, addresses, any file', () => {
+    const terms = ['Canción Ñandú', 'shag-faves', 'absent-term'];
+    expect(termsIn('see CANCION NANDU\nand https://x.example/shag%2Dfaves', terms)).toEqual([
+      'Canción Ñandú',
+      'shag-faves',
+    ]);
+    expect(termsIn('nothing here', terms)).toEqual([]);
+    // The check skips its own two files; the refresh still says a term is in them.
+    expect(scanText(SELF_FILES[0]!, 'shag-faves', terms)).toEqual([]);
   });
 
   it('rewrites only its own block and keeps the lines you wrote', () => {
