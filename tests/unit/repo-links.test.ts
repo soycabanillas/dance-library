@@ -11,12 +11,13 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { escapeHtml, markdownToHtml } from '../../scripts/lib/markdown.ts';
 import { GUIDE } from '../../scripts/lib/pages.ts';
 import { scanPage } from '../../scripts/lib/privacy.ts';
 import {
+  foreignMarkup,
   onlyGuideMarkup,
   repositoryLink,
   repositoryUrl,
@@ -224,6 +225,51 @@ describe("the privacy check of the guide's page", () => {
     }
   });
 
+  it('refuses a page with such markup even when nothing private is on it, naming the line', () => {
+    const a = `<a href="${REPO}/blob/main/a.md">x</a>`;
+    for (const html of [
+      `<template>${a}</template>`,
+      `<!-- x -->${a}`,
+      `<!-->${a}-->`,
+      `<!ENTITY x '${a}'>`,
+      `<!DOCTYPE html><!DOCTYPE x "${a}">`,
+      `${a}<p`,
+      `1 < 2 ${a}`,
+      `<script><!--<script></script>${a}--></script>`,
+      `<script src="x">${a}</script>`,
+    ]) {
+      expect(foreignMarkup(html), html).not.toBeNull();
+      expect(terms(html), html).toContain('some-owner');
+    }
+    expect(foreignMarkup(`<!DOCTYPE html>\n<p id="a">x &lt; y</p>\n<xmp>`)).toEqual({
+      line: 3,
+      hint: '<xm…',
+    });
+    expect(
+      foreignMarkup(
+        `<!DOCTYPE html>\n<title>a</title><style>a>b{}</style>${a}<script>1>0</script>`,
+      ),
+    ).toBeNull();
+  });
+
+  it("refuses the address outside a link's target, also in HTML the guide's page has", () => {
+    const at = `${REPO}/blob/main/a.md`;
+    for (const html of [
+      `<p>${at}</p>`,
+      `<p title="${at}">x</p>`,
+      `<meta name="a" content="${at}">`,
+      `<a rel="noreferrer" href="${at}">x</a>`,
+      `<a href="${at}" rel="noreferrer" title="x">x</a>`,
+      `<a href="#a" title="${at}">x</a>`,
+      `<style>a{background:url(${at})}</style>`,
+      `<script>const a = '${at}'</script>`,
+      `<title>${at}</title>`,
+    ]) {
+      expect(foreignMarkup(html), html).toBeNull();
+      expect(terms(html), html).toEqual(['some-owner']);
+    }
+  });
+
   it('refuses an address that is not exactly a file or folder of main', () => {
     for (const path of [
       '../../settings',
@@ -267,6 +313,10 @@ describe("the privacy check of the guide's page", () => {
           cwd: d,
           env: { ...process.env, INIT_CWD: d },
         }).status;
+      // Refused for its markup alone, though nothing private is on it.
+      writeFileSync(join(d, 'foreign.html'), '<xmp>x</xmp>');
+      expect(check('--guide', 'foreign.html')).toBe(1);
+      expect(check('--file', 'foreign.html')).toBe(0);
       expect(check('--guide', 'ok.html')).toBe(0);
       expect(check('--guide', 'bad.html')).toBe(1);
       expect(check('--guide=ok.html')).toBe(0);
@@ -280,6 +330,44 @@ describe("the privacy check of the guide's page", () => {
       git('add', 'ok.html');
       expect(check()).toBe(1);
       expect(check('--staged')).toBe(1);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('the page made from the real guide passes --guide and not --file; a link --guide would refuse stops it', () => {
+    const d = mkdtempSync(join(tmpdir(), 'dl-guide-page-'));
+    try {
+      const git = (...args: string[]) => execFileSync('git', ['-C', d, ...args]);
+      git('init', '-q');
+      git('remote', 'add', 'origin', `${REPO}.git`);
+      for (const f of ['scripts', 'docs']) cpSync(f, join(d, f), { recursive: true });
+      // The guide may link to any file of the repository; what is in them doesn't matter here.
+      for (const f of execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0'))
+        if (f && !existsSync(join(d, f))) {
+          mkdirSync(dirname(join(d, f)), { recursive: true });
+          writeFileSync(join(d, f), '{}'); // valid also where Node reads it (package.json)
+        }
+      mkdirSync(join(d, '.git/info'), { recursive: true });
+      writeFileSync(join(d, '.git/info/privacy-denylist'), 'some-owner\n');
+      git('add', '.');
+      const run = (script: string, ...args: string[]) =>
+        spawnSync(process.execPath, [`scripts/${script}`, ...args], {
+          cwd: d,
+          encoding: 'utf8',
+          env: { ...process.env, INIT_CWD: d },
+        });
+      const made = run('render-guide.ts', '--out', join(d, 'page.html'));
+      expect(made.status, made.stderr).toBe(0);
+      const guide = run('check-privacy.ts', '--guide', 'page.html');
+      expect(guide.status, guide.stderr).toBe(0);
+      expect(run('check-privacy.ts', '--file', 'page.html').status).toBe(1);
+
+      writeFileSync(join(d, GUIDE), '# Guide\n\n[x](process.md#1.2-versions)\n');
+      const stopped = run('render-guide.ts', '--out', join(d, 'other.html'));
+      expect(stopped.status).toBe(1);
+      expect(stopped.stderr).toContain('process.md#1.2-versions');
+      expect(existsSync(join(d, 'other.html'))).toBe(false);
     } finally {
       rmSync(d, { recursive: true, force: true });
     }

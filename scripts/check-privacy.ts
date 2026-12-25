@@ -16,7 +16,8 @@
 //   npm run check:privacy -- --guide <f>  the guide's private page: as --file, but a link may point to a file or folder
 //                                         of this repository on GitHub, whose address holds the account's name. Only
 //                                         there: the name anywhere else on the page is still a finding, and
-//                                         so is every such link when the page has markup the guide never writes.
+//                                         so is any markup the guide never writes (a comment, `<xmp>`, a broken tag),
+//                                         with every such link on that page.
 //                                         `--guide=<f>` works too.
 // The private denylist (<git common dir>/info/privacy-denylist) is used when it exists.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -33,7 +34,7 @@ import {
   scanText,
   type Finding,
 } from './lib/privacy.ts';
-import { onlyGuideMarkup, repositoryUrl, withoutRepositoryLinks } from './lib/repo-links.ts';
+import { foreignMarkup, repositoryUrl, withoutRepositoryLinks } from './lib/repo-links.ts';
 
 const git = (args: string[]) =>
   execFileSync('git', args, {
@@ -177,11 +178,14 @@ if (mode === 'staged') {
   const tracked = paths(['ls-files']);
   const checked = repository ? withoutRepositoryLinks(html, repository, tracked) : html;
   findings = scanPage(page, checked, denylist);
+  const foreign = foreignMarkup(html);
+  if (foreign)
+    findings.unshift({
+      file: page,
+      rule: 'markup the guide never writes: take it out, or add it to GUIDE_MARKUP (scripts/lib/repo-links.ts); until then no link to the repository is let through',
+      ...foreign,
+    });
   scanned = page;
-  if (findings.length && !onlyGuideMarkup(html))
-    console.error(
-      "The page has markup the guide never writes (GUIDE_MARKUP in scripts/lib/repo-links.ts), so its links to the repository aren't let through.",
-    );
 } else {
   const files = paths(['ls-files']);
   findings = noteTerms(scanNames(files, denylist), () => true);

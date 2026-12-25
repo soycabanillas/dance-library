@@ -345,12 +345,16 @@ a deploy.
 
 **One exception, on the guide's page only:** its links open the documents in this repository on GitHub, and that
 address holds the account's name. You asked for them (2026-12-22): the repository is private, and the page is only
-opened from places that already know the account. `npm run check:privacy -- --guide <page.html>` lets through exactly
-this repository's address, as the target of a link to a file or folder of `main` (its path is still checked); the name
-anywhere else on the page is still a finding, and so is every link when the page has any markup the guide's template
-and converter never write (`GUIDE_MARKUP` in `scripts/lib/repo-links.ts`). Mockups, the repository, commits, issues and PRs have no exception: the
-guide's source keeps relative links (`[docs/process.md](process.md)`), and `scripts/render-guide.ts` makes the address
-from `origin`.
+opened from places that already know the account. `npm run check:privacy -- --guide <page.html>` lets through only
+the exact address of a file or folder of this repository's `main`, with or without a `#heading` of letters, digits, `_`
+and `-`, as the target of a link written as the page writes its links. The path and the heading are still checked, and the
+name anywhere else on the page is still a finding. It also refuses a page with any markup the guide's template and
+converter never write (a comment, `<xmp>`, `<noscript>`, `<iframe>`, CDATA, another declaration, a broken tag), where an
+address may not be a link: `GUIDE_MARKUP` in `scripts/lib/repo-links.ts` lists what they write, and a new element goes
+there too. Mockups, the repository, commits, issues and PRs have no exception: the guide's source keeps relative links
+(`[docs/process.md](process.md)`), and `scripts/render-guide.ts` makes the address from `origin`. It stops, naming the
+link, on one that isn't in the repository or that `--guide` would refuse (a heading with a dot, an apostrophe in the
+path).
 
 **Your GitHub account.** The repository is `dance-library` under your personal GitHub account. `gh` on this Mac may
 have another account active, so:

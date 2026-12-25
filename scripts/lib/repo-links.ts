@@ -55,10 +55,21 @@ const GUIDE_MARKUP =
   /<!DOCTYPE html>|<(title|style|script)>[^<]*<\/\1>|<\/?(?:html|head|meta|body|header|nav|main|div|h[1-6]|p|a|strong|em|code|pre|button|ul|ol|li|blockquote|table|thead|tbody|tr|th|td)(?: [a-z-]+="[^"<]*")*>/g;
 
 /**
- * Whether a page holds only markup the guide is written with. Then every link in it really is one: nothing can hide it
- * or show it as text (a comment, `<xmp>`, `<iframe>`, `<![CDATA[`, a tag with an unclosed quote).
+ * The first markup in a page that the guide is never written with, or null. Without any, every link in the page really
+ * is one: nothing can hide it or show it as text (a comment, `<xmp>`, `<iframe>`, `<![CDATA[`, a tag with an unclosed
+ * quote). `--guide` refuses a page that has some.
  */
-export const onlyGuideMarkup = (html: string) => !html.replace(GUIDE_MARKUP, '').includes('<');
+export function foreignMarkup(html: string): { line: number; hint: string } | null {
+  const at = html.replace(GUIDE_MARKUP, (known) => known.replace(/[^\n]/g, ' ')).indexOf('<');
+  if (at < 0) return null;
+  return {
+    line: html.slice(0, at).split('\n').length,
+    hint: `${html.slice(at, at + 3).replace(/\s/g, ' ')}…`, // as short as the other findings' hints
+  };
+}
+
+/** Whether a page holds only markup the guide is written with. */
+export const onlyGuideMarkup = (html: string) => foreignMarkup(html) === null;
 
 /** A link as the guide's page writes it: nothing but its address. */
 const LINK = /<a href="([^"#]*)(#[\p{L}\p{M}\p{N}_-]*)?"(?: rel="noreferrer")?>/gu;
