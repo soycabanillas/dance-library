@@ -7,6 +7,7 @@ import {
   parseRange,
   planOfflineSync,
   removeShows,
+  shownReason,
   sortOfflineCopies,
   type OfflineCopy,
   type OfflineItem,
@@ -66,6 +67,7 @@ const candidate = (id: string, p: Partial<OfflineCandidate> = {}): OfflineCandid
   keepOffline: false,
   practicePosition: null,
   deleted: false,
+  fileMissing: false,
   size: 500,
   videoUrl: `/media/${id}/video.mp4?v=500`,
   thumbUrl: null,
@@ -158,6 +160,20 @@ describe('offline', () => {
       candidate('lostUnmarked', lost),
       candidate('lostBelowTop', { practicePosition: 3, ...lost }),
       candidate('lostTrashed', { deleted: true, ...lost }),
+      // A link now, but the library still knows that its file is missing.
+      candidate('lostNowLink', {
+        kind: 'linked',
+        status: 'linked',
+        videoUrl: null,
+        fileMissing: true,
+      }),
+      candidate('lostLinkTrashed', {
+        kind: 'linked',
+        status: 'linked',
+        videoUrl: null,
+        fileMissing: true,
+        deleted: true,
+      }),
     ];
     expect(offlineUnwanted(all, 1)).toEqual([
       'plain',
@@ -166,6 +182,7 @@ describe('offline', () => {
       'link',
       'linkOnly',
       'lostTrashed',
+      'lostLinkTrashed',
     ]);
     // Every video is in the list, waiting, unwanted, or missing its file: never two of them.
     const named = [
@@ -174,6 +191,7 @@ describe('offline', () => {
       ...offlineUnwanted(all, 1),
       'lostUnmarked',
       'lostBelowTop',
+      'lostNowLink',
     ];
     expect(named.sort()).toEqual(all.map((c) => c.id).sort());
   });
@@ -239,6 +257,18 @@ describe('offline', () => {
       ),
     ).toEqual([true, false, true]);
     expect(removeShows(list, stored('unknown', 'practice'))).toBe(true);
+    // The page gives the Mac's reason, and none for a copy the Mac doesn't keep: the stored one is no longer true.
+    expect(
+      [
+        stored('a', 'marked'),
+        stored('lost', 'marked'),
+        stored('gone', 'both'),
+        stored('unknown', 'practice'),
+      ].map((c) => shownReason(list, c)),
+    ).toEqual(['both', 'practice', null, null]);
+    expect(
+      [null, { practiceTopN: 3, items: [] }].map((l) => shownReason(l, stored('x', 'both'))),
+    ).toEqual(['both', 'both']);
     // Without the Mac's word (offline, or a Mac of 1.6), what the copy stored decides.
     const old = { practiceTopN: 3, items: list.items };
     expect(

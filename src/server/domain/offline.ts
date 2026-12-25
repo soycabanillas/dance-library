@@ -12,6 +12,8 @@ export interface OfflineCandidate {
   keepOffline: boolean;
   practicePosition: number | null;
   deleted: boolean;
+  /** The library knows that this video's file is missing (a restore couldn't read it, BAK-4.16). */
+  fileMissing: boolean;
   size: number | null;
   videoUrl: string | null;
   thumbUrl: string | null;
@@ -62,13 +64,15 @@ export function offlineWaiting(candidates: OfflineCandidate[], topN: number): Of
 
 /**
  * The videos devices shouldn't keep (OFF-2.9), out of every video of the library: the only copies a device removes
- * (OFF-4.6). In the trash, neither marked nor in the automatic set, or a link. Never a downloaded video that the Mac
- * has no file of, marked or not, unless it's in the trash: a device's copy may be the last one (OFF-4.15).
+ * (OFF-4.6). In the trash, neither marked nor in the automatic set, or a link. Never a video whose file the Mac is
+ * missing, unless it's in the trash: a device's copy may be the last one (OFF-4.15). That is a downloaded video
+ * without a file, marked or not, and also one that became a link while the library still knows its file is missing.
  */
 export function offlineUnwanted(candidates: OfflineCandidate[], topN: number): string[] {
   const top = practiceTop(candidates, topN);
+  const missesFile = (c: OfflineCandidate) => c.fileMissing || (c.kind === 'local' && !c.videoUrl);
   return candidates
-    .filter((c) => c.deleted || c.kind !== 'local' || (!reasonOf(c, top) && !!c.videoUrl))
+    .filter((c) => c.deleted || (!missesFile(c) && (c.kind !== 'local' || !reasonOf(c, top))))
     .map((c) => c.id);
 }
 

@@ -31,6 +31,7 @@ export function createOfflineService(ctx: AppContext) {
           keepOffline: r.keep_offline === 1,
           practicePosition: r.practice_position,
           deleted: r.deleted_at !== null,
+          fileMissing: r.file_missing === 1,
           size: r.file_size,
           videoUrl,
           thumbUrl,

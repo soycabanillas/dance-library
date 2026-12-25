@@ -133,6 +133,19 @@ export function keptReason(
 }
 
 /**
+ * The reason the Offline page gives for a copy (OFF-5.10): the Mac's, while it has devices keep the video; none when
+ * the Mac answered and doesn't (unwanted, a video it doesn't know, or one that only stays because its file is
+ * missing): what the copy stored would be untrue by now, and no sync updates it. Without the Mac's answer (not asked
+ * yet, offline, or a Mac before 1.7.0) the stored reason is all there is.
+ */
+export function shownReason(
+  list: OfflineList | null,
+  copy: Pick<OfflineCopy, 'id' | 'reason'>,
+): OfflineReason | null {
+  return list?.unwanted ? keptReason(list, copy.id) : copy.reason;
+}
+
+/**
  * Whether a copy gets Remove on the Offline page (OFF-5.4, OFF-5.6, OFF-5.10): always, unless the Mac keeps the video
  * for the practice list alone. Without the Mac's answer (not asked yet, offline, or a Mac before 1.7.0, which doesn't
  * say which videos it knows) the reason the copy stored decides.
@@ -141,7 +154,7 @@ export function removeShows(
   list: OfflineList | null,
   copy: Pick<OfflineCopy, 'id' | 'reason'>,
 ): boolean {
-  return (list?.unwanted ? keptReason(list, copy.id) : copy.reason) !== 'practice';
+  return shownReason(list, copy) !== 'practice';
 }
 
 /** Offline videos in the order the offline list shows them: practice position, then title (OFF-3). */

@@ -165,9 +165,12 @@ export class OfflineSync {
       }
       if (a.kind === 'hold') {
         // The Mac has no file for it now: only why it's kept is written, the rest stays as it was (OFF-4.11).
+        // Read again: Remove on the Offline page may have deleted the copy while this sync downloaded others.
+        const copy = (await listCopies()).find((c) => c.id === a.copy.id);
+        if (!copy) continue;
         const { reason, practicePosition } = a;
-        const card = { ...a.copy.card, practicePosition };
-        await putJson(cache, metaUrl(a.copy.id), { ...a.copy, reason, practicePosition, card });
+        const card = { ...copy.card, practicePosition };
+        await putJson(cache, metaUrl(copy.id), { ...copy, reason, practicePosition, card });
         continue;
       }
       if (a.kind === 'download') await this.download(cache, a.item, a.replaces);

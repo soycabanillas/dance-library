@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { formatBytes } from '../../shared/format.ts';
 import {
-  keptReason,
   removeShows,
+  shownReason,
   sortOfflineCopies,
   type OfflineCopy,
   type OfflineList,
-  type OfflineReason,
 } from '../../shared/offline.ts';
 import { api } from '../api.ts';
 import { onTheMac } from '../device.ts';
@@ -48,8 +47,12 @@ export function OfflinePage() {
   const copies = sortOfflineCopies(o.copies);
   const bytes = copies.reduce((n, c) => n + c.bytes, 0);
   const n = list?.practiceTopN ?? 10;
-  /** Why the copy is kept, as the Mac says now; what the copy stored when the Mac doesn't say. */
-  const reasonOf = (c: OfflineCopy): OfflineReason => (list && keptReason(list, c.id)) || c.reason;
+
+  /** " · why it's kept", or nothing when the Mac says it doesn't keep the video (OFF-5.10). */
+  const reasonLabel = (c: OfflineCopy): string => {
+    const reason = shownReason(list, c);
+    return reason ? ` · ${t(`offline.reason.${reason}`, { n })}` : '';
+  };
 
   const remove = async (c: OfflineCopy) => {
     try {
@@ -108,16 +111,22 @@ export function OfflinePage() {
           ) : (
             <ul className="list panel" data-testid="offline-copies">
               {copies.map((c) => (
-                <li key={c.id} data-testid="offline-copy" data-id={c.id} data-reason={reasonOf(c)}>
+                <li
+                  key={c.id}
+                  data-testid="offline-copy"
+                  data-id={c.id}
+                  data-reason={shownReason(list, c) ?? 'none'}
+                >
                   {c.card.thumbUrl ? (
                     <img src={c.card.thumbUrl} alt="" className="offline-thumb" />
                   ) : null}
                   <span className="grow">
                     <a href={href(`/video/${c.id}`)}>{c.card.title}</a>
                     <div className="muted" style={{ fontSize: '0.85rem' }}>
-                      {formatBytes(c.bytes)} · {t(`offline.reason.${reasonOf(c)}`, { n })}
+                      {formatBytes(c.bytes)}
+                      {reasonLabel(c)}
                     </div>
-                    {reasonOf(c) !== 'marked' && (
+                    {['practice', 'both'].includes(shownReason(list, c) ?? '') && (
                       <div className="muted" style={{ fontSize: '0.85rem' }}>
                         {t('offline.practiceHint')}{' '}
                         <a href={href('/settings')}>{t('nav.settings')}</a>

@@ -21,7 +21,7 @@ const win = Object.assign(new EventTarget(), { location: { hostname: PHONE_HOST 
 vi.stubGlobal('window', win);
 const connection = await import('../../../src/client/offline/connection.ts');
 const { OfflineSync } = await import('../../../src/client/offline/sync.ts');
-const { deviceKeepsCopies, listCopies, removeAllCopies, setDeviceKeepsCopies } =
+const { deviceKeepsCopies, listCopies, removeAllCopies, removeCopy, setDeviceKeepsCopies } =
   await import('../../../src/client/offline/store.ts');
 const { removeFromDevice } = await import('../../../src/client/offline/remove.ts');
 
@@ -327,6 +327,23 @@ describe('offline: the sync of this device', () => {
       practicePosition: 2,
       card: { ...before!.card, practicePosition: 2 },
     });
+  });
+
+  it('OFF-4.7, OFF-4.11, OFF-5.10: a waiting copy removed on this device while the sync downloads another video is not written back', async () => {
+    mac.items = [item('lost')];
+    await sync.run();
+    const [lost] = await listCopies();
+    mac.items = [item('new')];
+    mac.waiting = [waits('lost', { reason: 'both', practicePosition: 1 })];
+    stubFetch(async (path) => {
+      // Remove on the Offline page, while the new video's file arrives.
+      if (path === '/media/new/video.mp4?v=1000') await removeCopy(lost!);
+      return mac.answer(path);
+    });
+    await sync.run();
+    expect(sync.status).toMatchObject({ running: false, error: null });
+    expect(stored()).toEqual(allOf('new'));
+    expect(await copies()).toEqual(['new']);
   });
 
   it('OFF-4.12: once the Mac has a file again, the copy is downloaded again if it changed', async () => {

@@ -196,6 +196,10 @@ describe('a phone’s copy of a video whose file the Mac lost', () => {
     const now = await list(h);
     expect([now.items, now.waiting, now.unwanted]).toEqual([[], [], [other]]);
     expect(removed(now, phone)).toEqual([other]);
+    // It becomes a link, as when its link is added to a collection as a link: its file is still missing.
+    h.ctx.services.videos.patch(id, { kind: 'linked', status: 'linked', source_url: URL });
+    expect(h.ctx.services.videos.require(id).file_missing).toBe(1);
+    expect(removed(await list(h), phone)).toEqual([other]);
     await h.api('DELETE', `/api/videos/${id}`);
     expect(removed(await list(h), phone)).toEqual([id, other].sort());
   });

@@ -113,7 +113,8 @@ Words used below:
 - `OFF-4.14` A copy of a video this Mac's library doesn't know (an empty library before a restore, or one restored
   from an older backup) stays until I remove it on this device.
 - `OFF-4.15` A downloaded video whose file the Mac is missing is never `unwanted`: its copy stays also after I unmark
-  it on the Mac, until I remove it on this device or the video is in the trash.
+  it on the Mac, and also after it became a link while the library still knows that its file is missing, until I
+  remove it on this device or the video is in the trash.
 - Note: a phone still running the app of 1.6 removes such copies until it has updated (OFF-1.10), which takes one
   opening of the app while connected. And a phone whose Mac runs 1.6 again (after a rollback) removes them as 1.6 did.
 
@@ -133,4 +134,5 @@ Words used below:
 - `OFF-5.9` It works offline too.
 - `OFF-5.10` Remove (OFF-5.4) decides from what the Mac says at that moment, not from the reason this device stored:
   it shows on every copy the Mac doesn't keep for the practice list alone, and on a copy of a video the Mac doesn't
-  know or doesn't want kept it deletes the copy.
+  know or doesn't want kept it deletes the copy. Such a copy shows no reason on the page, only its size: the one it
+  stored is no longer true.

@@ -17,7 +17,6 @@ import {
   listCopies,
   offlineSupported,
   removeAllCopies,
-  removeCopy,
   setDeviceKeepsCopies,
 } from './store.ts';
 import { offlineSync, type SyncStatus } from './sync.ts';
@@ -41,7 +40,6 @@ export interface OfflineState {
   install: () => Promise<void>;
   setDeviceOn: (on: boolean) => Promise<void>;
   syncNow: () => void;
-  remove: (copy: OfflineCopy) => Promise<void>;
   removeAll: () => Promise<void>;
   reload: () => Promise<void>;
 }
@@ -122,10 +120,6 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
         }
       },
       syncNow,
-      remove: async (copy) => {
-        await removeCopy(copy);
-        await reload();
-      },
       removeAll: async () => {
         setDeviceKeepsCopies(false);
         setDeviceOnState(false);
