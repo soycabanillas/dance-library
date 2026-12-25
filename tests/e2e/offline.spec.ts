@@ -1,5 +1,6 @@
 // Home screen and offline (OFF-1 … OFF-5) in Chrome, WebKit, iPhone and Pixel emulation, with the service worker on.
-// "Offline" is Playwright's setOffline(true): the page and the worker can't reach the Mac.
+// "Offline" is Playwright's setOffline(true): the page and the worker can't reach the Mac. Only OFF-3.1's slow Mac
+// is offline with the network on (slow-mac.ts).
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { OFFLINE_CACHE, type OfflineList } from '../../src/shared/offline.ts';
 import type { VideoDetail } from '../../src/shared/types.ts';
@@ -626,11 +627,18 @@ test('OFF-4.1: this device syncs when the app opens, after a Keep offline change
   await expect(page.getByTestId('offline-sync')).toHaveAttribute('data-running', 'false');
 
   await markOnTheMac(request, [later]);
+  /** How many times a sync asked the Mac for the list. */
+  let asked = 0;
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/offline') asked += 1;
+  });
   await page.clock.fastForward('09:00');
-  await page.waitForTimeout(500);
-  await expect(copies(page)).toHaveCount(3);
+  // A sync would have asked before this request.
+  await page.evaluate(() => fetch('/api/health').then((r) => r.text()));
+  expect(asked).toBe(0);
   await page.clock.fastForward('01:00');
   await expect(copy(later)).toBeVisible({ timeout: 30_000 });
+  expect(asked).toBeGreaterThan(0);
 });
 
 test('OFF-4.3: a download shows its progress on the Offline page and in the header', async ({
