@@ -41,8 +41,7 @@ A backup made the drive look like the library: it removed every video folder the
   make a link of a video that only lost its file. That a file is missing is recorded too (`videos.file_missing`, and
   `fileMissing` in the `video.json`), because the video's status, error and kind change with what is tried next. Other
   files I put in a video's folder have no column, so their names are kept (`library.missingFiles`, and since 1.6.3
-  `missingFiles` in the `video.json`, for a rebuild) until they're back. For the same reason the `video.json` of a video
-  kept as a link only says while its file is in the trash (`trashedFile`, since 1.6.3): a file next to a link's
+  `missingFiles` in the `video.json`, for a rebuild) until they're back. For the same reason a video kept as a link has `trashedFile` in its `video.json` while its file is in the trash (since 1.6.3): a file next to a link's
   `video.json` may also be one the video was only missing.
 - **A file fails alone only while the drive answers** (1.5.0): the manifest, read again after the failure, tells one bad
   file from an unplugged drive, whose restore fails as a whole.

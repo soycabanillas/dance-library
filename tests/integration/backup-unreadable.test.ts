@@ -952,7 +952,7 @@ describe('the next backups', () => {
     expect(said()).not.toHaveProperty('trashedFile');
   });
 
-  it('BAK-4.18, BAK-6.3: a rebuild gives a link its file back when no video.json says that it was in the trash', async () => {
+  it('BAK-4.18: a rebuild gives a link its file back when no video.json says that it was in the trash', async () => {
     const { id, path } = await backedUpInTrash();
     // A backup last made before 1.6.3, or a video that had only lost its file in an earlier rebuild.
     const file = inBackup(path, id, 'video.json');

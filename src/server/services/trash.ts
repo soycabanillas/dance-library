@@ -170,8 +170,6 @@ export function createTrashService(ctx: AppContext) {
       }
       rmSync(dir, { recursive: true, force: true });
       ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
-      // Its video.json said that the file was in the trash.
-      ctx.services.sidecars.write(item.video_id);
       // A restore couldn't read it: the backup keeps the file I want back (BAK-6.14).
       if (v && !v.has_file && !found) {
         // An older file that is still in the trash can be put back instead: then the video stays a link for now.
