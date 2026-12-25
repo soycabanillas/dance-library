@@ -74,6 +74,8 @@ export function createProcessingService(ctx: AppContext) {
     } else {
       videos().patch(v.id, { status: 'error', error: message });
     }
+    // The trash left it alone while the shrink ran (BAK-6.3).
+    if (job.type === 'transcode') ctx.services.trash.dropGivenUpCopy(v.id);
   }
 
   /** Downloads the source with yt-dlp, then queues the shrink (ADD-4). */

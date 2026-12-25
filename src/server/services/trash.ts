@@ -58,11 +58,7 @@ export function createTrashService(ctx: AppContext) {
         item.video_id,
         item.id,
       ).changes;
-      // A restore may have left a copy in the video's own folder. Not while a download is putting a new one there.
-      if (givenUp && ctx.services.videos.get(item.video_id)?.status === 'linked') {
-        rmSync(ctx.paths.videoFile(item.video_id), { force: true });
-        rmSync(ctx.paths.preview(item.video_id), { force: true });
-      }
+      if (givenUp) service.dropGivenUpCopy(item.video_id);
     }
     ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
     ctx.log.info(
@@ -188,6 +184,22 @@ export function createTrashService(ctx: AppContext) {
           ...(older || busy ? {} : { status: 'error' as const, error: FILE_NOT_RESTORED }),
         });
       }
+    },
+
+    /**
+     * A restore may have left a copy of a given-up file in the video's own folder, from where it would never leave the
+     * library nor its backups (BAK-6.3). Not while a shrink runs: that file may be the new one, just finished. If that
+     * shrink fails, it calls this again.
+     */
+    dropGivenUpCopy(videoId: string): void {
+      const v = ctx.db.get<{ status: string }>(
+        `SELECT status FROM videos WHERE id = ? AND has_file = 0
+           AND id IN (SELECT video_id FROM purged_files)`,
+        videoId,
+      );
+      if (!v || v.status === 'processing') return;
+      rmSync(ctx.paths.videoFile(videoId), { force: true });
+      rmSync(ctx.paths.preview(videoId), { force: true });
     },
 
     /** Deletes items older than 30 days for good. Returns how many. */
