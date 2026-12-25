@@ -9,7 +9,8 @@ Runbook: docs/runbook.md › Changing a requirement. Rules: `docs/process.md` §
 
 ## 1. Spec (then STOP)
 
-1. Worktree and branch (§ 3): keep the session's branch, or create `change/<issue>-<slug>`.
+1. Worktree and branch (§ 3): keep the session's branch, or create `change/<issue>-<slug>`. If the change starts
+   from an issue that has no priority or kind label yet, set both (§ 4).
 2. Edit the requirement where it is in `docs/requirements.md` and mark it `_(changed in X.Y.0)_`; add one line to
    § 12's change list saying what changed and why. Removing it: strike it through and mark `_(removed in X.Y.0)_`.
 3. Update its acceptance criteria in `docs/specs/<area>.md` (§ 5 › Numbered criteria): an edited criterion keeps its

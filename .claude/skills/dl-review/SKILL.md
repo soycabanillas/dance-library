@@ -163,8 +163,11 @@ rules reviewer can check each "Not fixed" reason against the code.
 - One issue for the PR, titled "Left from the review of #<N>: <area>"
   (`sh scripts/gh.sh issue create --title "…" --body-file <file>`), with one checkbox line per finding: what and
   where, in your words, and which round found it. Nothing personal in it (§ 10).
-- An older serious bug gets its own issue (`--label bug`), so `/dl-fix-bug <number>` can start from it. If it needs
-  a criterion, say so in it: it will be a `/dl-change-requirement`.
+- An older serious bug gets its own issue, so `/dl-fix-bug <number>` can start from it. If it needs a criterion,
+  say so in it: it will be a `/dl-change-requirement`.
+- Each issue gets one priority and one kind with `--label`, as `docs/process.md` § 4 defines them: the kind is
+  `bug` when the app does something wrong and `tooling` for a check, a script, a guide or a skill; a leftovers issue
+  takes the highest priority among its findings, and that finding's kind.
 - Nothing left: no issue. So each finding ends in one of four ways: fixed, left as it is on the user's word,
   answered as a false alarm, or in an issue.
 

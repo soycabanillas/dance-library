@@ -184,3 +184,8 @@ Then answer with the same text.
   one that has a row), a new page gets a picture or a reason in `NO_PICTURE`, and a name that only looks like a file
   goes in `NOT_FILES` with its reason, never to hide a file that's gone. The audit only reports: it isn't in
   `check:fast` or CI, and long files are never a finding.
+- Every open issue has one priority (`P1`, `P2` or `P3`) and one kind (`bug`, `feature`, `spec`, `tests` or
+  `tooling`; a bug in a check, a script, a guide or a skill is `tooling`), as GitHub labels (`docs/process.md` § 4). Nothing checks
+  them. An issue the PR's description names
+  under "Left for later" without both labels is a finding (small), and so is a guide or skill that tells a session
+  to open an issue and doesn't mention them.
