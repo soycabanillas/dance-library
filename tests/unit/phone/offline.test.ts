@@ -131,8 +131,8 @@ class FakeMac {
   items: OfflineItem[] = [];
   /** Every request, in order. */
   asked: string[] = [];
-  /** Files whose download breaks off after the first bytes. */
-  readonly cutOff = new Set<string>();
+  /** Files whose download goes wrong: the Mac answers with an error, or it breaks off after the first bytes. */
+  readonly broken = new Map<string, 'error' | 'cut off'>();
   answer(path: string): Response {
     this.asked.push(path);
     if (path === '/api/health') return Response.json({ ok: true });
@@ -142,7 +142,9 @@ class FakeMac {
     if (details) return Response.json({ id: details.id, title: details.title });
     if (!this.items.some((i) => [i.videoUrl, i.thumbUrl, i.previewUrl].includes(path)))
       return new Response('not found', { status: 404 });
-    if (!this.cutOff.has(path)) return new Response(new Uint8Array(100));
+    const broken = this.broken.get(path);
+    if (!broken) return new Response(new Uint8Array(100));
+    if (broken === 'error') return Response.json({ error: 'internal' }, { status: 500 });
     let sent = false;
     return new Response(
       new ReadableStream({
@@ -271,22 +273,32 @@ describe('offline: the sync of this device', () => {
     expect(mac.asked.at(-1)).toBe('/api/videos/a');
     expect(await copies()).toEqual(['a']);
     expect(stored()).toEqual(allOf('a'));
+
+    // Everything of b arrives, but its details can't be stored: it doesn't count.
+    mac.items = [item('a'), item('b')];
+    caches.full = (path) => path === '/api/videos/b';
+    await sync.run();
+    expect(mac.asked).toContain('/api/videos/b');
+    expect(await copies()).toEqual(['a']);
   });
 
-  it('OFF-4.8: a download that is cut off leaves nothing stored, and is tried again at the next sync', async () => {
-    mac.items = [item('a')];
-    mac.cutOff.add('/media/a/preview.mp4?v=1');
-    await sync.run();
-    // The file and the thumbnail were already stored when the preview broke off.
-    expect(mac.asked).toContain('/media/a/preview.mp4?v=1');
-    expect(stored()).toEqual([]);
-    expect(sync.status).toMatchObject({ running: false, error: 'failed' });
+  it.each(['error', 'cut off'] as const)(
+    'OFF-4.8: a download that fails or is cut off leaves nothing stored, and is tried again at the next sync (%s)',
+    async (how) => {
+      mac.items = [item('a')];
+      mac.broken.set('/media/a/preview.mp4?v=1', how);
+      await sync.run();
+      // The file and the thumbnail were already stored when the preview went wrong.
+      expect(mac.asked).toContain('/media/a/preview.mp4?v=1');
+      expect(stored()).toEqual([]);
+      expect(sync.status).toMatchObject({ running: false, error: 'failed' });
 
-    mac.cutOff.clear();
-    await sync.run();
-    expect(sync.status.error).toBeNull();
-    expect(stored()).toEqual(allOf('a'));
-  });
+      mac.broken.clear();
+      await sync.run();
+      expect(sync.status.error).toBeNull();
+      expect(stored()).toEqual(allOf('a'));
+    },
+  );
 
   it('OFF-4.9: when the phone is full the sync stops, and keeps the copies it had finished', async () => {
     mac.items = [item('a'), item('b'), item('c')];
