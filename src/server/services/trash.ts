@@ -61,6 +61,8 @@ export function createTrashService(ctx: AppContext) {
       if (givenUp) service.dropGivenUpCopy(item.video_id);
     }
     ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
+    // Its video.json said that the file was in the trash.
+    if (item.kind === 'file') ctx.services.sidecars.write(item.video_id);
     ctx.log.info(
       { trashItem: item.id, videoId: item.video_id, kind: item.kind },
       'purged from trash',

@@ -3,6 +3,22 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.6.3] - 2026-12-25
+
+### Fixed
+
+- A library rebuilt from the `video.json` files puts the file of a video kept as a link only back in the Trash, as a
+  restore from the database does. Before, the video came back with its file, as if it had never been kept as a link.
+  The video's `video.json` now says that its file is in the Trash and since when, so this works for backups made
+  from this version on.
+- A library rebuilt from a drive that never had a file you put in a video's folder still knows that the file is only
+  missing, so the next backup to the drive that has it doesn't remove it. The video's `video.json` now names such
+  files.
+- When only the library's database was lost and the Trash on this Mac still has a video's file, a restore from the
+  database of a backup whose drive can't read its copy uses the one in the Trash: it no longer lists the file as not
+  restored, and once you put it back the next backup writes the drive's copy again. A rebuild from the `video.json`
+  files doesn't do this yet.
+
 ## [1.6.2] - 2026-12-25
 
 ### Fixed

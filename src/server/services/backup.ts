@@ -271,6 +271,22 @@ export function createBackupService(ctx: AppContext) {
     settings().set('library.missingFiles', all);
   }
 
+  /**
+   * The names a video.json gives of such files (BAK-6.14): a library rebuilt from a drive that never had them would
+   * otherwise take them for deleted, and its next backup would remove them from the drive that has them.
+   */
+  function missingIn(sc: SidecarV1): Omit<NotCopiedFile, 'title'>[] {
+    const names: unknown = sc.missingFiles;
+    if (!Array.isArray(names)) return [];
+    return names
+      .filter(
+        (f): f is string =>
+          typeof f === 'string' && f !== 'video.json' && !/[/\\]/.test(f) && isBackedUpFile(f),
+      )
+      .filter((f) => !existsSync(join(ctx.paths.videoDir(sc.id), f)))
+      .map((file) => ({ id: sc.id, file }));
+  }
+
   /** The files of `rememberMissing` that the library still hasn't got. */
   function stillMissing(): Record<string, string[]> {
     const before = settings().get('library.missingFiles');
@@ -279,7 +295,13 @@ export function createBackupService(ctx: AppContext) {
       const left = files.filter((f) => !existsSync(join(ctx.paths.videoDir(id), f)));
       if (left.length > 0) now[id] = left;
     }
-    if (JSON.stringify(now) !== JSON.stringify(before)) settings().set('library.missingFiles', now);
+    if (JSON.stringify(now) !== JSON.stringify(before)) {
+      settings().set('library.missingFiles', now);
+      // Their video.json names them, for a rebuild.
+      for (const id of Object.keys(before))
+        if (before[id]!.length !== (now[id]?.length ?? 0) && videoIds().has(id))
+          ctx.services.sidecars.write(id);
+    }
     return now;
   }
 
@@ -292,9 +314,23 @@ export function createBackupService(ctx: AppContext) {
       ctx.db.all<{ video_id: string }>('SELECT video_id FROM purged_files').map((r) => r.video_id),
     );
     const missing = stillMissing();
+    const inTrash = new Set(
+      ctx.db
+        .all<{ video_id: string }>("SELECT video_id FROM trash_items WHERE kind = 'file'")
+        .map((r) => r.video_id),
+    );
+    const saysAll = (id: string) => {
+      const has = ctx.services.sidecars.read(ctx.paths.videoDir(id), id);
+      const wants = ctx.services.sidecars.build(id);
+      const part = (sc: SidecarV1 | null) => JSON.stringify([sc?.missingFiles, sc?.trashedFile]);
+      return part(has) === part(wants);
+    };
     for (const id of ids) {
-      if (!existsSync(ctx.paths.sidecar(id))) ctx.services.sidecars.write(id);
       const src = ctx.paths.videoDir(id);
+      // Also one written before 1.6.3, which doesn't say what a rebuild needs: the files this video is missing, and
+      // that its file is in the trash.
+      if (!existsSync(ctx.paths.sidecar(id)) || ((missing[id] || inTrash.has(id)) && !saysAll(id)))
+        ctx.services.sidecars.write(id);
       const dest = join(videosDir, id);
       mkdirSync(dest, { recursive: true });
       const files = existsSync(src) ? readdirSync(src).filter(isBackedUpFile) : [];
@@ -364,16 +400,28 @@ export function createBackupService(ctx: AppContext) {
       return id;
     };
     const practice: { id: string; pos: number }[] = [];
+    const alsoMissing: Omit<NotCopiedFile, 'title'>[] = [];
     for (const id of ids) {
       const dir = ctx.paths.videoDir(id);
       const sc: SidecarV1 | null = ctx.services.sidecars.read(dir, id);
       if (!sc) throw new Error(`The copy of videos/${id}/video.json can't be read`);
-      const hasFile = existsSync(join(dir, 'video.mp4'));
+      const inFolder = existsSync(join(dir, 'video.mp4'));
+      // Kept as a link only, and its video.json says that the file was in the trash when the backup was made (BAK-6.3).
+      // A file next to a link's video.json isn't enough: the video may only have been missing it (BAK-4.18).
+      const since: unknown = sc.trashedFile?.trashedAt;
+      const trashed =
+        inFolder &&
+        sc.kind === 'linked' &&
+        sc.file === null &&
+        sc.fileMissing !== true &&
+        typeof since === 'string';
+      const hasFile = inFolder && !trashed;
+      alsoMissing.push(...missingIn(sc));
       const missing =
         !hasFile && (sc.fileMissing === true || (lost.has(id) && sc.kind === 'local'));
       db.tx(() => {
         // This database may have given it up before the restore.
-        if (hasFile) db.run('DELETE FROM purged_files WHERE video_id = ?', id);
+        if (inFolder) db.run('DELETE FROM purged_files WHERE video_id = ?', id);
         db.run(
           `INSERT INTO videos (id, kind, status, title, notes, song_title, song_artist, source_url, source_site, source_key,
             source_title, source_channel, source_upload_date, source_description, recorded_at, duration_ms, width, height, fps,
@@ -403,7 +451,7 @@ export function createBackupService(ctx: AppContext) {
           hasFile ? 1 : 0,
           existsSync(join(dir, 'thumb.jpg')) ? 1 : 0,
           sc.thumbnailTimeMs,
-          existsSync(join(dir, 'preview.mp4')) ? 1 : 0,
+          existsSync(join(dir, 'preview.mp4')) && !trashed ? 1 : 0,
           sc.preview.startMs,
           sc.preview.durationMs,
           sc.parentId,
@@ -450,12 +498,50 @@ export function createBackupService(ctx: AppContext) {
             sc.deletedAt,
           );
         }
+        // The restore moves the file there once it has succeeded (`backToTrash`).
+        if (trashed) {
+          db.run(
+            "INSERT INTO trash_items (id, kind, video_id, title, reason, size, trashed_at) VALUES (?, 'file', ?, ?, 'link-only', ?, ?)",
+            freeTrashItemId(),
+            sc.id,
+            sc.title,
+            statSync(join(dir, 'video.mp4')).size,
+            typeof since === 'string' && !Number.isNaN(Date.parse(since))
+              ? since
+              : now().toISOString(),
+          );
+        }
       });
       if (sc.practicePosition !== null && !sc.deletedAt)
         practice.push({ id: sc.id, pos: sc.practicePosition });
       ctx.services.videos.refreshSearch([sc.id]);
     }
     ctx.services.practice.write(practice.sort((a, b) => a.pos - b.pos).map((p) => p.id));
+    rememberMissing(alsoMissing);
+  }
+
+  /** A trash item's number whose folder isn't taken by what is left of the trash of a database that was lost. */
+  function freeTrashItemId(): number {
+    const last =
+      ctx.db.get<{ id: number | null }>('SELECT MAX(id) AS id FROM trash_items')?.id ?? 0;
+    const folders = existsSync(ctx.paths.trash)
+      ? readdirSync(ctx.paths.trash)
+          .filter((d) => /^\d+$/.test(d))
+          .map(Number)
+      : [];
+    return Math.max(last, ...folders) + 1;
+  }
+
+  /** Where the trash keeps the file of a video kept as a link only, by the restored database; null if it has none there. */
+  function trashedFile(id: string): { dir: string; size: number; missing: boolean } | null {
+    const item = ctx.db.get<{ id: number; size: number; file_missing: number }>(
+      `SELECT t.id, t.size, v.file_missing FROM trash_items t JOIN videos v ON v.id = t.video_id
+       WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' AND v.has_file = 0 ORDER BY t.id DESC LIMIT 1`,
+      id,
+    );
+    return item
+      ? { dir: ctx.paths.trashItemDir(item.id), size: item.size, missing: item.file_missing === 1 }
+      : null;
   }
 
   /**
@@ -464,13 +550,8 @@ export function createBackupService(ctx: AppContext) {
    * file may be one that was here before, which a restore that fails leaves alone (BAK-4.13).
    */
   function backToTrash(id: string): void {
-    const item = ctx.db.get<{ id: number }>(
-      `SELECT t.id FROM trash_items t JOIN videos v ON v.id = t.video_id
-       WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' AND v.has_file = 0 ORDER BY t.id DESC LIMIT 1`,
-      id,
-    );
-    if (!item || !existsSync(ctx.paths.videoFile(id))) return;
-    const dir = ctx.paths.trashItemDir(item.id);
+    const dir = trashedFile(id)?.dir;
+    if (!dir || !existsSync(ctx.paths.videoFile(id))) return;
     if (existsSync(join(dir, 'video.mp4'))) return;
     mkdirSync(dir, { recursive: true });
     for (const f of ['video.mp4', 'preview.mp4']) {
@@ -663,6 +744,35 @@ export function createBackupService(ctx: AppContext) {
         notCopied.push({ id, file: f });
       }
     };
+    /**
+     * Only the library's database was lost, and its trash still has the file of which the drive has a bad copy
+     * (BAK-4.13): it isn't missing, and once it's put back the next backup writes the drive's copy again.
+     */
+    const usesTrash = () => {
+      for (const id of ids) {
+        const item = trashedFile(id);
+        // A video that is missing its file has a newer one in the backup than any that is in its trash (BAK-6.14).
+        if (!item || item.missing) continue;
+        const { dir } = item;
+        // The trash's numbers are used again: after the backup, this one may have gone to another video's file. Its
+        // size is all the database says of it.
+        const video = statSync(join(dir, 'video.mp4'), { throwIfNoEntry: false });
+        if (!video?.isFile() || video.size !== item.size) continue;
+        for (const f of ['video.mp4', 'preview.mp4']) {
+          if (!existsSync(join(dir, f))) continue;
+          const unread = notCopied.findIndex((n) => n.id === id && n.file === f);
+          if (unread < 0 && !badOnDrive.includes(join(ctx.paths.videoDir(id), f))) continue;
+          if (unread >= 0) {
+            notCopied.splice(unread, 1);
+            ctx.log.warn(
+              { file: `videos/${id}/${f}` },
+              "restore: the drive can't read this file; the library already had it, in its trash",
+            );
+          }
+          badOnDrive.push(join(dir, f));
+        }
+      }
+    };
     const writeSidecars = () => {
       for (const id of videoIds()) {
         adds(ctx.paths.videoDir(id));
@@ -682,6 +792,7 @@ export function createBackupService(ctx: AppContext) {
           becomeNewLibrary();
           // Work that was in flight when the backup was taken can't continue: re-queue downloads.
           ctx.db.run("DELETE FROM jobs WHERE status <> 'done'");
+          usesTrash();
           settleFiles(ids, notCopied);
           for (const v of ctx.db.all<{ id: string }>(
             "SELECT id FROM videos WHERE status IN ('pending', 'downloading') AND source_url IS NOT NULL",

@@ -18,6 +18,10 @@ export interface SidecarV1 {
   file: string | null;
   /** A restore couldn't read its file, so another backup may have the only copy (BAK-6.14). */
   fileMissing?: true;
+  /** Other files of its folder that a restore couldn't read: the backups keep them until the library has them again. */
+  missingFiles?: string[];
+  /** Kept as a link only, and its file is still in the trash (BAK-6.3): the backup has it next to this video.json. */
+  trashedFile?: { trashedAt: string };
   categories: { group: string; path: string[] }[];
   tags: string[];
   notes: string;
@@ -110,6 +114,14 @@ export function createSidecarService(ctx: AppContext) {
         id,
       );
       const paths = ctx.services.categories.valuePaths();
+      const missing = ctx.services.settings.get('library.missingFiles')[id] ?? [];
+      const trashed =
+        r.kind === 'linked' && !r.has_file
+          ? ctx.db.get<{ trashed_at: string }>(
+              "SELECT trashed_at FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY id DESC LIMIT 1",
+              id,
+            )
+          : undefined;
       return {
         format: SIDECAR_FORMAT,
         formatVersion: 1,
@@ -118,6 +130,8 @@ export function createSidecarService(ctx: AppContext) {
         title: r.title,
         file: r.has_file ? 'video.mp4' : null,
         ...(r.file_missing ? { fileMissing: true as const } : {}),
+        ...(missing.length > 0 ? { missingFiles: missing } : {}),
+        ...(trashed ? { trashedFile: { trashedAt: trashed.trashed_at } } : {}),
         categories: cats.map((c) => ({
           group: c.group_name,
           path: (paths.get(c.id) ?? c.name).split(PATH_SEPARATOR),
