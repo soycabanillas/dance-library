@@ -20,7 +20,9 @@ class MemoryCache implements Pick<Cache, 'addAll' | 'put' | 'match' | 'keys' | '
     this.storage = storage;
   }
   async addAll(requests: Iterable<RequestInfo>): Promise<void> {
-    for (const r of requests) await this.put(r, await fetch(r));
+    const all = await Promise.all([...requests].map(async (r) => [r, await fetch(r)] as const));
+    if (all.some(([, res]) => !res.ok)) throw new TypeError('addAll: an answer is an error');
+    for (const [r, res] of all) await this.put(r, res);
   }
   async put(req: RequestInfo | URL, res: Response): Promise<void> {
     const key = keyOf(req);

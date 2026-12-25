@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNoHorizontalScroll } from './helpers.ts';
+import { addLinks, expectNoHorizontalScroll } from './helpers.ts';
 
 test.afterEach(async ({ request }) => {
   await request.patch('/api/settings', { data: { language: 'auto' } });
@@ -35,7 +35,40 @@ test('LNG-1.1, LNG-1.2, LNG-1.4, LNG-1.7: switch between English and Spanish fro
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ajustes');
   await page.getByTestId('lang-en').click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
-  // User text is never translated.
-  await page.goto('/#/categories');
-  await expect(page.getByTestId('group').first()).toContainText('Solo or Couple');
+
+  // Automatic follows the Mac, whose first language is English here.
+  await page.getByTestId('language-select').selectOption('es');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ajustes');
+  await page.getByTestId('language-select').selectOption({ label: 'Automático (idioma del Mac)' });
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
+  await page.reload();
+  await expect(page.getByTestId('language-select')).toHaveValue('auto');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
+});
+
+test('LNG-1.6: on a Spanish page, titles, notes and category names stay as they were typed', async ({
+  page,
+  request,
+}) => {
+  // Words the app itself translates.
+  const [id] = await addLinks(request, ['https://www.youtube.com/watch?v=typedtitle1'], 'link');
+  await request.patch(`/api/videos/${id}`, { data: { title: 'Practice', notes: 'Queue' } });
+  const made = await request.post('/api/groups', { data: { name: 'Library' } });
+  const group = (await made.json()) as { id: number };
+  await request.post('/api/values', { data: { groupId: group.id, name: 'Settings' } });
+  await request.patch('/api/settings', { data: { language: 'es' } });
+  try {
+    await page.goto('/#/categories');
+    await expect(page.getByRole('navigation', { name: 'Menú' })).toContainText('Biblioteca');
+    const typed = page.locator('[data-testid="group"][data-group="Library"]');
+    await expect(typed.getByRole('heading')).toHaveText('Library');
+    await expect(typed.getByTestId('value-row')).toContainText('Settings');
+    await page.goto('/#/');
+    await expect(page.locator(`[data-id="${id}"] .title`)).toHaveText('Practice');
+    await page.goto(`/#/video/${id}`);
+    await expect(page.getByTestId('video-title')).toHaveText('Practice');
+    await expect(page.locator('textarea[name="notes"]')).toHaveValue('Queue');
+  } finally {
+    await request.delete(`/api/groups/${group.id}`);
+  }
 });

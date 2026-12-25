@@ -1,7 +1,7 @@
 // Home screen and offline (OFF-1 … OFF-5) in Chrome, WebKit, iPhone and Pixel emulation, with the service worker on.
 // "Offline" is Playwright's setOffline(true): the page and the worker can't reach the Mac.
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import type { OfflineList } from '../../src/shared/offline.ts';
+import { OFFLINE_CACHE, type OfflineList } from '../../src/shared/offline.ts';
 import type { VideoDetail } from '../../src/shared/types.ts';
 import { importIntoInbox, unique } from './helpers.ts';
 
@@ -82,7 +82,11 @@ test('OFF-1.1, OFF-1.2, OFF-1.3, OFF-1.4, OFF-1.6, OFF-3.1, OFF-3.2, OFF-3.3, OF
     /\/sw\.js$/,
   );
   await page.goto('/#/offline');
-  await expect(page.getByTestId('install-help')).toContainText('Add to Home Screen');
+  const help = page.getByTestId('install-help');
+  await expect(help).toContainText(
+    /iPhone: .*Share \(on iOS 26 it’s in the ⋯ menu\).*Add to Home Screen \(under View More\)/,
+  );
+  await expect(help).toContainText(/Android: .*⋮.*Install app/);
 
   // No connection: the app still opens, from the worker's copy of its files, and says it's offline.
   await context.setOffline(true);
@@ -116,7 +120,7 @@ test('OFF-2.1, OFF-2.2, OFF-2.6, OFF-2.10, OFF-2.11, OFF-2.14, OFF-3.1, OFF-3.6,
 
   // Keep offline on the video page; the mark is saved on the Mac.
   await page.goto(`/#/video/${marked}`);
-  await page.getByTestId('keep-offline').check();
+  await page.getByRole('checkbox', { name: 'Keep offline', exact: true }).check();
   await expect
     .poll(
       async () =>
@@ -143,6 +147,9 @@ test('OFF-2.1, OFF-2.2, OFF-2.6, OFF-2.10, OFF-2.11, OFF-2.14, OFF-3.1, OFF-3.6,
   // Cards show the Offline badge for stored videos only.
   await page.goto('/#/');
   await expect(page.locator(`[data-id="${marked}"] [data-testid="offline-badge"]`)).toBeVisible();
+  await expect(page.locator(`[data-id="${marked}"] [data-testid="offline-badge"]`)).toHaveText(
+    'Offline',
+  );
   await expect(page.locator(`[data-id="${practice}"] [data-testid="offline-badge"]`)).toBeVisible();
   await expect(page.locator(`[data-id="${other}"] [data-testid="offline-badge"]`)).toHaveCount(0);
 
@@ -291,6 +298,8 @@ test('OFF-2.1, OFF-2.2, OFF-2.3, OFF-2.4: Keep offline in bulk from the library,
   await page.goto('/#/');
   await page.getByTestId('select-mode').click();
   await page.locator(`[data-id="${a}"] .select-box`).check();
+  await expect(page.getByTestId('bulk-keep-offline')).toHaveText('Keep offline');
+  await expect(page.getByTestId('bulk-no-offline')).toHaveText("Don't keep offline");
   await page.getByTestId('bulk-keep-offline').click();
   await expect
     .poll(async () =>
@@ -322,7 +331,99 @@ test('OFF-2.1, OFF-2.2, OFF-2.3, OFF-2.4: Keep offline in bulk from the library,
   ).items[0]!.id;
   await page.goto(`/#/video/${linked}`);
   await expect(page.getByTestId('keep-offline')).toBeDisabled();
+  await expect(page.getByTestId('keep-offline')).not.toBeChecked();
   await expect(page.getByTestId('keep-offline-panel')).toContainText(
     'Only downloaded videos can be kept offline',
   );
+});
+
+test('OFF-1.7: the page has an Install button once the browser offers its install prompt, which it opens', async ({
+  page,
+}) => {
+  await page.goto('/#/offline');
+  await expect(page.getByTestId('install-help')).toBeVisible();
+  await expect(page.getByTestId('install')).toHaveCount(0);
+  // Chrome sends this event when it finds the app can be installed; here the test does.
+  await page.evaluate(() => {
+    const prompt = () => {
+      document.documentElement.dataset.prompted = 'yes';
+      return Promise.resolve();
+    };
+    window.dispatchEvent(Object.assign(new Event('beforeinstallprompt'), { prompt }));
+  });
+  await page.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-prompted', 'yes');
+});
+
+test("OFF-1.8: opened from the home screen, the page doesn't say how to install", async ({
+  context,
+}) => {
+  // What the browser tells an app opened from the home screen: Android, then iPhone.
+  const android = () => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (query) =>
+      real(query.replace('(display-mode: standalone)', '(min-width: 1px)'));
+  };
+  const iphone = () => void Object.defineProperty(navigator, 'standalone', { value: true });
+  for (const opened of [android, iphone]) {
+    const page = await context.newPage();
+    await page.addInitScript(opened);
+    await page.goto('/#/offline');
+    await expect(page.getByTestId('offline-device')).toBeVisible();
+    await expect(page.getByTestId('install-help')).toHaveCount(0);
+    await page.close();
+  }
+});
+
+test('OFF-2.7: the number of practice videos kept offline is set in Settings › Offline', async ({
+  page,
+  request,
+}) => {
+  await reset(request, 10);
+  try {
+    await page.goto('/#/settings');
+    const n = page.getByLabel('Keep the first videos of the practice list offline on phones');
+    await expect(n).toHaveValue('10');
+    await n.fill('3');
+    await n.blur();
+    await expect
+      .poll(
+        async () =>
+          ((await (await request.get('/api/offline')).json()) as OfflineList).practiceTopN,
+      )
+      .toBe(3);
+    await page.reload();
+    await expect(n).toHaveValue('3');
+  } finally {
+    await reset(request, 10);
+  }
+});
+
+test('OFF-2.10, OFF-2.13: turning "Keep offline copies on this device" off removes the copies', async ({
+  page,
+  request,
+}) => {
+  await reset(request, 0);
+  try {
+    const id = await importIntoInbox(request, unique('Switched '), 2);
+    await request.post('/api/videos/bulk', { data: { ids: [id], keepOffline: true } });
+    await keepCopiesHere(page);
+    await expect(copies(page)).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.getByTestId('offline-sync')).toHaveAttribute('data-running', 'false');
+    /** Everything stored for offline copies. */
+    const stored = () =>
+      page.evaluate(async (name) => {
+        const keys = await (await caches.open(name)).keys();
+        return keys.map((r) => new URL(r.url).pathname);
+      }, OFFLINE_CACHE);
+    expect(await stored()).toContain(`/media/${id}/video.mp4`);
+
+    await page
+      .getByRole('checkbox', { name: 'Keep offline copies on this device', exact: true })
+      .uncheck();
+    await expect(copies(page)).toHaveCount(0);
+    expect(await stored()).toEqual([]);
+  } finally {
+    await reset(request, 10);
+  }
 });
