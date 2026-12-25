@@ -1,5 +1,5 @@
 // Backup to an external drive (BAK-1…BAK-3, BAK-5, BAK-6) and restore (BAK-4). Whose backup it is: ADR 0016.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync,
   copyFileSync,
@@ -9,7 +9,6 @@ import {
   openSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -270,12 +269,20 @@ export function createBackupService(ctx: AppContext) {
     result.copied++;
   }
 
-  /** A backup folder as `library.badCopies` names it: the same for a restore from it and for a backup to its drive. */
-  function folderKey(root: string): string {
+  /**
+   * A backup as `library.badCopies` names it: by what its manifest says, which no other drive's backup says (its date)
+   * and which stays the same until its next backup, wherever the drive is mounted and whatever its name.
+   */
+  function backupKey(manifestText: string): string {
+    return createHash('sha256').update(manifestText).digest('hex');
+  }
+
+  /** The key of the backup that is in a folder now; null when it has none or its manifest can't be read. */
+  function backupKeyOf(root: string): string | null {
     try {
-      return realpathSync.native(root);
+      return backupKey(readFileSync(join(root, 'backup-manifest.json'), 'utf8'));
     } catch {
-      return root;
+      return null;
     }
   }
 
@@ -322,7 +329,12 @@ export function createBackupService(ctx: AppContext) {
     return now;
   }
 
-  function syncVideos(root: string, fat32: boolean, result: BackupResult): void {
+  function syncVideos(
+    root: string,
+    fat32: boolean,
+    result: BackupResult,
+    key: string | null,
+  ): void {
     const videosDir = join(root, 'videos');
     mkdirSync(videosDir, { recursive: true });
     const ids = ctx.db.all<{ id: string }>('SELECT id FROM videos').map((r) => r.id);
@@ -337,13 +349,13 @@ export function createBackupService(ctx: AppContext) {
         .map((r) => r.video_id),
     );
     // Copies that this drive can't read, of files whose time says nothing (BAK-4.13). Written again once the file is
-    // in its video's folder; forgotten when the library has given the file up, or its video.
-    const key = folderKey(root);
-    const bad = new Set(settings().get('library.badCopies')[key] ?? []);
+    // in its video's folder; forgotten when the library has given the file up (BAK-6.3), or its video.
+    const bad = new Set(key === null ? [] : (settings().get('library.badCopies')[key] ?? []));
     const badBefore = bad.size;
     for (const name of bad) {
-      const id = name.split('/')[0]!;
-      if (!known.has(id) || givenUp.has(id)) bad.delete(name);
+      const [id, file] = name.split('/') as [string, string];
+      const gone = givenUp.has(id) && (file === 'video.mp4' || file === 'preview.mp4');
+      if (!known.has(id) || gone) bad.delete(name);
     }
     const saysAll = (id: string) => {
       const has = ctx.services.sidecars.read(ctx.paths.videoDir(id), id);
@@ -387,7 +399,7 @@ export function createBackupService(ctx: AppContext) {
         result.removed++;
       }
     }
-    if (bad.size !== badBefore) {
+    if (key !== null && bad.size !== badBefore) {
       const { [key]: _, ...others } = settings().get('library.badCopies');
       settings().set('library.badCopies', bad.size > 0 ? { ...others, [key]: [...bad] } : others);
     }
@@ -902,7 +914,7 @@ export function createBackupService(ctx: AppContext) {
     if (sameTime.length > 0) {
       try {
         const all = settings().get('library.badCopies');
-        const key = folderKey(root);
+        const key = backupKey(said);
         settings().set('library.badCopies', {
           ...all,
           [key]: [...new Set([...(all[key] ?? []), ...sameTime])],
@@ -1072,19 +1084,19 @@ export function createBackupService(ctx: AppContext) {
         if (previousId) learnId(previousId);
         const library = identity();
         const owner = { libraryId: library.id, ...(library.restored ? { restored: true } : {}) };
-        const writeManifest = (m: Record<string, unknown>) =>
-          replaceFile(join(root, 'backup-manifest.json'), (tmp) =>
-            writeFileSync(tmp, JSON.stringify(m, null, 2) + '\n'),
-          );
+        const manifestText = (m: Record<string, unknown>) => JSON.stringify(m, null, 2) + '\n';
+        const writeManifest = (text: string) =>
+          replaceFile(join(root, 'backup-manifest.json'), (tmp) => writeFileSync(tmp, text));
+        // As a restore from this backup knew it (`library.badCopies`), before anything here changes.
+        const key = backupKeyOf(root);
         const existing = existingBackup(root);
         const first = existing === null || isFreeBackup(existing);
         mkdirSync(root, { recursive: true });
         // Whose it is comes first, so that a first backup cut short is still known as this library's (BAK-6.6). Without a
         // format it can't be restored until it's finished (BAK-4.6).
-        if (first) writeManifest(owner);
-        syncVideos(root, fat32, result);
-        replaceFile(join(root, 'library.sqlite'), (tmp) => ctx.db.snapshotTo(tmp));
-        writeManifest({
+        if (first) writeManifest(manifestText(owner));
+        syncVideos(root, fat32, result, key);
+        const finished = manifestText({
           format: BACKUP_FORMAT,
           formatVersion: BACKUP_FORMAT_VERSION,
           appVersion: pkg.version,
@@ -1092,6 +1104,21 @@ export function createBackupService(ctx: AppContext) {
           videoCount: ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM videos')?.n ?? 0,
           ...owner,
         });
+        // The bad copies still to write here (their files are in the trash) go by the manifest this backup ends with.
+        // Under both until it's written, so that a drive unplugged in between is known by the one it has.
+        const left = key === null ? undefined : settings().get('library.badCopies')[key];
+        if (left)
+          settings().set('library.badCopies', {
+            ...settings().get('library.badCopies'),
+            [backupKey(finished)]: left,
+          });
+        // The database's copy says so too, for a restore from this backup.
+        replaceFile(join(root, 'library.sqlite'), (tmp) => ctx.db.snapshotTo(tmp));
+        writeManifest(finished);
+        if (key !== null && left) {
+          const { [key]: _, ...others } = settings().get('library.badCopies');
+          settings().set('library.badCopies', others);
+        }
         replaceFile(join(root, 'README.txt'), (tmp) => writeFileSync(tmp, README));
         ctx.db.run(
           "UPDATE backup_runs SET status = 'ok', copied = ?, skipped = ?, removed = ?, bytes = ?, finished_at = ? WHERE id = ?",
@@ -1181,11 +1208,11 @@ export function createBackupService(ctx: AppContext) {
       restoring = true;
       const wasRunning = ctx.backgroundRunning();
       try {
-        await ctx.stopBackground();
-        // A job may have finished in the meantime.
-        if (videoIds().size > 0) throw conflict('Restore only works on an empty library');
-        // Not known counts as no (BAK-2.4).
+        // Not known counts as no (BAK-2.4). Asked here: nothing may wait between the check below and the restore.
         const fat32 = await ctx.adapters.system.isFat32(root).catch(() => false);
+        await ctx.stopBackground();
+        // A job may have finished in the meantime, or an upload.
+        if (videoIds().size > 0) throw conflict('Restore only works on an empty library');
         const result = restoreFrom(root, manifest, fat32);
         wasConnected = false;
         ctx.log.info(

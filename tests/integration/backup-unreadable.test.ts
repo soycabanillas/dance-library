@@ -215,6 +215,25 @@ describe('a restore from a drive that fails to read some files', () => {
     expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
   });
 
+  it('BAK-4.3: a video that arrives while the restore asks for the drive’s format still refuses it', async () => {
+    const h = await harness();
+    local(h, 'Backed up');
+    const path = drive(h);
+    await backup(h, path);
+    const n = await harness();
+    let arrived = '';
+    // An upload from a phone that finishes, or an Inbox scan: the queues are stopped, these aren't.
+    vi.spyOn(n.system, 'isFat32').mockImplementation(() => {
+      arrived = local(n, 'Arrived');
+      return Promise.resolve(false);
+    });
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('empty library');
+    expect(arrived).not.toBe('');
+    expect(n.ctx.db.all<{ id: string }>('SELECT id FROM videos').map((v) => v.id)).toEqual([
+      arrived,
+    ]);
+  });
+
   it('BAK-4.14, BAK-4.11: an unplugged drive, a Mac that cannot write, or no video at all fails, and leaves the library empty', async () => {
     const h = await harness();
     const ids = [local(h, 'A'), local(h, 'B'), local(h, 'C')].sort();

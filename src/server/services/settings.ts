@@ -38,8 +38,9 @@ export interface StoredSettings {
   /** By video ID, the files a restore couldn't read that no column tells about (BAK-6.14). */
   'library.missingFiles': Record<string, string[]>;
   /**
-   * By backup folder, the files (`<video ID>/<name>`) of which that drive has a copy it can't read and whose time in the
-   * library couldn't be changed, so nothing else tells its next backup to write them again (BAK-4.13).
+   * By backup (`backupKey` of its manifest), the files (`<video ID>/<name>`) of which that drive has a copy it can't
+   * read and whose time in the library couldn't be changed, so nothing else tells its next backup to write them again
+   * (BAK-4.13).
    */
   'library.badCopies': Record<string, string[]>;
 }
