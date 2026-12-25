@@ -135,4 +135,5 @@ Words used below:
 - `OFF-5.10` Remove (OFF-5.4) decides from what the Mac says at that moment, not from the reason this device stored:
   it shows on every copy the Mac doesn't keep for the practice list alone, and on a copy of a video the Mac doesn't
   know or doesn't want kept it deletes the copy. Such a copy shows no reason on the page, only its size: the one it
-  stored is no longer true.
+  stored is no longer true. Offline the page can't ask the Mac, and shows the reason each copy stored at its last
+  sync.

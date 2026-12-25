@@ -11,7 +11,14 @@ import {
 } from '../../shared/offline.ts';
 import type { VideoDetail } from '../../shared/types.ts';
 import { checkConnection } from './connection.ts';
-import { copyUrls, deleteUrls, deviceKeepsCopies, listCopies, removeCopy } from './store.ts';
+import {
+  copyUrls,
+  deleteUrls,
+  deviceKeepsCopies,
+  inTurn,
+  listCopies,
+  removeCopy,
+} from './store.ts';
 
 export interface SyncStatus {
   running: boolean;
@@ -165,12 +172,14 @@ export class OfflineSync {
       }
       if (a.kind === 'hold') {
         // The Mac has no file for it now: only why it's kept is written, the rest stays as it was (OFF-4.11).
-        // Read again: Remove on the Offline page may have deleted the copy while this sync downloaded others.
-        const copy = (await listCopies()).find((c) => c.id === a.copy.id);
-        if (!copy) continue;
+        // In its turn, and read again there: Remove on the Offline page may delete the copy during this sync.
         const { reason, practicePosition } = a;
-        const card = { ...copy.card, practicePosition };
-        await putJson(cache, metaUrl(copy.id), { ...copy, reason, practicePosition, card });
+        await inTurn(async () => {
+          const copy = (await listCopies()).find((c) => c.id === a.copy.id);
+          if (!copy) return;
+          const card = { ...copy.card, practicePosition };
+          await putJson(cache, metaUrl(copy.id), { ...copy, reason, practicePosition, card });
+        });
         continue;
       }
       if (a.kind === 'download') await this.download(cache, a.item, a.replaces);

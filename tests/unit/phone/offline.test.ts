@@ -346,6 +346,24 @@ describe('offline: the sync of this device', () => {
     expect(await copies()).toEqual(['new']);
   });
 
+  it('OFF-4.7, OFF-4.11: a waiting copy removed at the very moment the sync writes its reason is not written back either', async () => {
+    mac.items = [item('lost')];
+    await sync.run();
+    const [lost] = await listCopies();
+    mac.items = [];
+    mac.waiting = [waits('lost', { reason: 'both', practicePosition: 1 })];
+    const removals: Promise<void>[] = [];
+    caches.full = (path) => {
+      // Remove on the Offline page, as the sync starts to store the copy's entry.
+      if (path === '/offline-copies/lost' && !removals.length) removals.push(removeCopy(lost!));
+      return false;
+    };
+    await sync.run();
+    expect(removals).toHaveLength(1);
+    await Promise.all(removals);
+    expect(stored()).toEqual([]);
+  });
+
   it('OFF-4.12: once the Mac has a file again, the copy is downloaded again if it changed', async () => {
     mac.items = [item('lost')];
     await sync.run();

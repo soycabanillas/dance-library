@@ -45,8 +45,20 @@ export async function deleteUrls(urls: string[]): Promise<void> {
   for (const u of urls) await cache.delete(u);
 }
 
-export async function removeCopy(c: OfflineCopy): Promise<void> {
-  await deleteUrls(copyUrls(c));
+let turn: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `fn` once every earlier call has ended: removing a copy and writing to one that is already stored take turns,
+ * so a copy removed on the Offline page during a sync isn't written back half (OFF-4.7). Within this page only.
+ */
+export function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+  const mine = turn.then(fn, fn);
+  turn = mine.catch(() => undefined);
+  return mine;
+}
+
+export function removeCopy(c: OfflineCopy): Promise<void> {
+  return inTurn(() => deleteUrls(copyUrls(c)));
 }
 
 export async function removeAllCopies(): Promise<void> {
