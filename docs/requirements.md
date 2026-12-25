@@ -182,8 +182,8 @@ Browse the playlists and collections you already have on YouTube and Instagram f
 - **OFF-1** Can be **installed on the home screen**. On iPhone: Share › Add to Home Screen. On Android: Install app.
 - **OFF-2** A **"Keep offline"** switch on each video and in bulk. There's also an automatic option that keeps the **top 10 of the practice list** offline; the number can be changed. The marks are saved on the Mac, so both phones keep the same videos and you can also mark videos on the Mac. The Mac's own browser keeps no offline copies.
 - **OFF-3** Offline you can browse your offline videos with their details, play them with all the practice tools, and use markers and loops.
-- **OFF-4** Offline copies update when the phone opens the app while connected: new ones download, and ones you unmarked are removed.
-- **OFF-5** Shows how much phone storage the offline copies use, and lets you remove them.
+- **OFF-4** Offline copies update when the phone opens the app while connected: new ones download, and ones you unmarked are removed. A phone never removes a copy because the Mac has lost that video's file. _(changed in 1.7.0)_
+- **OFF-5** Shows how much phone storage the offline copies use, and lets you remove them. Remove goes by what the Mac says at that moment. _(changed in 1.7.0)_
 
 ---
 
@@ -282,6 +282,13 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **OFF-2, OFF-4, OFF-5** _(1.7.0)_: a phone keeps its copy of a video whose file the Mac no longer has (a restore couldn't
+  read it, a download or shrink failed, or the file is being made again). Until then the phone removed it at its next
+  sync, and that copy may be the last one of the video. A phone now removes a copy only when the Mac
+  says that I deleted the video, stopped keeping it offline or made it a link only, or when I remove it on that phone.
+  So a copy also stays while the Mac's library doesn't know its video (a new, empty library before a restore), and a
+  video whose file the Mac is missing keeps its copies even when it's no longer marked. Remove on the Offline page now
+  asks the Mac whether the video is still kept, where it went by the reason the phone had stored at its last sync.
 - **ADD-5, ADD-6, ADD-7, PHN-2** _(1.6.0)_: the original of a video that lost its file (a restore couldn't read it, or
   its shrinking failed) now goes back into that video, from the Inbox or a phone. Until then it was taken for a
   duplicate: the video stayed without its file, and the Inbox page offered to move the original, maybe the only copy

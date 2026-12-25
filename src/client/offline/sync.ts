@@ -7,10 +7,18 @@ import {
   type OfflineCopy,
   type OfflineItem,
   type OfflineList,
+  type SyncAction,
 } from '../../shared/offline.ts';
 import type { VideoDetail } from '../../shared/types.ts';
 import { checkConnection } from './connection.ts';
-import { copyUrls, deleteUrls, deviceKeepsCopies, listCopies, removeCopy } from './store.ts';
+import {
+  copyUrls,
+  deleteUrls,
+  deviceKeepsCopies,
+  inTurn,
+  listCopies,
+  removeCopy,
+} from './store.ts';
 
 export interface SyncStatus {
   running: boolean;
@@ -151,14 +159,27 @@ export class OfflineSync {
     const res = await fetch('/api/offline', { cache: 'no-store' });
     if (!res.ok) throw new Error(`offline list: ${res.status}`);
     const list = (await res.json()) as OfflineList;
-    const actions = planOfflineSync(list.items, await listCopies());
+    const actions = planOfflineSync(list.items, await listCopies(), list);
     const cache = await caches.open(OFFLINE_CACHE);
-    this.set({ total: actions.filter((a) => a.kind !== 'remove').length, done: 0 });
+    const counted = (a: SyncAction) => a.kind === 'download' || a.kind === 'refresh';
+    this.set({ total: actions.filter(counted).length, done: 0 });
     for (const a of actions) {
       if (!deviceKeepsCopies()) return;
       if (a.kind === 'remove') {
         const copy = (await listCopies()).find((c) => c.id === a.id);
         if (copy) await removeCopy(copy);
+        continue;
+      }
+      if (a.kind === 'hold') {
+        // The Mac has no file for it now: only why it's kept is written, the rest stays as it was (OFF-4.11).
+        // In its turn, and read again there: Remove on the Offline page may delete the copy during this sync.
+        const { reason, practicePosition } = a;
+        await inTurn(async () => {
+          const copy = (await listCopies()).find((c) => c.id === a.copy.id);
+          if (!copy) return;
+          const card = { ...copy.card, practicePosition };
+          await putJson(cache, metaUrl(copy.id), { ...copy, reason, practicePosition, card });
+        });
         continue;
       }
       if (a.kind === 'download') await this.download(cache, a.item, a.replaces);

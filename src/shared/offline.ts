@@ -30,10 +30,28 @@ export interface OfflineItem {
   previewUrl: string | null;
 }
 
+/** A video a device should still keep although the Mac has no file to give for it right now (OFF-4.11). */
+export interface OfflineWaiting {
+  id: string;
+  reason: OfflineReason;
+  practicePosition: number | null;
+}
+
 export interface OfflineList {
   /** How many of the practice list's first videos are kept automatically (0 = none). */
   practiceTopN: number;
   items: OfflineItem[];
+  /**
+   * Videos a device should still keep that have no file to give right now (missing, in error, or being downloaded
+   * or shrunk): a device leaves its copy of them as it is (OFF-4.11). Not sent before 1.7.0.
+   */
+  waiting?: OfflineWaiting[];
+  /**
+   * IDs of the videos this library knows and devices shouldn't keep (OFF-2.9): the only copies a sync removes
+   * (OFF-4.6). A copy of a video that is named nowhere in this answer stays (OFF-4.14, OFF-4.15). Not sent before
+   * 1.7.0: without it, a device removes what isn't in `items`, as it always did.
+   */
+  unwanted?: string[];
 }
 
 /** What a device has stored for one video (its `meta` entry). */
@@ -56,19 +74,38 @@ export interface OfflineCopy {
 export type SyncAction =
   | { kind: 'remove'; id: string }
   | { kind: 'download'; item: OfflineItem; replaces: OfflineCopy | null }
-  | { kind: 'refresh'; item: OfflineItem; copy: OfflineCopy };
+  | { kind: 'refresh'; item: OfflineItem; copy: OfflineCopy }
+  | { kind: 'hold'; copy: OfflineCopy; reason: OfflineReason; practicePosition: number | null };
 
 /**
  * Compares what the Mac wants kept with what this device has (OFF-4). Removals come first (they free space), then
  * downloads in the Mac's order (the practice list first), then refreshes of copies whose file didn't change.
  * A copy whose file URL changed is downloaded again (the Mac re-shrank or replaced it).
+ *
+ * Only a copy the Mac names as unwanted is removed (OFF-4.6): one of a video it doesn't know, such as a library that
+ * is still empty before a restore, stays (OFF-4.14). A copy of a waiting video keeps its files and details, because
+ * it may be the last copy (OFF-4.11): it gets a `hold` when its reason or practice position changed, and nothing
+ * otherwise. A Mac that doesn't name the unwanted ones (before 1.7.0) gets the old rule: what isn't listed goes.
  */
-export function planOfflineSync(wanted: OfflineItem[], have: OfflineCopy[]): SyncAction[] {
+export function planOfflineSync(
+  wanted: OfflineItem[],
+  have: OfflineCopy[],
+  says: Pick<OfflineList, 'waiting' | 'unwanted'> = {},
+): SyncAction[] {
   const want = new Map(wanted.map((w) => [w.id, w]));
   const copies = new Map(have.map((c) => [c.id, c]));
-  const removes: SyncAction[] = have
-    .filter((c) => !want.has(c.id))
+  const waiting = new Map((says.waiting ?? []).map((w) => [w.id, w]));
+  const unwanted = says.unwanted ? new Set(says.unwanted) : null;
+  const rest = have.filter((c) => !want.has(c.id));
+  const removes: SyncAction[] = rest
+    .filter((c) => (unwanted ? unwanted.has(c.id) && !waiting.has(c.id) : !waiting.has(c.id)))
     .map((c) => ({ kind: 'remove', id: c.id }));
+  const holds: SyncAction[] = [];
+  for (const c of rest) {
+    const w = waiting.get(c.id);
+    if (w && (w.reason !== c.reason || w.practicePosition !== c.practicePosition))
+      holds.push({ kind: 'hold', copy: c, reason: w.reason, practicePosition: w.practicePosition });
+  }
   const downloads: SyncAction[] = [];
   const refreshes: SyncAction[] = [];
   for (const w of wanted) {
@@ -77,7 +114,47 @@ export function planOfflineSync(wanted: OfflineItem[], have: OfflineCopy[]): Syn
       downloads.push({ kind: 'download', item: w, replaces: c ?? null });
     else refreshes.push({ kind: 'refresh', item: w, copy: c });
   }
-  return [...removes, ...downloads, ...refreshes];
+  return [...removes, ...downloads, ...refreshes, ...holds];
+}
+
+/**
+ * Why the Mac has devices keep this video now, from its list: `null` when it doesn't (unwanted, or a video it doesn't
+ * know). The reason a copy stored may be older than this (OFF-5.10).
+ */
+export function keptReason(
+  list: Pick<OfflineList, 'items' | 'waiting'>,
+  id: string,
+): OfflineReason | null {
+  return (
+    list.items.find((i) => i.id === id)?.reason ??
+    list.waiting?.find((w) => w.id === id)?.reason ??
+    null
+  );
+}
+
+/**
+ * The reason the Offline page gives for a copy (OFF-5.10): the Mac's, while it has devices keep the video; none when
+ * the Mac answered and doesn't (unwanted, a video it doesn't know, or one that only stays because its file is
+ * missing): what the copy stored would be untrue by now, and no sync updates it. Without the Mac's answer (not asked
+ * yet, offline, or a Mac before 1.7.0) the stored reason is all there is.
+ */
+export function shownReason(
+  list: OfflineList | null,
+  copy: Pick<OfflineCopy, 'id' | 'reason'>,
+): OfflineReason | null {
+  return list?.unwanted ? keptReason(list, copy.id) : copy.reason;
+}
+
+/**
+ * Whether a copy gets Remove on the Offline page (OFF-5.4, OFF-5.6, OFF-5.10): always, unless the Mac keeps the video
+ * for the practice list alone. Without the Mac's answer (not asked yet, offline, or a Mac before 1.7.0, which doesn't
+ * say which videos it knows) the reason the copy stored decides.
+ */
+export function removeShows(
+  list: OfflineList | null,
+  copy: Pick<OfflineCopy, 'id' | 'reason'>,
+): boolean {
+  return shownReason(list, copy) !== 'practice';
 }
 
 /** Offline videos in the order the offline list shows them: practice position, then title (OFF-3). */
