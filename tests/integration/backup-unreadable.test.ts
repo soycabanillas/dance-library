@@ -830,27 +830,6 @@ describe('the next backups', () => {
     expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
   });
 
-  it('BAK-6.3: putting back an older trash entry, which has no file, does not keep in the backup the file I then delete for good', async () => {
-    const { h, id, path } = await backedUpInTrash();
-    // Kept as a link only twice.
-    h.ctx.db.run(
-      `INSERT INTO trash_items (kind, video_id, title, reason, size, trashed_at)
-       SELECT kind, video_id, title, reason, size, trashed_at FROM trash_items WHERE video_id = ?`,
-      id,
-    );
-    await backup(h, path);
-    const n = await harness();
-    await restore(n, path);
-    const items = n.ctx.services.trash.list().map((x) => x.id);
-    expect(items).toHaveLength(2);
-    // The file is in the newest entry: the older one's file was never in the backup.
-    n.ctx.services.trash.restore(Math.min(...items));
-    expect(await detail(n, id)).toMatchObject({ kind: 'linked', status: 'linked', error: null });
-    n.ctx.services.trash.emptyNow();
-    expect((await backup(n, path)).removed).toBe(2);
-    expect(existsSync(inBackup(path, id, 'video.mp4'))).toBe(false);
-  });
-
   for (const status of ['error', 'pending', 'downloading'] as const)
     it(`BAK-6.3: emptying the trash leaves no copy in the video’s own folder, whatever was being tried (${status})`, async () => {
       const { h, id, path, item } = await backedUpInTrash();

@@ -170,17 +170,13 @@ export function createTrashService(ctx: AppContext) {
       ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
       // A restore couldn't read it: the backup keeps the file I want back (BAK-6.14).
       if (v && !v.has_file && !found) {
-        const others = ctx.db
+        // An older file that is still in the trash can be put back instead: then the video stays a link for now.
+        const older = ctx.db
           .all<{ id: number }>(
             "SELECT id FROM trash_items WHERE video_id = ? AND kind = 'file'",
             item.video_id,
           )
-          .filter((t) => existsSync(join(ctx.paths.trashItemDir(t.id), 'video.mp4')));
-        // The video's last file is still in the trash, in a newer entry: this entry's file was replaced long ago, and no
-        // backup has it. Nothing is missing, so deleting the newer one still gives the file up (BAK-6.3).
-        if (others.some((t) => t.id > item.id)) return;
-        // An older file that is still in the trash can be put back instead: then the video stays a link for now.
-        const older = others.length > 0;
+          .some((t) => existsSync(join(ctx.paths.trashItemDir(t.id), 'video.mp4')));
         const busy = ['pending', 'downloading', 'processing'].includes(v.status);
         ctx.services.videos.patch(item.video_id, {
           file_missing: 1,

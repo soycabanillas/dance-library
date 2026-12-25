@@ -14,8 +14,6 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
   the files the drive couldn't read is shown as it should (BAK-4).
 - Emptying the Trash no longer leaves a copy of a file kept as a link only in the library and in every later backup,
   when a download was waiting or running, or a shrink had failed (BAK-6).
-- Putting back an older Trash entry of a video kept as a link only twice no longer makes the backup keep the file you
-  then delete for good (BAK-6).
 - When a library is rebuilt from the `video.json` files and the drive can't read some other file of a video's folder, a
   video file you had deleted for good no longer stays in your other backups (BAK-6).
 
