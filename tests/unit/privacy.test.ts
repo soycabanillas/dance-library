@@ -207,8 +207,18 @@ describe('privacy patterns', () => {
     // Another word stays another word.
     expect(rules('my Cancan Nandu list', term)).toEqual([]);
     // Only the accents of Latin letters go: in other scripts a mark makes another word.
-    expect(rules('कल ハハ', ['किला', 'パパ'])).toEqual([]);
-    expect(rules('किला パパ', ['किला', 'パパ'])).toEqual(['private denylist', 'private denylist']);
+    expect(rules('कल ハハハ', ['किला', 'パパパ'])).toEqual([]);
+    // Both ways round: a term without the mark isn't in a text that has it.
+    expect(rules('ハハパ мой Μαρία 스윙한', ['ハハハ', 'мои', 'Μαρι', '스윙하'])).toEqual([]);
+    expect(rules('ハハパ мой Μαρία 스윙한', ['ハハパ', 'мой', 'Μαρία', '스윙한'])).toHaveLength(4);
+    // The same in a file's name.
+    expect(scanNames(['docs/ハハハ.md', 'docs/мои.md'], ['パパパ', 'мой'])).toEqual([]);
+    expect(scanNames(['docs/パパパ.md', 'docs/Мой.md'], ['パパパ', 'мой'])).toHaveLength(2);
+    expect(scanNames(['docs/cancion-nandu.md'], term)).toHaveLength(1);
+    expect(rules('किला パパパ', ['किला', 'パパパ'])).toEqual([
+      'private denylist',
+      'private denylist',
+    ]);
     // A term that is nothing once compared (only accents, signs nobody sees) is in no line, not in every one.
     const nothing = [
       '\u0301\u0300\u0302',
@@ -1015,31 +1025,27 @@ describe('refreshing the private denylist', () => {
     expect(denylistTerms(['Canción Faves', 'cancion faves', 'CANCIÓN FAVES'])).toEqual([
       'Canción Faves',
     ]);
-    // A term an earlier version wrote in the block with its # is kept too, as a line the check reads.
-    const hashed = `${DENYLIST_BEGIN}\n#hash-faves\nold-mac\n${DENYLIST_END}\n`;
-    expect(refreshedDenylist(hashed, { ...app, tailscale: null }).terms).toEqual(
-      expect.arrayContaining(['hash-faves', 'old-mac']),
-    );
-    // The check never looked for it, so it is new to it: left out and named when the repository holds it.
-    const common = refreshedDenylist(
-      hashed,
+    // A # line in the block was never a term for the check, whatever it was meant as (a note, a term put aside,
+    // a name an earlier version wrote with its sign): a refresh that failed doesn't make one of it.
+    const noted = `${DENYLIST_BEGIN}\n# note about this\n#\n#TODO check\n#hash-faves\nold-mac\n${DENYLIST_END}\n`;
+    for (const sources of [
       { ...app, tailscale: null },
-      holds((t) => t === 'hash-faves'),
+      { overview: null, accounts: null, phones: null, tailscale: null },
+    ]) {
+      const r = refreshedDenylist(noted, sources);
+      expect(r.terms).toContain('old-mac');
+      for (const term of ['note about this', 'TODO check', 'hash-faves'])
+        expect(r.terms).not.toContain(term);
+      expect(parseDenylist(r.text)).toEqual(r.terms);
+    }
+    // A term the block has twice, as an earlier version told them apart, is kept and counted once.
+    const doubled = refreshedDenylist(
+      `${DENYLIST_BEGIN}\nCanción Faves\ncancion faves\n${DENYLIST_END}\n`,
+      { overview: null, accounts: null, phones: null, tailscale: null },
+      holds(() => true),
     );
-    expect(common.terms).not.toContain('hash-faves');
-    expect(common.terms).toContain('old-mac');
-    expect(common.skipped).toEqual(['hash-faves']);
-    // A comment in the block stays a comment: only a # right before a name was a term.
-    const noted = `${DENYLIST_BEGIN}\n# note about this\n#\n#  spaced\nold-mac\n${DENYLIST_END}\n`;
-    expect(refreshedDenylist(noted, { ...app, tailscale: null }).terms).not.toEqual(
-      expect.arrayContaining(['note about this']),
-    );
-    expect(
-      parseDenylist(
-        refreshedDenylist(noted, { overview: null, accounts: null, phones: null, tailscale: null })
-          .text,
-      ),
-    ).toEqual(['old-mac']);
+    expect(doubled.terms).toHaveLength(1);
+    expect(doubled.keptHeld).toEqual(doubled.terms);
     // What is kept is what is written: a line with a sign before it is the term without it, once, and counted.
     const signed = `${DENYLIST_BEGIN}\n@new.teacher\n@@old.teacher\n@ab\n${DENYLIST_END}\n`;
     const signs = refreshedDenylist(

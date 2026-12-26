@@ -6,7 +6,7 @@
 //   email addresses outside test domains);
 // - a private denylist of your own terms (collection names, usernames, the Mac's name), kept outside the repository
 //   in `<git common dir>/info/privacy-denylist`, one term per line, `#` for comments. A term is looked for whatever
-//   its capitals and with or without its accents (`Canción` and `cancion` are the same).
+//   its capitals and, in Latin letters, with or without its accents (`Canción` and `cancion` are the same).
 //
 // Each line is read as written and with its addresses decoded (`%C3%B3`, a query's `+`); a page also as shown. The
 // names of the repository's files are checked too.
@@ -138,12 +138,14 @@ const UNACCENTED: Record<string, string> = {
  * A private term, or the text or file's name it's looked for in: as `comparable`, and without accents, which names
  * are often typed without (`Canción` as `cancion`, in a link, a folder or a command). So a term that without its
  * accents is an ordinary word is found where that word is. Only the accents of Latin letters go: in other scripts a
- * mark makes another letter or word (`パ` and `ハ`), and stays.
+ * mark makes another letter or word (`パ` and `ハ`), and stays on its letter (composed again), so a term is in a
+ * text only with the same marks. A file's name is compared the same way (`namePatterns`).
  */
 const unaccented = (text: string) =>
   comparable(text)
     .normalize('NFD')
     .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .normalize('NFC')
     .replace(/[øłđðħıßæœþ]/g, (letter) => UNACCENTED[letter]!);
 
 /** Bytes as text: UTF-8, where those that aren't become a mark. */
@@ -261,9 +263,11 @@ const NOT_ADDRESS = /@(?=\d)(?![^/]*\.(?:com|net|org|io)(?![a-z0-9]))/gi;
  */
 const namePatterns = (denylist: readonly string[]) =>
   denylist.map((term) => {
-    const words = unaccented(term).match(/[\p{L}\p{N}]+/gu) ?? [];
+    // A mark that is left belongs to its word: it is no sign between two.
+    const words = unaccented(term).match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
     if (words.join('').length < 3) return undefined;
-    return new RegExp(words.join('[^\\p{L}\\p{N}/]*'), 'u');
+    // The name goes on with no mark: one more makes another letter.
+    return new RegExp(`${words.join('[^\\p{L}\\p{N}\\p{M}/]*')}(?!\\p{M})`, 'u');
   });
 
 /** What the names of files (whole paths) hold, as line 0. Reports mask them: `shown`. */
@@ -664,7 +668,7 @@ export function mergeDenylist(existing: string, terms: readonly string[]): strin
   const header = kept
     ? kept
     : '# Private terms the privacy check refuses (docs/process.md § 10). One per line; # for comments, so write a\n' +
-      '# term that starts with # without it. Capitals and accents make no difference.\n' +
+      '# term that starts with # without it. Capitals make no difference, nor do the accents of Latin letters.\n' +
       '# Add your own above the BEGIN line; never commit this file (it lives in .git/info).';
   const block = terms.map(listed).filter(Boolean);
   return `${header}\n\n${DENYLIST_BEGIN}\n${block.join('\n')}${block.length ? '\n' : ''}${DENYLIST_END}\n`;
@@ -720,7 +724,8 @@ const isObject = (value: unknown): value is object => typeof value === 'object' 
  * of the app's three answers without the others. `unanswered` names the sources. `keptHeld` are the kept terms the
  * checked files hold: they stay too, and the check refuses those lines until a refresh that both answer.
  *
- * A term is one term whatever its capitals and accents, as for the check: the one the block had stays as written.
+ * A term is one term whatever its capitals and its Latin letters' accents, as for the check: the one the block had
+ * stays as written, the first one when it had it twice.
  */
 export function refreshedDenylist(
   existing: string,
@@ -764,17 +769,20 @@ export function refreshedDenylist(
   }
   const unanswered = [...(app ? [] : ['the app']), ...(named ? [] : ['Tailscale'])];
   const found = denylistTerms(candidates.filter((c): c is string => typeof c === 'string'));
-  // The block's lines as terms, as `mergeDenylist` writes them: what is kept is what is written. A `#` right before
-  // a name is a term an earlier version wrote with its sign: the check never looked for it, so it is new to it, and
-  // is left out like a new one when the repository holds it. Any other `#` line is a comment and goes.
+  // The block's lines as terms, as `mergeDenylist` writes them: what is kept is what is written. A `#` line was
+  // never a term for the check, whatever it was meant as (a note, or a name an earlier version wrote with its sign,
+  // `#name` or `# name`): it goes, and a refresh that both sources answer writes such a name properly.
   const block = unanswered.length ? denylistParts(existing).block.map((l) => l.trim()) : [];
-  const asTerms = (lines: string[]) => lines.map(listed).filter((t) => t.length >= 3);
-  const revived = asTerms(block.filter((l) => /^#\S/.test(l)));
-  const kept = asTerms(block.filter((l) => !l.startsWith('#')));
+  const kept = block
+    .filter((l) => !l.startsWith('#'))
+    .map(listed)
+    .filter((t) => t.length >= 3);
   // One term for the check is one term here: compared as the check compares.
-  const terms = new Map(kept.map((t) => [unaccented(t), t]));
+  const terms = new Map<string, string>();
+  for (const t of kept) if (!terms.has(unaccented(t))) terms.set(unaccented(t), t);
+  const keptOnce = [...terms.values()];
   const fresh = new Map<string, string>();
-  for (const t of [...found, ...revived])
+  for (const t of found)
     if (!terms.has(unaccented(t)) && !fresh.has(unaccented(t))) fresh.set(unaccented(t), t);
   const news = [...fresh.values()];
   const among = (list: readonly string[], of: readonly string[]) =>
@@ -791,7 +799,7 @@ export function refreshedDenylist(
     skipped,
     inOwnFiles,
     ownHeld: among(held(own).checked, own),
-    keptHeld: kept.length ? among(held(kept).checked, kept) : [],
+    keptHeld: keptOnce.length ? among(held(keptOnce).checked, keptOnce) : [],
     unanswered,
   };
 }
