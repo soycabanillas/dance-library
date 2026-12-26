@@ -137,9 +137,10 @@ const UNACCENTED: Record<string, string> = {
 /**
  * A private term, or the text or file's name it's looked for in: as `comparable`, and without accents, which names
  * are often typed without (`Canción` as `cancion`, in a link, a folder or a command). So a term that without its
- * accents is an ordinary word is found where that word is. Only the accents of Latin letters go: in other scripts a
- * mark makes another letter or word (`パ` and `ハ`), and stays on its letter (composed again), so a term is in a
- * text only with the same marks. A file's name is compared the same way (`namePatterns`).
+ * accents is an ordinary word is found where that word is. Only the accents of Latin letters go. In other scripts
+ * nothing is taken off, and a letter with its mark is one letter where the script has such a letter (`パ` isn't
+ * `ハ`, `й` isn't `и`); where it has none (a Devanagari vowel sign) the mark is a character after its letter. A term
+ * is looked for as a part of the text, so it is also found inside a longer word, in any script.
  */
 const unaccented = (text: string) =>
   comparable(text)
@@ -263,11 +264,9 @@ const NOT_ADDRESS = /@(?=\d)(?![^/]*\.(?:com|net|org|io)(?![a-z0-9]))/gi;
  */
 const namePatterns = (denylist: readonly string[]) =>
   denylist.map((term) => {
-    // A mark that is left belongs to its word: it is no sign between two.
-    const words = unaccented(term).match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+    const words = unaccented(term).match(/[\p{L}\p{N}]+/gu) ?? [];
     if (words.join('').length < 3) return undefined;
-    // The name goes on with no mark: one more makes another letter.
-    return new RegExp(`${words.join('[^\\p{L}\\p{N}\\p{M}/]*')}(?!\\p{M})`, 'u');
+    return new RegExp(words.join('[^\\p{L}\\p{N}/]*'), 'u');
   });
 
 /** What the names of files (whole paths) hold, as line 0. Reports mask them: `shown`. */
@@ -310,7 +309,7 @@ export const scanText = (file: string, text: string, denylist: readonly string[]
   shown(scanLines(file, textReadings(text), denylist), denylist);
 
 /**
- * The terms of `denylist` that a text holds, as the check finds them in a file: whatever their capitals and accents,
+ * The terms of `denylist` that a text holds, as the check finds them in a file: whatever their capitals and (Latin) accents,
  * also in an address. Of any file: the check's own two (`SELF_FILES`) are read like the others.
  */
 export const termsIn = (text: string, denylist: readonly string[]) => [
@@ -616,14 +615,14 @@ const listed = (term: string) =>
 /**
  * Cleans candidate terms: one line each without a leading `#` or `@`, splits URLs into their identifying parts, drops
  * generic words, numbers under six digits and anything shorter than 4 characters, and removes duplicates (capitals
- * and accents ignored).
+ * and the accents of Latin letters ignored).
  */
 export function denylistTerms(candidates: readonly (string | null | undefined)[]): string[] {
   const out = new Map<string, string>();
   const add = (raw: string) => {
     const t = listed(raw);
     if (t.length < 4 || GENERIC.has(t.toLowerCase()) || /^\d{1,5}$/.test(t)) return;
-    // One term for the check is one term here: capitals and accents apart.
+    // One term for the check is one term here: capitals and the accents of Latin letters apart.
     const key = unaccented(t);
     if (!out.has(key)) out.set(key, t);
   };

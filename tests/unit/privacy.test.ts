@@ -208,6 +208,14 @@ describe('privacy patterns', () => {
     expect(rules('my Cancan Nandu list', term)).toEqual([]);
     // Only the accents of Latin letters go: in other scripts a mark makes another word.
     expect(rules('कल ハハハ', ['किला', 'パパパ'])).toEqual([]);
+    // Where a script has no letter with the mark on it, a term is found inside a longer word, as any term is, in a
+    // text and in a name alike.
+    expect(rules('नई किताबें', ['नई किताब'])).toEqual(['private denylist']);
+    expect(scanNames(['docs/नई-किताबें.md'], ['नई किताब'])).toHaveLength(1);
+    expect(scanNames(['docs/किताबें.md'], ['किताब'])).toHaveLength(1);
+    // In a name any signs can be between a term's words: an emoji's are signs too.
+    expect(scanNames(['docs/fave-moves.md'], ['Fave #\ufe0f\u20e3 moves'])).toHaveLength(1);
+    expect(scanNames(['docs/1-fave-moves.md'], ['1\ufe0f\u20e3 Fave moves'])).toHaveLength(1);
     // Both ways round: a term without the mark isn't in a text that has it.
     expect(rules('ハハパ мой Μαρία 스윙한', ['ハハハ', 'мои', 'Μαρι', '스윙하'])).toEqual([]);
     expect(rules('ハハパ мой Μαρία 스윙한', ['ハハパ', 'мой', 'Μαρία', '스윙한'])).toHaveLength(4);

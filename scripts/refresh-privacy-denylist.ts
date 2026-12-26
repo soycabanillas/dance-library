@@ -8,7 +8,8 @@
 // added (they would block every commit touching those lines): they are listed for a person to check, since they may
 // be generic words or a leak.
 // When the app or Tailscale doesn't answer, the terms the file had stay, with what the other one says, and it ends
-// with exit code 1: run it again once both answer.
+// with exit code 1: run it again once both answer. While one is off for good (Tailscale signed out), every run ends
+// so and only adds: names that are gone are taken out by hand, between the BEGIN and END lines of the file.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -96,7 +97,7 @@ note(
 );
 note(
   ownHeld,
-  'you wrote in the list yourself appear in the repository (capitals and accents make no difference): the check ' +
+  'you wrote in the list yourself appear in the repository (capitals and the accents of Latin letters make no difference): the check ' +
     'refuses those lines. Take a generic word out of the list; remove a real leak.',
 );
 note(
@@ -118,6 +119,10 @@ if (unanswered.length) {
   console.error(
     'The terms the list had were kept, so nothing is missing from it, but new names may be. Run it again once ' +
       `${unanswered.join(' and ')} answer${unanswered.length > 1 ? '' : 's'}.`,
+  );
+  console.error(
+    'If one of them is off for good, names that are gone stay in the list: take them out by hand, between the ' +
+      'BEGIN and END lines of the file (docs/process.md § 10).',
   );
   process.exit(1);
 }
