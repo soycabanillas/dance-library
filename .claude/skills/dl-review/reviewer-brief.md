@@ -122,15 +122,17 @@ Then answer with the same text.
   A refusal of an ordinary command, or an opening an honest slip could hit, is a finding.
 - The private list of the privacy check (`docs/process.md` § 10; `scripts/lib/privacy.ts`,
   `scripts/refresh-privacy-denylist.ts`): a term is compared without capitals and accents (`unaccented`) in texts
-  and in names alike (only Latin letters lose their accents; in other scripts nothing is taken off; a term is a part
-  of the text, so it is also found inside a longer word; in a name any signs may be between its words; a term of
-  fewer than 3 characters once compared is ignored); whatever writes a term to the list writes a line
-  `parseDenylist` reads back (one line, no leading `#`); the refresh leaves terms out, and tells two terms apart,
-  with the check's own comparison (`termsIn`, `unaccented`), reading the text of the files the check reads (a term
-  only in the check's own two files, or only in a file's name, goes into the list; the first is named by the
-  refresh, the second noted by the check); and a refresh whose source didn't answer takes no term out of the list
-  and ends with an error. A change that compares a term another way in one place, or lets a failed read shorten the
-  list, is a finding. Tests and descriptions use made-up terms only, and nothing prints the list.
+  and in names (only Latin letters lose their accents; in other scripts nothing is taken off; a term is a part of
+  the text, so it is also found inside a longer word; in a name any signs may be between its words, and a mark that
+  has no letter of its own (a Devanagari vowel sign, a Hebrew point, an emoji's keycap) counts as a sign, so there a
+  term is also found with other such marks or none; a term of fewer than 3 characters once compared is ignored);
+  whatever writes a term to the list writes a line `parseDenylist` reads back (one line, no leading `#`); the
+  refresh leaves terms out, and tells two terms apart, with the check's own comparison (`termsIn`, `unaccented`),
+  reading the text of the files the check reads (a term only in the check's own two files, or only in a file's name,
+  goes into the list; the first is named by the refresh, the second noted by the check); and a refresh whose source
+  didn't answer takes no term out of the list and ends with an error. A change that compares a term in a way these
+  lines don't name, or lets a failed read shorten the list, is a finding. Tests and descriptions use made-up terms
+  only, and nothing prints the list.
 - Private Claude pages (`docs/process.md` § 10, ADR 0014) are made from the repository's Markdown
   (`scripts/render-guide.ts`), pass `npm run check:privacy -- --file <page>` before every publish (the guide
   `--guide`, which lets the account's name through only in the exact address of a file or folder of this repository's

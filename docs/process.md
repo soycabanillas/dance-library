@@ -342,28 +342,29 @@ Tests use synthetic data (`tests/fixtures/`, `src/server/adapters/fakes/world.ts
 names, emails) and against a private list of your own terms kept outside the repository (`.git/info/privacy-denylist`,
 rebuilt by `npm run privacy:refresh`, which `/dl-maintenance` runs monthly). CI runs the generic patterns on the whole
 tree. A term of your list is found whatever its capitals and, in Latin letters, with or without its accents (`Canción`
-typed as `cancion`, `Straße` as `strasse`), in texts and in names alike, so a term that without its accents is an
-ordinary word is found where that word is. In other scripts nothing is taken off. A term is looked for as a part of the
-text, so it is also found inside a longer word. A term of fewer than 3 characters once compared (only accents, or signs
-nobody sees) is ignored. In the list a line that starts with `#` is a comment: the refresh writes a term that starts
-with `#` or `@` without that sign, and so do you when you add one by hand. The refresh leaves out the terms the
-repository already holds in the text of a file, read as the check reads them, and lists them for you to check (a term
-that is only in a file's name stays in the list, and the check notes that name). It also counts the terms that only the
-check's own two files hold (they go into the list, and are for you to check there), the lines you wrote yourself that
-the repository holds, and, after a refresh that failed, the kept terms it holds: the check refuses those lines. When the
-app or Tailscale doesn't answer (a Tailscale that is stopped or signed out counts as not answering) it keeps the terms
-its part of the list had, adds what did answer, and ends with an error: run it again once both answer. While one of them
-is off for good (Tailscale signed out), every refresh ends so and only adds: take the names that are gone out by hand,
-between the list's BEGIN and END lines. Every line is read as written and with its addresses decoded, as a browser reads
-them (`%C3%B3` is ó, and so is `%F3` in an older address; a `+` after a `?` is a space), so a name in an address pasted
-from the browser is found too. The names of files and folders are checked as well, with any signs or none between the
-words of a term, and compared as in a text (`lindy-friends`): of new and renamed files in the commit hook, of every
-tracked file in CI. A path that holds a finding is reported only as its length (`…(21)`). A term of your private list
-can also be an ordinary name (a collection called like one of the app's parts), so the hook refuses it in a new name
-only when no name in the last commit, or in a commit being merged, picked, reverted or rebased, holds it yet (after
-`cherry-pick -n` or `merge --squash` git doesn't say which commit that is, so its names count as new). The others, and
-all those in the whole tree, are only noted, as numbers, for a person to check: a real one is a leak to rename.
-`--history` lists every one.
+typed as `cancion`, `Straße` as `strasse`), in texts and in names, so a term that without its accents is an ordinary
+word is found where that word is. In other scripts nothing is taken off. A term is looked for as a part of the text, so
+it is also found inside a longer word. A term of fewer than 3 characters once compared (only accents, or signs nobody
+sees) is ignored. In the list a line that starts with `#` is a comment: the refresh writes a term that starts with `#`
+or `@` without that sign, and so do you when you add one by hand. The refresh leaves out the terms the repository
+already holds in the text of a file, read as the check reads them, and lists them for you to check (a term that is only
+in a file's name stays in the list, and the check notes that name). It also counts the terms that only the check's own
+two files hold (they go into the list, and are for you to check there), the lines you wrote yourself that the repository
+holds, and, after a refresh that failed, the kept terms it holds: the check refuses those lines. When the app or
+Tailscale doesn't answer (a Tailscale that is stopped or signed out counts as not answering) it keeps the terms its part
+of the list had, adds what did answer, and ends with an error: run it again once both answer. While one of them is off
+for good (Tailscale signed out), every refresh ends so and only adds: take the names that are gone out by hand, between
+the list's BEGIN and END lines. Every line is read as written and with its addresses decoded, as a browser reads them
+(`%C3%B3` is ó, and so is `%F3` in an older address; a `+` after a `?` is a space), so a name in an address pasted from
+the browser is found too. The names of files and folders are checked as well, with any signs or none between the words
+of a term (`lindy-friends`); in a name a mark that has no letter of its own (a Devanagari vowel sign, a Hebrew point, an
+emoji's keycap) counts as a sign, so there a term is also found with other such marks or none: of new and renamed files
+in the commit hook, of every tracked file in CI. A path that holds a finding is reported only as its length (`…(21)`). A
+term of your private list can also be an ordinary name (a collection called like one of the app's parts), so the hook
+refuses it in a new name only when no name in the last commit, or in a commit being merged, picked, reverted or rebased,
+holds it yet (after `cherry-pick -n` or `merge --squash` git doesn't say which commit that is, so its names count as
+new). The others, and all those in the whole tree, are only noted, as numbers, for a person to check: a real one is a
+leak to rename. `--history` lists every one.
 
 **Private Claude pages** (artifacts) are another copy outside the Mac: the guide `docs/working-with-claude.md`, and
 the spec gate's mockups (`docs/mockups.md`). They follow the same rules. Before a page is created or updated, its

@@ -97,8 +97,8 @@ note(
 );
 note(
   ownHeld,
-  'you wrote in the list yourself appear in the repository (capitals and the accents of Latin letters make no difference): the check ' +
-    'refuses those lines. Take a generic word out of the list; remove a real leak.',
+  'you wrote in the list yourself appear in the repository (capitals and the accents of Latin letters make no ' +
+    'difference): the check refuses those lines. Take a generic word out of the list; remove a real leak.',
 );
 note(
   keptHeld,

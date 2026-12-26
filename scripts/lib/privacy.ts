@@ -140,7 +140,8 @@ const UNACCENTED: Record<string, string> = {
  * accents is an ordinary word is found where that word is. Only the accents of Latin letters go. In other scripts
  * nothing is taken off, and a letter with its mark is one letter where the script has such a letter (`パ` isn't
  * `ハ`, `й` isn't `и`); where it has none (a Devanagari vowel sign) the mark is a character after its letter. A term
- * is looked for as a part of the text, so it is also found inside a longer word, in any script.
+ * is looked for as a part of the text, so it is also found inside a longer word, in any script. A file's name is
+ * compared with this too, and then more loosely: `namePatterns`.
  */
 const unaccented = (text: string) =>
   comparable(text)
@@ -260,7 +261,10 @@ const NOT_ADDRESS = /@(?=\d)(?![^/]*\.(?:com|net|org|io)(?![a-z0-9]))/gi;
 
 /**
  * Each private term as it can be in a file's name: with any signs, or none, between its words (`lindy-friends`,
- * `LindyFriends`). Undefined for one that is almost only signs (`C++`), which would be in every name.
+ * `LindyFriends`). A word is letters and digits: a mark that has no letter of its own (a Devanagari vowel sign, a
+ * Hebrew point, an emoji's keycap) is a sign, also inside a word, so a term is found in a name that has other such
+ * marks or none; not the other way round, as the name's letters must follow each other. Undefined for a term that is
+ * almost only signs (`C++`), which would be in every name.
  */
 const namePatterns = (denylist: readonly string[]) =>
   denylist.map((term) => {
@@ -309,8 +313,9 @@ export const scanText = (file: string, text: string, denylist: readonly string[]
   shown(scanLines(file, textReadings(text), denylist), denylist);
 
 /**
- * The terms of `denylist` that a text holds, as the check finds them in a file: whatever their capitals and (Latin) accents,
- * also in an address. Of any file: the check's own two (`SELF_FILES`) are read like the others.
+ * The terms of `denylist` that a text holds, as the check finds them in a file: whatever their capitals and the
+ * accents of their Latin letters, also in an address. Of any file: the check's own two (`SELF_FILES`) are read like
+ * the others.
  */
 export const termsIn = (text: string, denylist: readonly string[]) => [
   ...new Set(
