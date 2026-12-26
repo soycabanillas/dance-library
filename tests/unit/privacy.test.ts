@@ -206,34 +206,40 @@ describe('privacy patterns', () => {
     expect(rules('Canción Ñandú, cancion nandu', term)).toEqual(['private denylist']);
     // Another word stays another word.
     expect(rules('my Cancan Nandu list', term)).toEqual([]);
-    // Only the accents of Latin letters go: where a script has a letter with its mark on it, that is another letter.
+    // In a text only the accents of Latin letters go. In other scripts nothing is taken off: a letter with its mark is
+    // another letter (`パ`, `й`, `ί`), both ways round, and a mark that has no letter of its own stays after its letter.
     expect(rules('कल ハハハ', ['किला', 'パパパ'])).toEqual([]);
-    // Where a script has no letter with the mark on it, a term is found inside a longer word, as any term is, in a
-    // text and in a name.
-    expect(rules('नई किताबें', ['नई किताब'])).toEqual(['private denylist']);
-    expect(scanNames(['docs/नई-किताबें.md'], ['नई किताब'])).toHaveLength(1);
-    expect(scanNames(['docs/किताबें.md'], ['किताब'])).toHaveLength(1);
-    // In a name any signs can be between a term's words: an emoji's are signs too.
-    expect(scanNames(['docs/fave-moves.md'], ['Fave #\ufe0f\u20e3 moves'])).toHaveLength(1);
-    expect(scanNames(['docs/1-fave-moves.md'], ['1\ufe0f\u20e3 Fave moves'])).toHaveLength(1);
-    // In a name such a mark is a sign, also inside a word: a term is found with other such marks or none, which it
-    // isn't in a text; not the other way round.
-    for (const name of ['docs/कुतुब.md', 'docs/कतब.md', 'docs/कताब.md']) {
-      expect(scanNames([name], ['किताब']), name).toHaveLength(1);
-      expect(rules(name, ['किताब']), name).toEqual([]);
-    }
-    expect(scanNames(['docs/किताब.md'], ['कतब'])).toEqual([]);
-    // Both ways round, for a letter the script has with its mark: a term without the mark isn't in a text that has it.
     expect(rules('ハハパ мой Μαρία 스윙한', ['ハハハ', 'мои', 'Μαρι', '스윙하'])).toEqual([]);
+    expect(rules('ΜΑΡΙΑ Елка שלום कतब', ['Μαρία', 'Ёлка', 'שָׁלוֹם', 'किताब'])).toEqual([]);
     expect(rules('ハハパ мой Μαρία 스윙한', ['ハハパ', 'мой', 'Μαρία', '스윙한'])).toHaveLength(4);
-    // The same in a file's name.
-    expect(scanNames(['docs/ハハハ.md', 'docs/мои.md'], ['パパパ', 'мой'])).toEqual([]);
-    expect(scanNames(['docs/パパパ.md', 'docs/Мой.md'], ['パパパ', 'мой'])).toHaveLength(2);
-    expect(scanNames(['docs/cancion-nandu.md'], term)).toHaveLength(1);
-    expect(rules('किला パパパ', ['किला', 'パパパ'])).toEqual([
-      'private denylist',
-      'private denylist',
-    ]);
+    expect(rules('किला パパパ', ['किला', 'パパパ'])).toHaveLength(2);
+    // A term is a part of the text, so it is also found inside a longer word, as any term is.
+    expect(rules('नई किताबें', ['नई किताब'])).toEqual(['private denylist']);
+    // In a file's name every mark goes, in any script, as it always did: names are typed without them, or with others.
+    const inName = (name: string, listed: string) =>
+      scanNames([`docs/${name}.md`], [listed]).length;
+    for (const [name, listed] of [
+      ['cancion-nandu', 'Canción Ñandú'],
+      ['ΜΑΡΙΑ', 'Μαρία'],
+      ['Μαρία', 'ΜΑΡΙΑ'],
+      ['Елка', 'Ёлка'],
+      ['Ёлка', 'Елка'],
+      ['שלום', 'שָׁלוֹם'],
+      ['שָׁלוֹם', 'שלום'],
+      ['ハハハ', 'パパパ'],
+      ['किताब', 'कतब'],
+      ['कतब', 'किताब'],
+      ['कुतुब', 'किताब'],
+      ['नई-किताबें', 'नई किताब'],
+    ] as const)
+      expect(inName(name, listed), `${listed} in ${name}`).toBe(1);
+    expect(inName('ハハハ', 'ホホホ')).toBe(0);
+    // Any signs can be between a term's words there: an emoji's are signs too.
+    expect(inName('fave-moves', 'Fave #\ufe0f\u20e3 moves')).toBe(1);
+    expect(inName('1-fave-moves', '1\ufe0f\u20e3 Fave moves')).toBe(1);
+    // A term of fewer than 3 letters and digits is found in a name only as it is listed.
+    expect(inName('किला', 'किला')).toBe(1);
+    expect(inName('किल', 'किला')).toBe(0);
     // A term that is nothing once compared (only accents, signs nobody sees) is in no line, not in every one.
     const nothing = [
       '\u0301\u0300\u0302',

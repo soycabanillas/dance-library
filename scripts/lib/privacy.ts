@@ -134,21 +134,30 @@ const UNACCENTED: Record<string, string> = {
   þ: 'th',
 };
 
+const typed = (text: string) => text.replace(/[øłđðħıßæœþ]/g, (letter) => UNACCENTED[letter]!);
+
 /**
- * A private term, or the text or file's name it's looked for in: as `comparable`, and without accents, which names
- * are often typed without (`Canción` as `cancion`, in a link, a folder or a command). So a term that without its
- * accents is an ordinary word is found where that word is. Only the accents of Latin letters go. In other scripts
- * nothing is taken off, and a letter with its mark is one letter where the script has such a letter (`パ` isn't
- * `ハ`, `й` isn't `и`); where it has none (a Devanagari vowel sign) the mark is a character after its letter. A term
- * is looked for as a part of the text, so it is also found inside a longer word, in any script. A file's name is
- * compared with this too, and then more loosely: `namePatterns`.
+ * A private term, or the text it's looked for in: as `comparable`, and without the accents of Latin letters, which
+ * names are often typed without (`Canción` as `cancion`, in a link, a folder or a command). So a term that without
+ * its accents is an ordinary word is found where that word is. In other scripts nothing is taken off, and a letter
+ * with its mark is one letter where the script has such a letter (`パ` isn't `ハ`, `й` isn't `и`); where it has
+ * none (a Devanagari vowel sign) the mark is a character after its letter. A term is looked for as a part of the
+ * text, so it is also found inside a longer word, in any script.
  */
 const unaccented = (text: string) =>
-  comparable(text)
-    .normalize('NFD')
-    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
-    .normalize('NFC')
-    .replace(/[øłđðħıßæœþ]/g, (letter) => UNACCENTED[letter]!);
+  typed(
+    comparable(text)
+      .normalize('NFD')
+      .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+      .normalize('NFC'),
+  );
+
+/**
+ * A private term, or the file's name it's looked for in, for `namePatterns`: without any mark, in every script, as
+ * names were always compared. A name is short and typed by hand, with other marks than the term's or none (`ΜΑΡΙΑ`
+ * for `Μαρία`, a Hebrew name without its points), and a text isn't: there this would find unrelated words.
+ */
+const unmarked = (text: string) => typed(comparable(text).normalize('NFD').replace(/\p{M}/gu, ''));
 
 /** Bytes as text: UTF-8, where those that aren't become a mark. */
 const utf8 = (bytes: Buffer) => new TextDecoder().decode(bytes);
@@ -260,15 +269,14 @@ const textReadings = (text: string) =>
 const NOT_ADDRESS = /@(?=\d)(?![^/]*\.(?:com|net|org|io)(?![a-z0-9]))/gi;
 
 /**
- * Each private term as it can be in a file's name: with any signs, or none, between its words (`lindy-friends`,
- * `LindyFriends`). A word is letters and digits: a mark that has no letter of its own (a Devanagari vowel sign, a
- * Hebrew point, an emoji's keycap) is a sign, also inside a word, so a term is found in a name that has other such
- * marks or none; not the other way round, as the name's letters must follow each other. Undefined for a term that is
- * almost only signs (`C++`), which would be in every name.
+ * Each private term as it can be in a file's name: without marks (`unmarked`), and with any signs, or none, between
+ * its words (`lindy-friends`, `LindyFriends`). A word is letters and digits. Undefined for a term with fewer than 3
+ * of them (`C++`, or two letters with their marks): almost only signs, it would be in too many names, and is found
+ * in a name only as a text finds it (`scanLines`).
  */
 const namePatterns = (denylist: readonly string[]) =>
   denylist.map((term) => {
-    const words = unaccented(term).match(/[\p{L}\p{N}]+/gu) ?? [];
+    const words = unmarked(term).match(/[\p{L}\p{N}]+/gu) ?? [];
     if (words.join('').length < 3) return undefined;
     return new RegExp(words.join('[^\\p{L}\\p{N}/]*'), 'u');
   });
@@ -284,7 +292,7 @@ function nameFindings(paths: readonly string[], denylist: readonly string[]): Fi
       texts.map((text) => ({ n: 0, text })),
       denylist,
     );
-    const names = texts.map(unaccented);
+    const names = texts.map(unmarked);
     patterns.forEach((pattern, i) => {
       const hint = `term #${i + 1}`;
       if (pattern && !found.some((f) => f.hint === hint) && names.some((t) => pattern.test(t)))
