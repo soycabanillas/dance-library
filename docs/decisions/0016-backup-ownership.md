@@ -68,6 +68,9 @@ A backup made the drive look like the library: it removed every video folder the
 - After a rollback to a release before 1.5.0, the next backup removes the files that a restore couldn't read.
 - After a rollback, the older release writes backups without the ID and with its old rule; the next backup of a newer one
   writes the ID again.
+- After a rollback to a release before 1.7.1, a backup to a drive changes its manifest and leaves `library.badCopies`
+  alone: the mark for that drive then matches nothing, and a locked file's bad copy stays there, as before 1.7.1. The
+  mark only outlives a rollback during which no backup runs to that drive.
 - A folder no library claims stays on the drive: another library's, or a video purged before 1.3.0 that the drive hadn't
   lost yet (the migration lists the ones that uploads and imported files still name; of the rest no trace is left). A
   restore from the database skips it; one from the `video.json` files, which has nothing to compare with, brings it back
