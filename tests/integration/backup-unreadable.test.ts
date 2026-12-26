@@ -215,6 +215,25 @@ describe('a restore from a drive that fails to read some files', () => {
     expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
   });
 
+  it('BAK-4.3: a video that arrives while the restore asks for the drive’s format still refuses it', async () => {
+    const h = await harness();
+    local(h, 'Backed up');
+    const path = drive(h);
+    await backup(h, path);
+    const n = await harness();
+    let arrived = '';
+    // An upload from a phone that finishes, or an Inbox scan: the queues are stopped, these aren't.
+    vi.spyOn(n.system, 'isFat32').mockImplementation(() => {
+      arrived = local(n, 'Arrived');
+      return Promise.resolve(false);
+    });
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('empty library');
+    expect(arrived).not.toBe('');
+    expect(n.ctx.db.all<{ id: string }>('SELECT id FROM videos').map((v) => v.id)).toEqual([
+      arrived,
+    ]);
+  });
+
   it('BAK-4.14, BAK-4.11: an unplugged drive, a Mac that cannot write, or no video at all fails, and leaves the library empty', async () => {
     const h = await harness();
     const ids = [local(h, 'A'), local(h, 'B'), local(h, 'C')].sort();
@@ -897,8 +916,53 @@ describe('the next backups', () => {
     unreadable(inBackup(path, id, 'video.mp4'));
     const n = await harness();
     cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), { recursive: true });
+    // Older: the same size, another time.
+    utimesSync(join(n.ctx.paths.trashItemDir(item), 'video.mp4'), 1_700_000_000, 1_700_000_000);
     expect((await restore(n, path)).notCopied).toEqual([{ id, title: 'Kept', file: 'video.mp4' }]);
   });
+
+  for (const fat32 of [false, true])
+    it(`BAK-4.13: the newest file, still in the trash of this Mac, is used also when the video is missing an older one I asked back (${fat32 ? 'FAT32' : 'another format'})`, async () => {
+      const h = await harness();
+      const id = local(h, 'Twice', { source_url: URL });
+      local(h, 'Fine');
+      const older = h.ctx.services.trash.trashFile(id);
+      mkdirSync(h.ctx.paths.videoDir(id), { recursive: true });
+      writeFileSync(h.ctx.paths.videoFile(id), 'newer file');
+      h.ctx.services.videos.patch(id, {
+        kind: 'local',
+        status: 'ready',
+        has_file: 1,
+        file_size: 10,
+      });
+      const path = drive(h);
+      await backup(h, path);
+      const newer = h.ctx.services.trash.trashFile(id);
+      // The older file is no longer on this Mac, and I put its entry back: the video is missing a file, while the
+      // entry that is left has the newest one, the same as the drive's.
+      rmSync(h.ctx.paths.trashItemDir(older), { recursive: true });
+      h.ctx.services.trash.restore(older);
+      expect(await detail(h, id)).toMatchObject({ kind: 'linked', status: 'linked' });
+      await backup(h, path);
+      const bad = inBackup(path, id, 'video.mp4');
+      const good = join(h.ctx.paths.trashItemDir(newer), 'video.mp4');
+      // Only the library's database was lost: its trash is still there.
+      const n = await harness();
+      n.system.fat32 = fat32;
+      const kept = join(n.ctx.paths.trashItemDir(newer), 'video.mp4');
+      mkdirSync(n.ctx.paths.trashItemDir(newer), { recursive: true });
+      cpSync(good, kept);
+      utimesSync(bad, 1_750_000_000, 1_750_000_000);
+      // A FAT32 drive keeps times in steps of 2 seconds.
+      utimesSync(kept, 1_750_000_000 + (fat32 ? 2 : 0), 1_750_000_000 + (fat32 ? 2 : 0));
+      unreadable(bad);
+      // Nothing is missing, so no file is named.
+      expect(await restore(n, path)).toEqual({ count: 2, method: 'database' });
+      n.ctx.services.trash.restore(newer);
+      expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+      await backup(n, path);
+      expect(readFileSync(bad, 'utf8')).toBe('newer file');
+    });
 
   it('BAK-6.3: a rebuild from the video.json files puts a file kept as link only back in the trash too', async () => {
     const h = await harness();
@@ -936,6 +1000,64 @@ describe('the next backups', () => {
     expect(existsSync(inBackup(path, gone, 'video.mp4'))).toBe(false);
     expect(existsSync(inBackup(path, back, 'video.mp4'))).toBe(true);
     expect(readFileSync(join(n.ctx.paths.trashItemDir(1), 'video.mp4'), 'utf8')).toBe('another');
+  });
+
+  for (const then of ['empty the trash', 'put it back'] as const)
+    it(`BAK-6.3: a rebuild keeps the trash entry of a file kept as link only that the drive cannot read (${then})`, async () => {
+      const { h, id, path } = await backedUpInTrash();
+      const since = h.ctx.services.trash.list()[0]!.trashedAt;
+      const repair = unreadable(inBackup(path, id, 'video.mp4'));
+      rmSync(join(root(path), 'library.sqlite'));
+      const n = await harness();
+      expect(await restore(n, path)).toMatchObject({
+        method: 'sidecars',
+        notCopied: [{ id, title: 'Kept', file: 'video.mp4' }],
+      });
+      expect(await detail(n, id)).toMatchObject({ kind: 'linked', status: 'linked', error: null });
+      const items = n.ctx.services.trash.list();
+      expect(items).toMatchObject([
+        { kind: 'file', videoId: id, reason: 'link-only', size: 9, trashedAt: since },
+      ]);
+      // The drive's video.json goes on saying that the file is in the trash, for the next rebuild.
+      expect((await backup(n, path)).removed).toBe(0);
+      expect(JSON.parse(readFileSync(inBackup(path, id, 'video.json'), 'utf8'))).toMatchObject({
+        trashedFile: { trashedAt: since },
+      });
+      if (then === 'put it back') {
+        n.ctx.services.trash.restore(items[0]!.id);
+        expect(await detail(n, id)).toMatchObject({ kind: 'local', error: FILE_NOT_RESTORED });
+        expect((await backup(n, path)).removed).toBe(0);
+        repair();
+        expect(readFileSync(inBackup(path, id, 'video.mp4'), 'utf8')).toBe('video.mp4');
+        return;
+      }
+      n.ctx.services.trash.emptyNow();
+      expect(readdirSync(n.ctx.paths.videoDir(id)).sort()).toEqual(['thumb.jpg', 'video.json']);
+      expect((await backup(n, path)).removed).toBe(2);
+      expect(existsSync(inBackup(path, id, 'video.mp4'))).toBe(false);
+    });
+
+  it('BAK-6.3: a rebuild from a drive that never had the file kept as link only keeps its trash entry, so the other drive loses it once purged', async () => {
+    const { h, id, path } = await backedUpInTrash();
+    const since = h.ctx.services.trash.list()[0]!.trashedAt;
+    // This drive's first backup came after the file went to the trash.
+    const other = drive(h, 'Other');
+    await backup(h, other);
+    expect(existsSync(inBackup(other, id, 'video.mp4'))).toBe(false);
+    rmSync(join(root(other), 'library.sqlite'));
+    const n = await harness();
+    // Also when this library had given the file up before: the entry is back, so the file isn't given up yet.
+    n.ctx.db.run("INSERT INTO purged_files (video_id, purged_at) VALUES (?, '2026-01-01')", id);
+    expect(await restore(n, other)).toEqual({ count: 2, method: 'sidecars' });
+    expect(await detail(n, id)).toMatchObject({ kind: 'linked', status: 'linked', error: null });
+    expect(n.ctx.services.trash.list()).toMatchObject([
+      { kind: 'file', videoId: id, reason: 'link-only', trashedAt: since },
+    ]);
+    expect((await backup(n, path)).removed).toBe(0);
+    expect(readFileSync(inBackup(path, id, 'video.mp4'), 'utf8')).toBe('video.mp4');
+    n.ctx.services.trash.emptyNow();
+    expect((await backup(n, path)).removed).toBe(2);
+    expect(existsSync(inBackup(path, id, 'video.mp4'))).toBe(false);
   });
 
   it('BAK-6.3: the video.json says while its file is in the trash, also one written before it could, and no longer', async () => {
