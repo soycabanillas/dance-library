@@ -76,6 +76,9 @@ export function createProcessingService(ctx: AppContext) {
     }
     // The trash left it alone while the shrink ran (BAK-6.3).
     if (job.type === 'transcode') ctx.services.trash.dropGivenUpCopy(v.id);
+    // Its older file may be the only one left, and can be restored again (CLP-4.9).
+    if ((job.type === 'download' || job.type === 'transcode') && !videos().get(v.id)?.has_file)
+      ctx.services.trash.restartDays(v.id);
   }
 
   /** Downloads the source with yt-dlp, then queues the shrink (ADD-4). */

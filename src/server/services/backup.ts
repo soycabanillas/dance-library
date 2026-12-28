@@ -870,6 +870,50 @@ export function createBackupService(ctx: AppContext) {
       }
     };
     /**
+     * Only the library's database was lost, and the file that the drive can't read is still in a folder of its trash, whose
+     * number the restored item doesn't have: a video.json doesn't say it, and after the backup it may have changed. The
+     * folder is the item's when its file is the drive's copy, by size and time (`sameOnDrive`), and only when nothing else
+     * fits: one folder, and no other video of the backup (BAK-4.13). `usesTrash` then uses it.
+     */
+    const findTrashFolders = () => {
+      const unread = ids.filter((id) =>
+        notCopied.some((n) => n.id === id && n.file === 'video.mp4'),
+      );
+      const taken = new Set(
+        ctx.db
+          .all<{ id: number }>("SELECT id FROM trash_items WHERE kind = 'file'")
+          .map((t) => t.id),
+      );
+      const left: { folder: number; file: Stats }[] = [];
+      for (const folder of unread.length > 0 ? ctx.services.trash.folders() : []) {
+        if (taken.has(folder)) continue;
+        try {
+          const file = statSync(join(ctx.paths.trashItemDir(folder), 'video.mp4'));
+          if (file.isFile()) left.push({ folder, file });
+        } catch {
+          // There's no file, or the folder can't be opened.
+        }
+      }
+      for (const id of unread) {
+        const item = trashedFile(id);
+        if (!item || existsSync(item.dir)) continue;
+        const fits = left.filter(({ file }) => sameOnDrive(id, 'video.mp4', file));
+        const [found] = fits;
+        if (!found || fits.length > 1) continue;
+        if (ids.some((other) => other !== id && sameOnDrive(other, 'video.mp4', found.file)))
+          continue;
+        // A deleted video's item has no folder, so any number does for it.
+        const free = ctx.services.trash.freeItemId();
+        ctx.db.run('UPDATE trash_items SET id = ? WHERE id = ?', free, found.folder);
+        ctx.db.run(
+          'UPDATE trash_items SET id = ?, size = ? WHERE id = ?',
+          found.folder,
+          found.file.size,
+          item.id,
+        );
+      }
+    };
+    /**
      * Only the library's database was lost, and its trash still has the file of which the drive has a bad copy
      * (BAK-4.13): it isn't missing, and once it's put back the next backup writes the drive's copy again.
      */
@@ -931,6 +975,7 @@ export function createBackupService(ctx: AppContext) {
           // Work that was in flight when the backup was taken can't continue: re-queue downloads.
           ctx.db.run("DELETE FROM jobs WHERE status <> 'done'");
           leaveOthersFolders();
+          findTrashFolders();
           usesTrash();
           settleFiles(ids, notCopied);
           for (const v of ctx.db.all<{ id: string }>(
@@ -960,6 +1005,8 @@ export function createBackupService(ctx: AppContext) {
               }
             },
           );
+          findTrashFolders();
+          usesTrash();
           settleFiles(ids, notCopied);
           // This database may be the one that deleted them for good, before the restore. Now they stay in the backup.
           for (const id of leftOut) ctx.db.run('DELETE FROM purged_videos WHERE video_id = ?', id);
@@ -1001,10 +1048,14 @@ export function createBackupService(ctx: AppContext) {
     } catch (err) {
       ctx.log.warn({ err: errorMessage(err) }, 'restore: could not delete the replaced files');
     }
-    // The next backup writes them again: the bad one may have the same size and time. Before any of them goes back to the
-    // trash, from where it would come back with its old time.
+    // The next backup writes them again: the bad one may have the same size and time. A file of the trash, or that goes
+    // back there, keeps its time and the library remembers it: by its time the next restore finds it (`findTrashFolders`).
     const sameTime: string[] = [];
     for (const { id, file, path } of badOnDrive) {
+      if ((file === 'video.mp4' || file === 'preview.mp4') && trashedFile(id)) {
+        sameTime.push(`${id}/${file}`);
+        continue;
+      }
       try {
         if (existsSync(path)) utimesSync(path, now(), now());
       } catch (err) {

@@ -3,6 +3,25 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.9.0] - 2026-12-28
+
+### Changed
+
+- When a file in the Trash can't be restored because its video has another file, or is getting one, its item has no
+  Restore button and says to choose "Keep as link only" on the video first. Until now Restore deleted the file in the
+  Trash for good, without a word (CLP-4).
+- A file in the Trash isn't deleted after its 30 days while its video is getting a new one. If that download fails, the
+  30 days start again (CLP-4).
+- Once a file is restored from the Trash, a failed download of its video leaves the Queue. Until now Retry wrote over the
+  restored file (CLP-4).
+
+### Fixed
+
+- A library rebuilt from the `video.json` files uses the file that is still in the Trash folder of this Mac when the
+  backup drive can't read its copy. Before, the file was listed as not restored and stayed in a folder that the Trash
+  didn't show. The same after a restore from the database, when the item's number had gone to another video's file
+  (BAK-4.13).
+
 ## [1.8.0] - 2026-12-28
 
 ### Changed

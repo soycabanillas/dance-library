@@ -58,14 +58,24 @@ export function TrashPage() {
                       t(item.withDeletedVideo ? 'trash.untilVideoGone' : 'trash.untilEmptied')}
                   </div>
                 )}
+                {item.videoHasFile && (
+                  <div
+                    className="muted"
+                    style={{ fontSize: '0.85rem' }}
+                    data-testid="trash-video-has-file"
+                  >
+                    {t(item.videoGetsFile ? 'trash.videoGetsFile' : 'trash.videoHasFile')}
+                  </div>
+                )}
               </span>
               {!item.untilEmptied && (
                 <span data-testid="days-left">{t('trash.daysLeft', { days: item.daysLeft })}</span>
               )}
-              {!item.fileMissing && (
+              {!item.fileMissing && !item.videoHasFile && (
                 <button
                   type="button"
-                  onClick={() => void api.restore(item.id).then(reload)}
+                  // Refused when the video got a file since the page loaded: the list then says so.
+                  onClick={() => void api.restore(item.id).then(reload, reload)}
                   data-testid="restore"
                 >
                   {t('trash.restore')}
