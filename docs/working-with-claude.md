@@ -16,7 +16,8 @@ environment does that for you, so a new session is one click.
   `~/Developer/DanceVideos`, turn on **Worktree**, **Create environment**.
 - **From the phone:** turn on **Remote Control** for the session (or by default in Settings › Code, "Use Remote
   Control from your phone and other devices"). In the Claude app, tap **Code** and pick the session: you can read,
-  answer Claude's questions and say "merge" from there. The Mac must be on, with Claude Desktop open.
+  answer Claude's questions and say "merge" from there. The Mac must be on, with Claude Desktop open. The deploy that
+  follows is a command you type on the Mac, so the new version waits until you're there.
 - **Notes:** the **Notes** button above the prompt box (or `/notes`) opens a notes pane for the session. Write an idea
   down while Claude works, then press **To prompt** to put it in the message box when you're ready; nothing in it
   is sent to Claude until you send it. `/notes some idea` saves one without opening the pane. The notes belong to the

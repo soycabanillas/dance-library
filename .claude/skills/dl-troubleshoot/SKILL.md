@@ -23,7 +23,8 @@ needs the user's OK in the chat.
    `<library>/logs`, see the next section.
 4. With the user's OK, from the main checkout (a desktop-app session asks the user to run it in Terminal, in
    `~/Developer/DanceVideos`): `sh scripts/launchd/install-login-item.sh` (builds, restarts and waits for the app). If
-   it still fails, the last lines of `service.err.log` say why; a code problem becomes `/dl-fix-bug`, a bad release `/dl-rollback`.
+   it still fails, the last lines of `service.err.log` say why; a code problem becomes `/dl-fix-bug`, a bad release
+   `/dl-rollback`.
 
 ## A release before 1.2.0 doesn't start after a restart
 
@@ -40,9 +41,10 @@ service exits with code 78 every 10 s and the app stays down (MAC-1).
    `<library>/logs`, rename the two files aside (renamed, not deleted; leave `app.log` and `app.1.log` alone), with
    the time in the new name and `-n`, so a second restart on the same day never overwrites the first copy:
    `mv -n service.out.log "service.out.before-$(date +%Y-%m-%d-%H%M).log"` and the same for `service.err.log`.
-3. Reload the service: from the main checkout (as in step 4 of the first section),
-   `sh scripts/launchd/install-login-item.sh` (the running release's own script: it renders its plist, restarts the service and waits for the app). launchd also retries every 10 s by
-   itself, so the app may already be up. Check with `npm run health`.
+3. Reload the service: from the main checkout (as in step 4 of the first section), `sh
+   scripts/launchd/install-login-item.sh` (the running release's own script: it renders its plist, restarts the
+   service and waits for the app). launchd also retries every 10 s by itself, so the app may already be up. Check with
+   `npm run health`.
 4. This lasts only until the next Mac restart, because launchd creates the new files in the library with the same
    label. Say so. The lasting fix is running 1.2.0 or later: the fix release that follows the rollback
    (`/dl-fix-bug`, then `/dl-deploy`, whose deploy checks out `main` again). Until then, repeat steps 2–3 after each

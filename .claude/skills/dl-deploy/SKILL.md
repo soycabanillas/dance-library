@@ -34,7 +34,7 @@ to run in a worktree.
      "Deployed vX.Y.Z";
    - **without one:** it only pulls, and ends with "no restart, no tag".
 
-   If it stops with a line that starts with `✗`, they paste it here. Then stop until they say it ran.
+   If it stops, they paste everything from the first `✗` to the end. Then stop until they say it ran.
 2. Check from the worktree, after `git fetch origin`:
    - `git merge-base --is-ancestor <the merge's commit> main` succeeds: the main checkout pulled it (every worktree
      shares its `main`; `sh scripts/gh.sh pr view <N> --json mergeCommit` names the commit);
@@ -64,8 +64,9 @@ the user.
 
 ## 3. The guide's private page
 
-After every merge, also one whose deploy ended at the preflight, check the page and update it when it's stale: the guide, `scripts/render-guide.ts`, `scripts/lib/markdown.ts` or `scripts/lib/repo-links.ts`
-changed since it was made, or an earlier update failed. This never blocks or undoes a deploy: if any step fails, or Claude's page tools
+After every merge, also one whose deploy ended at the preflight, check the page and update it when it's stale: the
+guide, `scripts/render-guide.ts`, `scripts/lib/markdown.ts` or `scripts/lib/repo-links.ts` changed since it was made,
+or an earlier update failed. This never blocks or undoes a deploy: if any step fails, or Claude's page tools
 (`claude-artifacts`) aren't available, say so in the report and go on.
 
 All of it works from a worktree, whose files must be the merged ones: with nothing uncommitted, `git fetch origin` and

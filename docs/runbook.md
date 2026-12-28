@@ -19,7 +19,8 @@ in `docs/process.md`.
 4. **Merge gate:** Claude sends the pull request (PR) link and a summary, including what the independent reviewers
    found and what was done about each finding. Read it on GitHub (the phone app works too). Say **"merge"** in the
    chat when you're happy.
-5. Claude merges, deploys, tags the version, checks health and closes the issue, then tells you the new version.
+5. Claude merges, then asks you to run `npm run deploy` in Terminal (§ 2 › Deploy), checks the result and tells you
+   the new version. The deploy closes the issue; without a new version it stays open until the next release.
 
 From the phone: open an issue in the `dance-library` repository with the **Feature** or **Bug** template; start it
 later from the Mac with its number. Don't put real collection names, usernames or links in issues: describe them.
@@ -134,9 +135,9 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
 1. Claude checks the PR is ready (`npm run check:pr`: CI green, the review covers its last commit, what's left
    is in an issue, the merge would close no issue), then squash-merges exactly that commit
    (`sh scripts/gh.sh pr merge … --match-head-commit`); Claude Code asks you to allow it.
-2. Claude asks you to run `npm run deploy` in Terminal, in `~/Developer/DanceVideos` (a session of the desktop app can't
-   leave its worktree; one that can runs it itself). Tell Claude when it ends, or paste the line that starts with `✗`.
-   It does this:
+2. Claude asks you to run `npm run deploy` in Terminal, in `~/Developer/DanceVideos` (a session of the desktop app
+   can't leave its worktree; one that can runs it itself). Tell Claude when it ends; if it stops, paste everything
+   from the first `✗`. It does this:
    - **preflight:** on `main`, up to date with GitHub, CI green, the version not released yet, its changelog entry
      present (a merge that changes only docs, tests or skills stops here: nothing to restart, and its
      issue stays open until the next release);
