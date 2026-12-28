@@ -10,6 +10,8 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 - When a file in the Trash can't be restored because its video has another file, or is getting one, its item has no
   Restore button and says to choose "Keep as link only" on the video first. Until now Restore deleted the file in the
   Trash for good, without a word (CLP-4).
+- Once a file is restored from the Trash, a failed download of its video leaves the Queue. Until now Retry wrote over the
+  restored file (CLP-4).
 
 ### Fixed
 
