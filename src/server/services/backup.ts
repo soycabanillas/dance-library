@@ -17,7 +17,7 @@ import {
   writeFileSync,
   type Stats,
 } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { AppContext } from '../context.ts';
 import { assertSafeLibraryRoot } from '../config.ts';
@@ -280,8 +280,9 @@ export function createBackupService(ctx: AppContext) {
   }
 
   /**
-   * Whether the backup on the chosen drive waits, for a day after the restore (BAK-4.21). Any backup there ends it, because
-   * the manifest is then another one. One that can't be read now doesn't: this drive fails to read files.
+   * Whether the backup on the chosen drive waits, for a day after the restore (BAK-4.21), or until a backup there works.
+   * One whose manifest can't be read now waits only in the folder where it was last seen: that drive fails to read files.
+   * On another drive, the failed backup has to show (BAK-6.11).
    */
   function waits(path: string): boolean {
     const w = settings().get('library.backupWaits');
@@ -290,13 +291,17 @@ export function createBackupService(ctx: AppContext) {
       settings().set('library.backupWaits', null);
       return false;
     }
-    const manifest = join(path, BACKUP_DIR_NAME, 'backup-manifest.json');
+    const root = join(path, BACKUP_DIR_NAME);
+    const manifest = join(root, 'backup-manifest.json');
+    let same: boolean;
     try {
       if (!statSync(manifest, { throwIfNoEntry: false })) return false;
-      return backupKey(readFileSync(manifest, 'utf8')) === w.backup;
+      same = backupKey(readFileSync(manifest, 'utf8')) === w.backup;
     } catch {
-      return true;
+      return root === w.root;
     }
+    if (same && root !== w.root) settings().set('library.backupWaits', { ...w, root });
+    return same;
   }
 
   /** The key of the backup that is in a folder now; null when it has none or its manifest can't be read. */
@@ -1175,17 +1180,19 @@ export function createBackupService(ctx: AppContext) {
         );
       }
     }
-    if (olderNotCopied.length > 0) {
-      try {
-        const until = new Date(now().getTime() + 24 * 60 * 60 * 1000).toISOString();
-        settings().set('library.backupWaits', { backup: backupKey(said), until });
-      } catch (err) {
-        // The library is restored.
-        ctx.log.warn(
-          { err: errorMessage(err) },
-          'restore: the next backup to this drive could not be made to wait',
-        );
-      }
+    try {
+      const until = new Date(now().getTime() + 24 * 60 * 60 * 1000).toISOString();
+      // Otherwise none waits: the restored settings may have the wait of an earlier restore.
+      settings().set(
+        'library.backupWaits',
+        olderNotCopied.length > 0 ? { backup: backupKey(said), root: resolve(root), until } : null,
+      );
+    } catch (err) {
+      // The library is restored.
+      ctx.log.warn(
+        { err: errorMessage(err) },
+        'restore: whether the next backup to this drive waits could not be saved',
+      );
     }
     for (const id of ids) {
       try {
@@ -1374,6 +1381,8 @@ export function createBackupService(ctx: AppContext) {
         // The database's copy says so too, for a restore from this backup.
         replaceFile(join(root, 'library.sqlite'), (tmp) => ctx.db.snapshotTo(tmp));
         writeManifest(finished);
+        if (key !== null && settings().get('library.backupWaits')?.backup === key)
+          settings().set('library.backupWaits', null);
         if (key !== null && left) {
           const { [key]: _, ...others } = settings().get('library.badCopies');
           settings().set('library.badCopies', others);

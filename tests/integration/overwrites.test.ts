@@ -414,6 +414,52 @@ describe('a restore after only the library’s database was lost', () => {
       expect(replaced()).toBe(false);
     });
 
+    for (const chosen of [true, false])
+      it(`BAK-4.21, BAK-6.11: another drive that cannot be read does not wait, so its failed backup shows (the first drive ${chosen ? 'was' : 'was not'} chosen)`, async () => {
+        const { n, path, tick } = await restored({ unreadable: true, choose: chosen });
+        const other = join(n.base, 'volumes', 'Other');
+        cpSync(join(path, BACKUP_DIR_NAME, 'backup-manifest.json'), join(other, 'copy.json'));
+        mkdirSync(join(other, BACKUP_DIR_NAME));
+        renameSync(join(other, 'copy.json'), join(other, BACKUP_DIR_NAME, 'backup-manifest.json'));
+        chmodSync(join(other, BACKUP_DIR_NAME, 'backup-manifest.json'), 0o000);
+        await n.api('PUT', '/api/backup/target', { path: other });
+        expect(await tick()).toBe(true);
+        const { lastRun } = await n.api<BackupStatus>('GET', '/api/backup');
+        expect(lastRun).toMatchObject({ status: 'error', trigger: 'auto' });
+      });
+
+    it('BAK-4.21: the drive waits under another name too, also when it then fails to be read', async () => {
+      const { n, path, tick } = await restored({ unreadable: true });
+      const renamed = `${path} renamed`;
+      renameSync(path, renamed);
+      await n.api('PUT', '/api/backup/target', { path: renamed });
+      expect(await tick()).toBe(false);
+      chmodSync(join(renamed, BACKUP_DIR_NAME, 'backup-manifest.json'), 0o000);
+      expect(await tick()).toBe(false);
+    });
+
+    it('BAK-4.21: a backup to another drive in the same place does not end the wait', async () => {
+      const { n, path, replaced, tick } = await restored({ unreadable: true });
+      renameSync(path, `${path} away`);
+      mkdirSync(path);
+      expect(await tick()).toBe(true);
+      renameSync(path, `${path} other`);
+      renameSync(`${path} away`, path);
+      expect(await tick()).toBe(false);
+      await n.api('PUT', '/api/backup/target', { path });
+      expect(await tick()).toBe(false);
+      expect(replaced()).toBe(false);
+    });
+
+    it('BAK-4.21, BAK-6.11: once a backup worked there, a drive that cannot be read does not wait any more', async () => {
+      const { n, path, tick } = await restored({ unreadable: true });
+      await backup(n, path);
+      chmodSync(join(path, BACKUP_DIR_NAME, 'backup-manifest.json'), 0o000);
+      expect(await tick()).toBe(true);
+      const { lastRun } = await n.api<BackupStatus>('GET', '/api/backup');
+      expect(lastRun).toMatchObject({ status: 'error', trigger: 'auto' });
+    });
+
     it('BAK-4.21: no other restore makes them wait', async () => {
       const { tick } = await restored({ unreadable: false });
       expect(await tick()).toBe(true);
