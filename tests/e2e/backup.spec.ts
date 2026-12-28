@@ -329,3 +329,26 @@ test('BAK-4.15, BAK-4.16, BAK-4.12: Settings names the files that the drive coul
     rmSync(drive, { recursive: true, force: true }); // made by this test
   }
 });
+
+test('BAK-4.21: after a restore, Settings says which older files the drive could not read, apart from the others', async ({
+  page,
+}) => {
+  // The restore itself is tested in tests/integration/overwrites.test.ts.
+  await page.route('**/api/backup/restore', (r) =>
+    r.fulfill({
+      json: {
+        count: 1,
+        method: 'database',
+        olderNotCopied: [{ id: 'newer1', title: 'Downloaded again', file: 'video.mp4' }],
+      },
+    }),
+  );
+  await page.goto('/#/settings');
+  await page.getByTestId('restore-from').fill('/a/backup');
+  await page.getByTestId('restore-run').click();
+  const older = page.getByTestId('restore-older-not-copied');
+  await expect(older).toContainText("The drive couldn't read an older file of these videos.");
+  await expect(older.getByRole('listitem')).toHaveText('Downloaded again: videos/newer1/video.mp4');
+  await expect(older).toContainText('replaces it on the drive at the next backup');
+  await expect(page.getByTestId('restore-not-copied')).toHaveCount(0);
+});

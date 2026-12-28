@@ -31,6 +31,8 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
   const [leftOut, setLeftOut] = useState<string[]>([]);
   /** The files that the drive couldn't read in the last restore, shown as long (BAK-4.15). */
   const [notCopied, setNotCopied] = useState<NotCopiedFile[]>([]);
+  /** The older files among them of videos that have a newer one (BAK-4.21). */
+  const [olderNotCopied, setOlderNotCopied] = useState<NotCopiedFile[]>([]);
   useInterval(() => void backup.reload(), 2000, backup.data?.running ?? false);
 
   if (!settings.data || !backup.data) return <p className="muted">{t('common.loading')}</p>;
@@ -76,6 +78,7 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
       showToast(t('settings.restoreDone', { count: r.count }));
       setLeftOut(r.leftOut ?? []);
       setNotCopied(r.notCopied ?? []);
+      setOlderNotCopied(r.olderNotCopied ?? []);
       // The restored library brings its own settings (BAK-4.1) and may back up to the chosen drive now (BAK-4.7).
       const next = await api.settings();
       settings.setData(next);
@@ -232,6 +235,7 @@ export function SettingsPage({ onSettings }: { onSettings: (s: Settings) => void
         )}
         {leftOut.length > 0 && <LeftOut ids={leftOut} />}
         {notCopied.length > 0 && <NotCopied files={notCopied} />}
+        {olderNotCopied.length > 0 && <OlderNotCopied files={olderNotCopied} />}
         {volumes.data && volumes.data.length === 0 && (
           <p className="muted">{t('settings.noDrives')}</p>
         )}
@@ -407,18 +411,37 @@ function NotCopied({ files }: { files: NotCopiedFile[] }) {
     <div className="warning backup-notice" data-testid="restore-not-copied">
       <strong>{t('settings.notCopied', { count: files.length })}</strong>
       <p>{t('settings.notCopiedFiles')}</p>
-      <ul>
-        {files.map((f) => (
-          <li key={`${f.id}/${f.file}`}>
-            {f.title}:{' '}
-            <code>
-              videos/{f.id}/{f.file}
-            </code>
-          </li>
-        ))}
-      </ul>
+      <BackupFiles files={files} />
       <p>{t('settings.notCopiedHelp')}</p>
     </div>
+  );
+}
+
+/** The older files that the drive couldn't read of videos with a newer one: the next backup replaces them (BAK-4.21). */
+function OlderNotCopied({ files }: { files: NotCopiedFile[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="warning backup-notice" data-testid="restore-older-not-copied">
+      <strong>{t('settings.olderNotCopied')}</strong>
+      <BackupFiles files={files} />
+      <p>{t('settings.olderNotCopiedHelp')}</p>
+    </div>
+  );
+}
+
+/** Files of a backup, each with its video's title. */
+function BackupFiles({ files }: { files: NotCopiedFile[] }) {
+  return (
+    <ul>
+      {files.map((f) => (
+        <li key={`${f.id}/${f.file}`}>
+          {f.title}:{' '}
+          <code>
+            videos/{f.id}/{f.file}
+          </code>
+        </li>
+      ))}
+    </ul>
   );
 }
 

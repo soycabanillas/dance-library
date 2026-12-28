@@ -335,6 +335,9 @@ export const en = {
   'settings.notCopiedFiles': "They're still in the backup:",
   'settings.notCopiedHelp':
     'If a video lost its file and has a link, open its page and download it again. Missing thumbnails and previews are made again from the video.',
+  'settings.olderNotCopied': "The drive couldn't read an older file of these videos.",
+  'settings.olderNotCopiedHelp':
+    'They have a newer one, which replaces it on the drive at the next backup. If you want to try to save the older one, unplug this drive before then.',
 
   'header.backupWarning': 'No backup in 7 days',
 

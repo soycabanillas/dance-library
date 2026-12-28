@@ -267,6 +267,11 @@ export interface RestoreResult {
   leftOut?: string[];
   /** The files that the drive couldn't read, with their video; everything else was restored (BAK-4.15). */
   notCopied?: NotCopiedFile[];
+  /**
+   * The older files of videos that have a newer one, which neither the drive nor this Mac could give (BAK-4.21). Not in
+   * `notCopied`: the next backup replaces them on the drive.
+   */
+  olderNotCopied?: NotCopiedFile[];
 }
 
 /** A file of the backup, `videos/<id>/<file>`, that a restore couldn't copy. */

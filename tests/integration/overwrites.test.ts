@@ -296,18 +296,22 @@ describe('a restore after only the library’s database was lost', () => {
     ]);
   });
 
-  it('BAK-4.21, BAK-4.15: the newer file is the video’s also when the older one is nowhere to be read, which the restore says', async () => {
+  it('BAK-4.21, BAK-4.16: the newer file is the video’s also when the older one is nowhere to be read, which the restore says', async () => {
     const { n, id, item, path } = await downloadedAfter({ trashHere: false });
     for (const f of ['video.mp4', 'preview.mp4']) chmodSync(inBackup(path, id, f), 0o000);
-    const { notCopied } = await restore(n, path);
-    expect(notCopied).toMatchObject([
+    const said = await restore(n, path);
+    // Apart from the files that stay in the backup: the next one replaces these.
+    expect(said.olderNotCopied).toMatchObject([
       { id, file: 'video.mp4' },
       { id, file: 'preview.mp4' },
     ]);
+    expect(said).not.toHaveProperty('notCopied');
     expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
     expect(mine(n, id)).toBe('the newer');
     // Its item says that the older one isn't on this Mac (CLP-4.6).
     expect(await trash(n)).toMatchObject([{ id: item, fileMissing: true }]);
+    await backup(n, path);
+    expect(read(inBackup(path, id))).toBe('the newer');
   });
 
   it('BAK-4.21: the newer file stays also when the older one in the trash of this Mac cannot be read', async () => {

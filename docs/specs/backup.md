@@ -86,7 +86,8 @@
   file and that it's still in the backup, with a "Download" button there if the video has a link (not for a clip, whose
   link is the whole original). A download that fails leaves the page like that, and the Queue says why; a new download
   takes the place of the failed one there. Once downloaded, it plays with the details, markers and loops it had. The
-  library knows that the file is missing until it has one again, also after another restore from any of its backups.
+  library knows that the file is missing until it has one again, also after another restore from any of its backups. This
+  isn't so for a video that has a newer file (BAK-4.21).
 - `BAK-4.17` A thumbnail or a preview that couldn't be copied is made again from the video by itself, at the same moment
   of the video as before. A video that is a link only, or whose `video.mp4` is missing too, shows no picture instead.
   A file put back from the trash without its preview gets a new one too.
@@ -101,7 +102,8 @@
 - `BAK-4.21` **Given** a video that is a link only in the backup, with its file in the trash, and that I downloaded again
   after it, **when** only the library's database was lost and I restore from the backup's database, **then** the newer
   file is the video's and plays, and the older one stays in the trash (CLP-4.9). The next backup copies the newer one,
-  like any changed file.
+  like any changed file. When the drive can't read the older one and it isn't on this Mac either, the restore says so,
+  apart from the files of BAK-4.15, and that the next backup replaces it on the drive.
 
 ### BAK-5 — Last backup and warning
 
