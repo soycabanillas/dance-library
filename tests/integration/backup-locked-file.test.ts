@@ -1,5 +1,5 @@
 // A restore that worked still answers when the Mac refuses to change one file's time (BAK-4.15), and the next backup
-// still writes the drive's bad copy of it again (BAK-4.13). In its own file: it stands in for `utimesSync` and
+// still writes the drive's bad copy of it again (BAK-4.13). In its own file: it stands in for `utimesSync`, `linkSync` and
 // `renameSync`, which a file locked in Finder refuses. Another user's file refuses only the first.
 import type * as Fs from 'node:fs';
 import {
@@ -7,6 +7,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   utimesSync,
@@ -30,13 +31,21 @@ vi.mock('node:fs', async (importOriginal) => {
     fs.utimesSync(path, atime, mtime);
   };
   const renameSync: typeof fs.renameSync = (from, to) => {
-    if (from === locked.file && !locked.timeOnly)
+    if ((from === locked.file || to === locked.file) && !locked.timeOnly)
       throw Object.assign(new Error(`EPERM: operation not permitted, rename '${locked.file}'`), {
         code: 'EPERM',
       });
     fs.renameSync(from, to);
   };
-  return { ...fs, default: { ...fs, utimesSync, renameSync }, utimesSync, renameSync };
+  const linkSync: typeof fs.linkSync = (from, to) => {
+    if (from === locked.file && !locked.timeOnly)
+      throw Object.assign(new Error(`EPERM: operation not permitted, link '${locked.file}'`), {
+        code: 'EPERM',
+      });
+    fs.linkSync(from, to);
+  };
+  const mocked = { utimesSync, renameSync, linkSync };
+  return { ...fs, default: { ...fs, ...mocked }, ...mocked };
 });
 
 const open: Harness[] = [];
@@ -211,4 +220,22 @@ it('BAK-4.13: the same for the locked thumbnail of a video whose file I deleted 
   await backup(n, path);
   expect(readFileSync(bad, 'utf8')).toBe('thumb.jpg');
   expect((await backup(n, path)).copied).toBe(0);
+});
+
+it('BAK-4.11: a restore that fails over a locked file leaves that file, and no copy of it', async () => {
+  const h = await harness();
+  const id = local(h, 'Mine');
+  const path = join(h.base, 'volumes', 'Backup');
+  mkdirSync(path, { recursive: true });
+  await backup(h, path);
+  const n = await harness();
+  const mine = n.ctx.paths.videoFile(id);
+  mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+  writeFileSync(mine, 'mine');
+  locked.file = mine;
+  const error = vi.spyOn(n.ctx.log, 'error');
+  await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('EPERM');
+  expect(readFileSync(mine, 'utf8')).toBe('mine');
+  expect(readdirSync(n.ctx.paths.work)).toEqual([]);
+  expect(JSON.stringify(error.mock.calls)).not.toContain('could not put back');
 });

@@ -228,3 +228,33 @@ it('CLP-4.6: a file that a restore left in its video’s own folder is the newes
   await n.api('POST', `/api/trash/${newer}/restore`);
   expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready' });
 });
+
+it('CLP-4.6: while a video is being shrunk, a file in its folder is not taken for the one in the trash', async () => {
+  const { n, id, older, newer } = await twice();
+  rmSync(n.ctx.paths.trashItemDir(newer), { recursive: true });
+  mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+  writeFileSync(n.ctx.paths.videoFile(id), 'just shrunk');
+  n.ctx.services.videos.patch(id, { status: 'processing' });
+  expect(await trash(n)).toMatchObject([
+    { id: newer, fileMissing: true },
+    { id: older, fileMissing: true },
+  ]);
+  expect(() => n.ctx.services.trash.restore(newer)).toThrow('isn’t on this Mac');
+  n.ctx.services.trash.emptyNow();
+  expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('just shrunk');
+});
+
+it('CLP-4.7, BAK-6.14: a copy of the newer file left in the video’s own folder goes with it, so the older item stays', async () => {
+  const { n, id, older, newer, first } = await twice();
+  // As a restore leaves it when the trash's own folder was still on this Mac.
+  mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+  writeFileSync(n.ctx.paths.videoFile(id), 'newer');
+  expect(existsSync(join(n.ctx.paths.trashItemDir(newer), 'video.mp4'))).toBe(true);
+  age(n);
+  expect(n.ctx.services.trash.purgeExpired()).toBe(1);
+  expect(existsSync(n.ctx.paths.videoFile(id))).toBe(false);
+  expect(await trash(n)).toMatchObject([{ id: older, untilEmptied: true }]);
+  expect(n.ctx.services.trash.purgeExpired()).toBe(0);
+  await backup(n, first);
+  expect(onDrive(first, id)).toBe('video.mp4');
+});

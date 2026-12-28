@@ -730,26 +730,26 @@ export function createBackupService(ctx: AppContext) {
     };
 
     /** The files that were there before, kept until the restore has worked (BAK-4.11). */
-    const beforeFiles: { path: string; kept: string }[] = [];
+    const beforeFiles: { path: string; kept: string; ino: number }[] = [];
     // A folder of its own: one left by a restore that was killed may have the only copy of a file.
     const keptDir = join(ctx.paths.work, `before-restore-${randomUUID()}`);
     const keep = (path: string) => {
       // Not what the restore put there itself.
       if (added.some((a) => path === a || path.startsWith(`${a}/`))) return;
       if (beforeFiles.some((f) => f.path === path)) return;
-      if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return;
+      const was = statSync(path, { throwIfNoEntry: false });
+      if (!was?.isFile()) return;
       mkdirSync(keptDir, { recursive: true });
       const kept = join(keptDir, randomUUID());
       // Under a second name, so that the file never leaves its place: whatever replaces it takes only the first name.
       try {
         linkSync(path, kept);
       } catch {
-        // a disk without links
-        const { atime, mtime } = statSync(path);
+        // a disk without links, or a file locked in Finder
         copyFileSync(path, kept);
-        utimesSync(kept, atime, mtime);
+        utimesSync(kept, was.atime, was.mtime);
       }
-      beforeFiles.push({ path, kept });
+      beforeFiles.push({ path, kept, ino: was.ino });
     };
     /**
      * The drive's copy was the same file (BAK-2.1), so only one is kept: a library whose folder is still complete would
@@ -974,8 +974,10 @@ export function createBackupService(ctx: AppContext) {
           );
         }
       }
-      for (const { path, kept } of beforeFiles) {
+      for (const { path, kept, ino } of beforeFiles) {
         try {
+          // Never replaced: a file locked in Finder can't be, not even by its own copy.
+          if (statSync(path, { throwIfNoEntry: false })?.ino === ino) continue;
           renameSync(kept, path);
         } catch (err) {
           allBack = false;

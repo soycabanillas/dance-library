@@ -169,6 +169,10 @@ the desktop app asks you to run the commands in Terminal, in `~/Developer/DanceV
    (migration) came with the new version.
 2. Before going back to a version before 1.5.0: if a restore listed files that the backup drive couldn't read, unplug that
    drive now and keep it unplugged until 1.5.0 or later runs again. The older version's next backup would delete them.
+   Before going back to a version before 1.8.0: look in the Trash for items whose file isn't on this Mac. The older version
+   deletes them once their 30 days are over, some at its first start, and then every backup deletes the file from the
+   drives, also after 1.8.0 runs again. If you want such a file, first copy its folder from each drive to another place:
+   `Dance Library Backup/videos/<ID>`, with the ID that the address of the video's page ends with.
 3. No migration: `npm run rollback` goes back at once. Nothing is lost.
 4. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
    before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current

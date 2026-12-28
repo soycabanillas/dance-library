@@ -876,17 +876,28 @@ describe('the next backups', () => {
         expect(readdirSync(n.ctx.paths.work)).toEqual([]);
       });
 
-  it('BAK-4.11: a restore that fails leaves what an earlier one, cut short, had kept', async () => {
+  it('BAK-4.11: a restore, whether it fails or works, leaves what an earlier one, cut short, had kept', async () => {
     const h = await harness();
     const id = local(h, 'Here');
     const path = drive(h);
     await backup(h, path);
     const n = await harness();
+    mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+    writeFileSync(n.ctx.paths.videoFile(id), 'mine');
     const left = join(n.ctx.paths.work, 'before-restore-earlier', 'file');
     mkdirSync(join(n.ctx.paths.work, 'before-restore-earlier'), { recursive: true });
     writeFileSync(left, 'kept');
+    const write = vi.spyOn(n.ctx.services.sidecars, 'write').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('disk full');
+    write.mockRestore();
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('mine');
+    expect(readdirSync(n.ctx.paths.work)).toEqual(['before-restore-earlier']);
+    expect(readFileSync(left, 'utf8')).toBe('kept');
     await restore(n, path);
-    expect(existsSync(n.ctx.paths.videoFile(id))).toBe(true);
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+    expect(readdirSync(n.ctx.paths.work)).toEqual(['before-restore-earlier']);
     expect(readFileSync(left, 'utf8')).toBe('kept');
   });
 

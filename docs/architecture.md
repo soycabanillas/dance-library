@@ -137,6 +137,8 @@ doing a service's work by other means, a context under another name).
   .trash/<trash item id>/       files moved out by "keep as link only" (LNK-5). After a restore, a folder that isn't its
                                 item's may stay here: it can be the only copy of a file, so nothing deletes it
   .work/<id>/                   downloads and temp files while processing
+  .work/before-restore-<uuid>/  the files a restore is replacing, until it ends (BAK-4.11). One left here is from a restore
+                                that was cut short: it can have the only copy of a file, so nothing deletes it
   logs/app.log                  structured JSON log (pino); app.1.log is the previous one
   .cache/collection-thumbs/     thumbnails of collection items (phase 2; not backed up, refetched when missing)
 ```

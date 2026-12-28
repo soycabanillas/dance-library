@@ -34,17 +34,30 @@ export function createTrashService(ctx: AppContext) {
 
   /**
    * A restore before 1.5.0, or one that couldn't move the file, left the newest one of a video kept as a link only in
-   * the video's own folder. By the date: a restore may have changed the numbers.
+   * the video's own folder. By the date: a restore may have changed the numbers. Not while a shrink runs: the file there
+   * may be its new one.
    */
   function inVideoFolder(item: Pick<TrashRow, 'id' | 'video_id'>): boolean {
     const v = ctx.services.videos.get(item.video_id);
-    if (!v || v.has_file || existsSync(join(ctx.paths.trashItemDir(item.id), 'video.mp4')))
-      return false;
+    if (!v || v.has_file || v.status === 'processing') return false;
+    if (existsSync(join(ctx.paths.trashItemDir(item.id), 'video.mp4'))) return false;
     const newest = ctx.db.get<{ id: number }>(
       "SELECT id FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY trashed_at DESC, id DESC LIMIT 1",
       item.video_id,
     );
     return newest?.id === item.id && existsSync(ctx.paths.videoFile(item.video_id));
+  }
+
+  /**
+   * A restore over a trash that was still on this Mac also left the item's file in the video's own folder. Another file
+   * there, by its size, isn't the item's.
+   */
+  function copyInVideoFolder(item: Pick<TrashRow, 'id' | 'video_id'>): boolean {
+    const v = ctx.services.videos.get(item.video_id);
+    if (!v || v.has_file || v.status === 'processing') return false;
+    const size = (path: string) => statSync(path, { throwIfNoEntry: false })?.size;
+    const mine = size(join(ctx.paths.trashItemDir(item.id), 'video.mp4'));
+    return mine !== undefined && mine === size(ctx.paths.videoFile(item.video_id));
   }
 
   function purgeItem(item: TrashRow): void {
@@ -62,11 +75,8 @@ export function createTrashService(ctx: AppContext) {
       rmSync(ctx.paths.videoDir(item.video_id), { recursive: true, force: true });
       rmSync(ctx.paths.workDir(item.video_id), { recursive: true, force: true });
     } else {
-      // Otherwise it would pass for the file of the video's next item. Not while a shrink runs (`dropGivenUpCopy`).
-      if (
-        inVideoFolder(item) &&
-        ctx.services.videos.require(item.video_id).status !== 'processing'
-      ) {
+      // Otherwise it would pass for the file of the video's next item.
+      if (inVideoFolder(item) || copyInVideoFolder(item)) {
         rmSync(ctx.paths.videoFile(item.video_id), { force: true });
         rmSync(ctx.paths.preview(item.video_id), { force: true });
       }

@@ -108,7 +108,7 @@ test('CLP-4: delete a video, find it in the trash, restore it; empty the trash',
   expect((await request.get(`/api/videos/${id}`)).status()).toBe(404);
 });
 
-test('CLP-4.6, CLP-4.7, CLP-4.8: a file in the trash that is not on this Mac says so, cannot be restored, and is named before emptying', async ({
+test('CLP-4.4, CLP-4.6, CLP-4.7, CLP-4.8: a file in the trash that is not on this Mac says so, cannot be restored, and is named before emptying', async ({
   page,
   request,
 }) => {
