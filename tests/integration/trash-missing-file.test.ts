@@ -310,6 +310,49 @@ for (const method of ['database', 'sidecars'] as const)
     expect(onDrive(first, id)).toBeNull();
   });
 
+for (const method of ['database', 'sidecars'] as const)
+  it(`CLP-4.7: when a restore brings back a deleted video whose 30 days are over, they start again (${method})`, async () => {
+    const h = await harness();
+    const id = local(h, 'Deleted');
+    const recent = local(h, 'Recent');
+    local(h, 'Fine');
+    const path = drive(h, 'First');
+    await backup(h, path);
+    h.ctx.services.trash.trashFile(id);
+    h.ctx.services.trash.trashVideo(id, 'deleted');
+    h.ctx.services.trash.trashVideo(recent, 'deleted');
+    const since = new Date(Date.now() - 10 * 86_400_000).toISOString();
+    for (const [video, at] of [
+      [id, LONG_AGO],
+      [recent, since],
+    ]) {
+      h.ctx.db.run('UPDATE trash_items SET trashed_at = ? WHERE video_id = ?', at!, video!);
+      h.ctx.db.run('UPDATE videos SET deleted_at = ? WHERE id = ?', at!, video!);
+      h.ctx.services.sidecars.write(video!);
+    }
+    await backup(h, path);
+    if (method === 'sidecars') rmSync(join(path, BACKUP_DIR_NAME, 'library.sqlite'));
+    const n = await harness();
+    // With the background running, as in the app, a restore ends with a purge.
+    n.ctx.startBackground();
+    await n.api('POST', '/api/backup/restore', { from: path });
+    await n.ctx.stopBackground();
+    const list = await trash(n);
+    expect(list.filter((t) => t.videoId === id).map((t) => [t.kind, t.daysLeft])).toEqual(
+      expect.arrayContaining([
+        ['video', 30],
+        ['file', 30],
+      ]),
+    );
+    const video = list.find((t) => t.videoId === id && t.kind === 'video')!;
+    expect(JSON.parse(readFileSync(n.ctx.paths.sidecar(id), 'utf8'))).toMatchObject({
+      deletedAt: video.trashedAt,
+    });
+    expect(list.find((t) => t.videoId === recent)).toMatchObject({ trashedAt: since });
+    await backup(n, path);
+    expect(onDrive(path, id)).toBe('video.mp4');
+  });
+
 it('CLP-4.7: an item whose 30 days are not over keeps its date when a restore brings its file back', async () => {
   const h = await harness();
   const id = local(h, 'Kept');

@@ -740,8 +740,7 @@ export function createBackupService(ctx: AppContext) {
     const keep = (path: string) => {
       // Not what the restore put there itself.
       if (added.some((a) => path === a || path.startsWith(`${a}/`))) return;
-      const known = beforeFiles.find((f) => f.path === path);
-      if (known?.kept) return;
+      if (beforeFiles.some((f) => f.path === path)) return;
       const was = statSync(path, { throwIfNoEntry: false });
       if (!was?.isFile()) return;
       mkdirSync(keptDir, { recursive: true });
@@ -754,12 +753,12 @@ export function createBackupService(ctx: AppContext) {
         copyFileSync(path, kept);
         utimesSync(kept, was.atime, was.mtime);
       }
-      if (known) Object.assign(known, { kept, ino: was.ino });
-      else beforeFiles.push({ path, kept, ino: was.ino, was });
+      beforeFiles.push({ path, kept, ino: was.ino, was });
     };
     /**
      * The drive's copy has the same content, so only one is kept: a library whose folder is still complete would otherwise
-     * need its whole size again until the restore ends. The size and time aren't enough: the drive's may be damaged.
+     * need its whole size again until the restore ends. The size and time aren't enough: the drive's may be damaged. Not
+     * for a video.json, which the restore writes again.
      */
     const dropIfSame = (path: string, src: string, was: Stats) => {
       const file = beforeFiles.find((f) => f.path === path);
@@ -824,7 +823,7 @@ export function createBackupService(ctx: AppContext) {
         const was = statSync(join(dest, f), { throwIfNoEntry: false });
         keep(join(dest, f));
         const copied = copyFromDrive(s, join(dest, f), answers);
-        if (copied && was) dropIfSame(join(dest, f), s, was);
+        if (copied && was && f !== 'video.json') dropIfSame(join(dest, f), s, was);
         if (f === 'video.mp4' && existsSync(join(dest, f))) videoFiles++;
         if (copied) continue;
         // One that was already here, from before this library's database was lost, does as well.
@@ -919,6 +918,8 @@ export function createBackupService(ctx: AppContext) {
     };
 
     try {
+      // Before anything can write them: a rebuild does when it restores the practice list.
+      for (const id of ids) keep(ctx.paths.sidecar(id));
       for (const id of ids) copyFolder(id);
       const lost = new Set(notCopied.filter((f) => f.file === 'video.mp4').map((f) => f.id));
       // More likely the drive than every one of its files (BAK-4.14).

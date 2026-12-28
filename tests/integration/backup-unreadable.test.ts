@@ -982,6 +982,32 @@ describe('the next backups', () => {
     expect(readdirSync(n.ctx.paths.work)).toEqual([]);
   });
 
+  it('BAK-4.11: a rebuild that fails gives back the content of a video.json it had already changed', async () => {
+    const h = await harness();
+    const id = local(h, 'Practiced');
+    h.ctx.services.practice.write([id]);
+    const path = drive(h);
+    await backup(h, path);
+    rmSync(join(root(path), 'library.sqlite'));
+    const n = await harness();
+    const mine = join(n.ctx.paths.videoDir(id), 'video.json');
+    cpSync(join(root(path), 'videos', id), n.ctx.paths.videoDir(id), { recursive: true });
+    utimesSync(mine, 1_750_000_000, 1_750_000_000);
+    const before = readFileSync(mine, 'utf8');
+    let writes = 0;
+    const write = n.ctx.services.sidecars.write.bind(n.ctx.services.sidecars);
+    const spy = vi.spyOn(n.ctx.services.sidecars, 'write').mockImplementation((v) => {
+      write(v);
+      // The practice list writes it first, and then the end of the restore.
+      if (++writes === 2) throw new Error('disk full');
+    });
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('disk full');
+    spy.mockRestore();
+    expect(readFileSync(mine, 'utf8')).toBe(before);
+    expect(statSync(mine).mtimeMs).toBe(1_750_000_000_000);
+    expect(readdirSync(n.ctx.paths.work)).toEqual([]);
+  });
+
   it('BAK-4.11: a video.json the restore had not written again yet gets its time back when it fails', async () => {
     const h = await harness();
     const id = local(h, 'Here');

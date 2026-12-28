@@ -139,8 +139,6 @@ doing a service's work by other means, a context under another name).
   .work/<id>/                   downloads and temp files while processing
   .work/before-restore-<uuid>/  the files a restore is replacing, until it ends (BAK-4.11). One left here is from a restore
                                 that was cut short: it can have the only copy of a file, so nothing deletes it
-  .work/purge-<item id>/        the files of a trash item while it's being deleted (CLP-4.10). One left by an emptying cut
-                                short is settled at the next one: back to its item, or deleted if the item is gone
   logs/app.log                  structured JSON log (pino); app.1.log is the previous one
   .cache/collection-thumbs/     thumbnails of collection items (phase 2; not backed up, refetched when missing)
 ```

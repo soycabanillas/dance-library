@@ -14,8 +14,8 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
   drive has it, it stays there until you press "Empty now", which first says how many files that is, or until
   the video has a file again: the next backup then replaces the old one. If you deleted the video too, the file stays
   there until the video leaves the Trash (CLP-4, BAK-6).
-- When a restore brings a file back to an item in the Trash whose 30 days are over, they start again. Until now the app
-  deleted the file at once, and the next backup deleted it from the drive (CLP-4).
+- When a restore brings back a deleted video, or a file in the Trash, whose 30 days are over, they start again. Until
+  now the app deleted it at once, and the next backup deleted it from the drive (CLP-4).
 - An older item without its file no longer keeps a newer file of the same video in the backups after you delete that one
   for good (BAK-6).
 - A restore that fails leaves the files that were already in the library's folder as they were. Until now the backup's
@@ -26,7 +26,7 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 - "Keep as link only" that fails, for example over a file locked in Finder, no longer leaves an item without its file in
   the Trash (LNK-5).
 - An item with a file that can't be deleted, for example one locked in Finder, no longer keeps the others in the Trash.
-  It stays there whole until you unlock the file (CLP-4).
+  It stays there whole until you unlock the file, and so do the other files of a deleted video (CLP-4).
 
 ## [1.7.2] - 2026-12-28
 

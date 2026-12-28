@@ -1,6 +1,7 @@
 // A restore that worked still answers when the Mac refuses to change one file's time (BAK-4.15), and the next backup
 // still writes the drive's bad copy of it again (BAK-4.13). In its own file: it stands in for `utimesSync`, `linkSync`,
-// `renameSync` and `rmSync`, which a file locked in Finder refuses. Another user's file refuses only the first.
+// `renameSync`, `rmSync` and `accessSync`, which a file locked in Finder refuses. Another user's file refuses only the
+// first.
 import type * as Fs from 'node:fs';
 import {
   chmodSync,
@@ -53,7 +54,14 @@ vi.mock('node:fs', async (importOriginal) => {
       });
     fs.rmSync(path, opts);
   };
-  const mocked = { utimesSync, renameSync, linkSync, rmSync };
+  const accessSync: typeof fs.accessSync = (path, mode) => {
+    if (path === locked.file && !locked.timeOnly && mode === fs.constants.W_OK)
+      throw Object.assign(new Error(`EPERM: operation not permitted, access '${locked.file}'`), {
+        code: 'EPERM',
+      });
+    fs.accessSync(path, mode);
+  };
+  const mocked = { utimesSync, renameSync, linkSync, rmSync, accessSync };
   return { ...fs, default: { ...fs, ...mocked }, ...mocked };
 });
 
@@ -374,20 +382,32 @@ for (const name of ['video.mp4', 'preview.mp4'])
     expect(existsSync(thumb)).toBe(false);
   });
 
-it('CLP-4.10: what an emptying cut short had moved goes back to an item still in the trash, and is deleted when the item is gone', async () => {
+it('CLP-4.3, CLP-4.10: a file that is only read-only is no reason to keep its item', async () => {
   const h = await harness();
-  const id = local(h, 'Cut short');
+  const id = local(h, 'Read-only');
   const { trash } = h.ctx.services;
-  const item = trash.trashVideo(id, 'deleted');
-  const aside = (n: number) => join(h.ctx.paths.work, `purge-${n}`);
-  mkdirSync(join(aside(item), 'videos', id), { recursive: true });
-  renameSync(h.ctx.paths.videoFile(id), join(aside(item), 'videos', id, 'video.mp4'));
-  mkdirSync(join(aside(999), 'videos'), { recursive: true });
-  writeFileSync(join(aside(999), 'videos', 'x'), 'x');
-  expect(trash.purgeExpired()).toBe(0);
-  expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
-  expect(readdirSync(h.ctx.paths.work)).toEqual([]);
+  trash.trashVideo(id, 'deleted');
+  chmodSync(h.ctx.paths.videoFile(id), 0o444);
+  expect(trash.emptyNow()).toBe(1);
+  expect(existsSync(h.ctx.paths.videoDir(id))).toBe(false);
 });
+
+for (const which of ['older', 'newer'] as const)
+  it(`CLP-4.10: with two files of one video in the trash and the ${which} one locked, the other still goes`, async () => {
+    const h = await harness();
+    const id = local(h, 'Twice');
+    h.ctx.services.videos.patch(id, { source_url: 'https://www.youtube.com/watch?v=abcdefghijk' });
+    const { trash } = h.ctx.services;
+    const older = trash.trashFile(id);
+    writeFileSync(h.ctx.paths.videoFile(id), 'another file');
+    h.ctx.services.videos.patch(id, { kind: 'local', status: 'ready', has_file: 1 });
+    const newer = trash.trashFile(id);
+    const stuck = which === 'older' ? older : newer;
+    locked.file = join(h.ctx.paths.trashItemDir(stuck), 'video.mp4');
+    expect(trash.emptyNow()).toBe(1);
+    expect(trash.list().map((t) => t.id)).toEqual([stuck]);
+    expect(existsSync(locked.file)).toBe(true);
+  });
 
 for (const how of ['after 30 days', 'with "Empty now"'] as const)
   it(`CLP-4.10, BAK-6.3: the file of a deleted video that can’t be deleted stays with it, here and in the backup (${how})`, async () => {

@@ -43,8 +43,9 @@
   time: only "Empty now" deletes it, or deleting its video for good. Once the video has a file again (downloaded, or
   another of its files restored), it's an item like any other, with its 30 days counted from when it was trashed. When a
   restore brings a file back to an item whose 30 days are over, the 30 days start again, together with
-  those of the video's other files in the trash.
+  those of the video's other files in the trash. When a restore brings back a deleted video whose 30 days are over,
+  its 30 days start again too.
 - `CLP-4.8` When the trash has such items, the question of "Empty now" says how many files aren't on this Mac, and that
   the next backups delete them from the drives too.
 - `CLP-4.10` An item with a file that can't be deleted, for example one locked in Finder, stays in the trash whole, and
-  the others still go.
+  the others still go. If it's a deleted video, its files in the trash stay with it.
