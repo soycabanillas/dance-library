@@ -62,7 +62,8 @@ A backup made the drive look like the library: it removed every video folder the
   older one goes to the trash. The restore compares them before it changes anything, with the file in the trash of this
   Mac or else with the drive's copy. A rebuild from the `video.json` files doesn't do this (#139).
   When neither can be read, the next backup would replace the drive's copy within 30 seconds of the restore, so backups to
-  that drive wait 24 hours (`library.backupWaits`), unless the drive is plugged in again or I press "Back up now".
+  that drive wait 24 hours (`library.backupWaits`), unless I press "Back up now". Plugging the drive in again doesn't end it: that is
+  what saving the file needs, and the app can't tell it from a drive that is slow to appear after a start.
 - **A file fails alone only while the drive answers** (1.5.0): the manifest, read again after the failure, tells one bad
   file from an unplugged drive, whose restore fails as a whole.
 

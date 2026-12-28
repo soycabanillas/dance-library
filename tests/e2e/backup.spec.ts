@@ -350,5 +350,6 @@ test('BAK-4.21: after a restore, Settings says which older files the drive could
   await expect(older).toContainText("The drive couldn't read an older file of these videos.");
   await expect(older.getByRole('listitem')).toHaveText('Downloaded again: videos/newer1/video.mp4');
   await expect(older).toContainText('replaces it on the drive at the next backup');
+  await expect(older).toContainText('copy it from the drive before then');
   await expect(page.getByTestId('restore-not-copied')).toHaveCount(0);
 });

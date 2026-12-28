@@ -37,7 +37,7 @@ answer in this chat; make a copy of what you replace first.
    Inbox or a phone, its original goes back into it: from the Inbox, a new upload, or "Use this file" on the Inbox page
    (ADD-5.4, ADD-6.4). After a rebuild from the `video.json` files it comes in as a new video instead. Tell the user to
    keep that drive: the file stays there, and a later restore tries it again. Not the older file of a video that has a
-   newer one, which is listed apart: the next backup replaces it, so to save it, unplug the drive first. Backups there wait 24 hours, or until it's plugged in again (BAK-4.21). Before they go back to a release older than
+   newer one, which is listed apart: the next backup replaces it. Backups there wait 24 hours, except "Back up now", so to save it, copy it from the drive before then (BAK-4.21). Before they go back to a release older than
    1.5.0, warn them that its next backup would delete those files from the drive.
 4. Choose the backup drive in Settings › Backup, unless it was chosen before restoring: a restore doesn't bring it back.
    With the next backup there, the restored library takes that backup over and **the library it came from can't back up

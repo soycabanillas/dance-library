@@ -17,7 +17,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeClock } from '../../src/server/adapters/fakes/index.ts';
 import { BACKUP_DIR_NAME } from '../../src/server/domain/backup.ts';
 import { createBackupService } from '../../src/server/services/backup.ts';
-import type { QueueState, RestoreResult, TrashItem, VideoDetail } from '../../src/shared/types.ts';
+import type {
+  BackupStatus,
+  QueueState,
+  RestoreResult,
+  TrashItem,
+  VideoDetail,
+} from '../../src/shared/types.ts';
 import { makeVideo } from '../helpers/fixtures.ts';
 import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
 
@@ -330,10 +336,10 @@ describe('a restore after only the library’s database was lost', () => {
   });
 
   describe('BAK-4.21: after a restore whose drive cannot read the older file, backups there wait', () => {
-    async function restored(opts: { unreadable: boolean }) {
+    async function restored(opts: { unreadable: boolean; choose?: boolean }) {
       const clock = new FakeClock(new Date().toISOString());
       const { n, id, path } = await downloadedAfter({ trashHere: false, clock });
-      await n.api('PUT', '/api/backup/target', { path });
+      if (opts.choose !== false) await n.api('PUT', '/api/backup/target', { path });
       if (opts.unreadable) chmodSync(inBackup(path, id), 0o000);
       const said = await restore(n, path);
       expect(!!said.olderNotCopied).toBe(opts.unreadable);
@@ -355,15 +361,34 @@ describe('a restore after only the library’s database was lost', () => {
       expect(replaced()).toBe(true);
     });
 
-    for (const at of ['at once', 'later'])
-      it(`BAK-4.21: or until the drive is plugged in again (unplugged ${at})`, async () => {
-        const { path, replaced, tick } = await restored({ unreadable: true });
-        if (at === 'later') expect(await tick()).toBe(false);
+    it('BAK-4.21: also when the drive is plugged in again, or is not there yet when the app starts', async () => {
+      const { n, path, clock, replaced, tick } = await restored({ unreadable: true });
+      for (const start of [false, true]) {
+        if (start) n.ctx.services.backup = createBackupService(n.ctx);
         renameSync(path, `${path} away`);
         expect(await tick()).toBe(false);
         renameSync(`${path} away`, path);
-        expect(await tick()).toBe(true);
-        expect(replaced()).toBe(true);
+        expect(await tick()).toBe(false);
+      }
+      expect(replaced()).toBe(false);
+      clock.advanceMs(25 * HOUR);
+      expect(await tick()).toBe(true);
+    });
+
+    for (const what of ['backup-manifest.json', 'the folder of the backup'])
+      it(`BAK-4.21: also when the drive fails to read ${what} at a check`, async () => {
+        const { path, replaced, tick } = await restored({ unreadable: true });
+        const root = join(path, BACKUP_DIR_NAME);
+        const unread = what === 'backup-manifest.json' ? join(root, what) : root;
+        const { mode } = statSync(unread);
+        chmodSync(unread, 0o000);
+        try {
+          expect(await tick()).toBe(false);
+        } finally {
+          chmodSync(unread, mode);
+        }
+        expect(await tick()).toBe(false);
+        expect(replaced()).toBe(false);
       });
 
     it('BAK-4.21: "Back up now" does not wait, and then backups start by themselves as always', async () => {
@@ -378,13 +403,15 @@ describe('a restore after only the library’s database was lost', () => {
     });
 
     it('BAK-4.21: a drive chosen after the restore waits too, and another drive does not', async () => {
-      const { n, path, tick } = await restored({ unreadable: true });
+      const { n, path, replaced, tick } = await restored({ unreadable: true, choose: false });
+      expect((await n.api<BackupStatus>('GET', '/api/backup')).backupPath).toBeNull();
       const other = join(n.base, 'volumes', 'Other');
       mkdirSync(other, { recursive: true });
       await n.api('PUT', '/api/backup/target', { path: other });
       expect(await tick()).toBe(true);
       await n.api('PUT', '/api/backup/target', { path });
       expect(await tick()).toBe(false);
+      expect(replaced()).toBe(false);
     });
 
     it('BAK-4.21: no other restore makes them wait', async () => {

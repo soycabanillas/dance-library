@@ -12,7 +12,7 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
   restore wrote the older file over the newer one, or hid the newer one, and "Restore" or "Empty now" in the Trash then
   removed it without a word. When the backup's own database is damaged too, the older file still replaces the newer one
   (BAK-4). If the drive can't read the older file, Settings says so, and backups to that drive wait 24 hours, so that you
-  can unplug it and try to save the file.
+  can try to copy the file from it first.
 - A new download, or another file restored from the Trash, never replaces a file of the same video that is in the Trash.
   That could happen when an earlier restore had left that file outside the Trash's folder (CLP-4).
 - When Restore in the Trash doesn't work, the page now says why (CLP-4).
