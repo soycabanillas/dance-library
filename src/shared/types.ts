@@ -200,6 +200,8 @@ export interface TrashItem {
   withDeletedVideo?: true;
   /** Its video has another file, or is getting one: it can't be restored until that one is out of the way (CLP-4.9). */
   videoHasFile?: true;
+  /** With `videoHasFile`: that file is still on its way, so "Keep as link only" can't be chosen yet. */
+  videoGetsFile?: true;
 }
 
 export interface Settings {

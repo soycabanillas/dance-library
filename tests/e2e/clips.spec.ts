@@ -177,12 +177,22 @@ test('CLP-4.9: a file in the trash whose video has another file says why it cann
 }) => {
   const [id] = await addLinks(request, ['https://www.youtube.com/watch?v=trashsecond'], 'download');
   expect((await request.post(`/api/videos/${id}/keep-link-only`)).ok()).toBe(true);
-  expect((await request.post(`/api/videos/${id}/download`)).ok()).toBe(true);
-  await waitForQueue(request);
-  await page.goto('/#/trash');
+  const network = (action: 'pause' | 'resume') => request.post(`/api/queues/network/${action}`);
   const item = page
     .getByTestId('trash-item')
     .filter({ has: page.getByTestId('trash-video-has-file') });
+  // While the download waits, "Keep as link only" can't be chosen yet.
+  expect((await network('pause')).ok()).toBe(true);
+  try {
+    expect((await request.post(`/api/videos/${id}/download`)).ok()).toBe(true);
+    await page.goto('/#/trash');
+    await expect(item).toContainText('Once it has it, choose “Keep as link only” on the video');
+    await expect(item.getByTestId('restore')).toHaveCount(0);
+  } finally {
+    await network('resume');
+  }
+  await waitForQueue(request);
+  await page.reload();
   await expect(item).toHaveCount(1);
   await expect(item).toContainText('first choose “Keep as link only” on the video');
   await expect(item.getByTestId('days-left')).toBeVisible();

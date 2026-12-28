@@ -64,7 +64,7 @@ export function TrashPage() {
                     style={{ fontSize: '0.85rem' }}
                     data-testid="trash-video-has-file"
                   >
-                    {t('trash.videoHasFile')}
+                    {t(item.videoGetsFile ? 'trash.videoGetsFile' : 'trash.videoHasFile')}
                   </div>
                 )}
               </span>

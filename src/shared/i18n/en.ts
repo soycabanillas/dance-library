@@ -247,7 +247,9 @@ export const en = {
   'trash.untilVideoGone':
     'If a backup has it, it stays there until the deleted video leaves the trash.',
   'trash.videoHasFile':
-    'The video has another file, or is getting one. To restore this one, first choose “Keep as link only” on the video.',
+    'The video has another file. To restore this one, first choose “Keep as link only” on the video.',
+  'trash.videoGetsFile':
+    'The video is getting a new file. Once it has it, choose “Keep as link only” on the video to restore this one.',
   'trash.restore': 'Restore',
   'trash.daysLeft': '{days} days left',
   'trash.reason.deleted': 'Deleted',

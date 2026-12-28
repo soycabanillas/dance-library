@@ -252,7 +252,9 @@ export const es: Record<MessageKey, string> = {
   'trash.untilVideoGone':
     'Si una copia de seguridad lo tiene, sigue ahí hasta que el vídeo eliminado salga de la papelera.',
   'trash.videoHasFile':
-    'El vídeo tiene otro archivo, o está a punto de tenerlo. Para restaurar este, elige antes «Dejar solo el enlace» en el vídeo.',
+    'El vídeo tiene otro archivo. Para restaurar este, elige antes «Dejar solo el enlace» en el vídeo.',
+  'trash.videoGetsFile':
+    'El vídeo está a punto de tener un archivo nuevo. Cuando lo tenga, elige «Dejar solo el enlace» en el vídeo para restaurar este.',
   'trash.restore': 'Restaurar',
   'trash.daysLeft': 'Quedan {days} días',
   'trash.reason.deleted': 'Eliminado',

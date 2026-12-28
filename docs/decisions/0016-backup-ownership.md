@@ -50,8 +50,9 @@ A backup made the drive look like the library: it removed every video folder the
   time. Before, only "Put back" kept the file, by marking the video as missing it; with an older item that mark also kept
   a newer file I had then deleted for good.
 - **A bad copy on a drive is written again** (1.5.0, 1.7.1): when the library still has the file, a restore gives it a
-  new time, so every drive's next backup takes it for changed. A file locked in Finder keeps its time, so the library
-  remembers it with the backup it was restored from (`library.badCopies`, 1.7.1): that backup's next run writes the
+  new time, so every drive's next backup takes it for changed. A file locked in Finder keeps its time, and so does one
+  that is in the Trash or goes back there, because its time is how the next restore finds it (1.9.0). The library
+  remembers these with the backup it was restored from (`library.badCopies`, 1.7.1): that backup's next run writes the
   file again, once, when it is in its video's folder. The backup is known by what its manifest says (a hash of the
   file), not by its folder: another drive with the same name has another manifest, and a drive that comes back under
   another name has the same one. A run that still can't write a file (it is in the trash) names it under the
@@ -74,7 +75,8 @@ A backup made the drive look like the library: it removed every video folder the
 - After a rollback, the older release writes backups without the ID and with its old rule; the next backup of a newer one
   writes the ID again.
 - After a rollback to a release before 1.7.1, a backup to a drive changes its manifest and leaves `library.badCopies`
-  alone: the mark for that drive then matches nothing, and a locked file's bad copy stays there, as before 1.7.1. The
+  alone: the mark for that drive then matches nothing, and the bad copy of a locked file, or of one in the
+  Trash, stays there, as before 1.7.1. The
   mark only outlives a rollback during which no backup runs to that drive.
 - A folder no library claims stays on the drive: another library's, or a video purged before 1.3.0 that the drive hadn't
   lost yet (the migration lists the ones that uploads and imported files still name; of the rest no trace is left). A

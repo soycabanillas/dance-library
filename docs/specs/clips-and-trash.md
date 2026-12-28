@@ -51,6 +51,8 @@
   processed), can't be restored: its item has no Restore button and says why, and that "Keep as link only" on the
   video comes first. A phone that still shows the button changes nothing with it: the item, its file and the video's
   file stay as they are. The item's days left count as usual. Once the video is a link only again, it has the button.
-  Once a file is restored, a failed download of its video leaves the Queue: tried again, it would write over that file.
+  While the video is only getting its file, the item says that this comes after it has it. Meanwhile, the video's page
+  doesn't send me to the Trash. Once a file is restored, a failed download of its video leaves the Queue: tried again,
+  it would write over that file.
 - `CLP-4.10` An item with a file that can't be deleted, for example one locked in Finder, stays in the trash whole, and
   the others still go. If it's a deleted video, its files in the trash stay with it.

@@ -161,7 +161,9 @@ describe('switching between link and download', () => {
     // Another file is on its way: it would replace the restored one.
     for (const status of ['pending', 'downloading', 'processing'] as const) {
       h.ctx.services.videos.patch(id, { status });
-      expect(await items()).toMatchObject([{ id: item!.id, videoHasFile: true }]);
+      expect(await items()).toMatchObject([
+        { id: item!.id, videoHasFile: true, videoGetsFile: true },
+      ]);
       await h.api('POST', `/api/trash/${item!.id}/restore`, undefined, 409);
       expect(readFileSync(old, 'utf8')).toBe('the older file');
       expect(existsSync(h.ctx.paths.videoFile(id))).toBe(false);
@@ -172,6 +174,7 @@ describe('switching between link and download', () => {
     expect(await items()).toMatchObject([
       { id: item!.id, videoHasFile: true, daysLeft: item!.daysLeft },
     ]);
+    expect((await items())[0]).not.toHaveProperty('videoGetsFile');
     await h.api('POST', `/api/trash/${item!.id}/restore`, undefined, 409);
     expect(await items()).toHaveLength(1);
     expect(readFileSync(old, 'utf8')).toBe('the older file');
@@ -207,7 +210,9 @@ describe('switching between link and download', () => {
       h.ctx.db.run('UPDATE jobs SET status = ? WHERE id = ?', status, job);
       // Its page doesn't send me to the Trash meanwhile.
       expect(await detail(id)).toMatchObject({ status: 'linked', hasTrashedFile: false });
-      expect(await items()).toMatchObject([{ id: item!.id, videoHasFile: true }]);
+      expect(await items()).toMatchObject([
+        { id: item!.id, videoHasFile: true, videoGetsFile: true },
+      ]);
       await h.api('POST', `/api/trash/${item!.id}/restore`, undefined, 409);
     }
     // Once the file is back, that download can't be tried again.

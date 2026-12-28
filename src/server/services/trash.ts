@@ -407,6 +407,7 @@ export function createTrashService(ctx: AppContext) {
             thumbUrl: v ? mediaUrls(v).thumbUrl : null,
             ...state,
             ...(taken ? { videoHasFile: true as const } : {}),
+            ...(taken && !v.has_file ? { videoGetsFile: true as const } : {}),
           };
         });
     },
