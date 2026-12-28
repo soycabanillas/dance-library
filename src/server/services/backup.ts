@@ -838,6 +838,8 @@ export function createBackupService(ctx: AppContext) {
           file.size === size;
         if (!same) newer.add(id);
       }
+    /** The older files that the drive can't read. Their videos aren't missing a file, but the restore says it (BAK-4.15). */
+    const olderNotCopied: Omit<NotCopiedFile, 'title'>[] = [];
     /** The older file of those goes to its item, if it isn't there. */
     const olderToTrash = () => {
       for (const id of newer) {
@@ -849,11 +851,12 @@ export function createBackupService(ctx: AppContext) {
           const src = join(videosDir, id, f);
           if (!existsSync(src)) continue;
           // Then its item has no file on this Mac, and says so (CLP-4.6), or a new preview is made when it's put back.
-          if (!copyFromDrive(src, join(item.dir, f), answers))
-            ctx.log.warn(
-              { file: `videos/${id}/${f}`, trashItem: item.id },
-              "restore: the drive can't read this file of the trash; the video has a newer one",
-            );
+          if (copyFromDrive(src, join(item.dir, f), answers)) continue;
+          olderNotCopied.push({ id, file: f });
+          ctx.log.warn(
+            { file: `videos/${id}/${f}`, trashItem: item.id },
+            "restore: the drive can't read this file of the trash; the video has a newer one",
+          );
         }
       }
     };
@@ -1165,13 +1168,14 @@ export function createBackupService(ctx: AppContext) {
     }
     // Before the purge that ends the restore.
     ctx.services.trash.restartDays();
+    const unread = [...notCopied, ...olderNotCopied];
     return {
       count: videoIds().size,
       method: inDatabase ? 'database' : 'sidecars',
       ...(leftOut.length > 0 ? { leftOut } : {}),
-      ...(notCopied.length > 0
+      ...(unread.length > 0
         ? {
-            notCopied: notCopied.map((f) => ({
+            notCopied: unread.map((f) => ({
               ...f,
               title: ctx.services.videos.require(f.id).title,
             })),

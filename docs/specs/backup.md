@@ -96,7 +96,8 @@
   goes on without a word, and the app writes it again from the database, in the library and, with the next backup, on the
   drive.
 - `BAK-4.20` When a restore succeeds, the backup's copy replaces a file that was already in its video's folder, because
-  only the library's database was lost, unless the drive can't read that copy (BAK-4.13), nor the newer file of BAK-4.21.
+  only the library's database was lost, unless the drive can't read that copy (BAK-4.13). It doesn't replace the newer
+  file of BAK-4.21.
 - `BAK-4.21` **Given** a video that is a link only in the backup, with its file in the trash, and that I downloaded again
   after it, **when** only the library's database was lost and I restore from the backup's database, **then** the newer
   file is the video's and plays, and the older one stays in the trash (CLP-4.9). The next backup copies the newer one,
