@@ -120,6 +120,8 @@ test('CLP-4.11: a restore that fails says why, and the item stays', async ({ pag
   await item.getByTestId('restore').click();
   await expect(page.locator('.toast')).toHaveText('It can’t be moved');
   await expect(item).toHaveCount(1);
+  // The next tests count the items of the trash.
+  expect((await request.post('/api/trash/empty')).ok()).toBe(true);
 });
 
 test('CLP-4.4, CLP-4.6, CLP-4.7, CLP-4.8: a file in the trash that is not on this Mac says so, cannot be restored, and is named before emptying', async ({

@@ -3,6 +3,18 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.11.0] - 2026-12-28
+
+### Changed
+
+- When the app's database is lost and you restore it from a backup, a video that was a link only in the backup, and that
+  you had downloaded again after it, keeps the newer file and plays. The older file stays in the Trash. Until now the
+  restore wrote the older file over the newer one, or hid the newer one, and "Restore" or "Empty now" in the Trash then
+  removed it without a word (BAK-4).
+- A new download, or another file restored from the Trash, never replaces a file of the same video that is in the Trash.
+  That could happen when an earlier restore had left that file outside the Trash's folder (CLP-4).
+- When Restore in the Trash doesn't work, the page now says why (CLP-4).
+
 ## [1.10.0] - 2026-12-28
 
 ### Changed

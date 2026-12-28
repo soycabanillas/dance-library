@@ -830,10 +830,11 @@ describe('the next backups', () => {
     await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('disk full');
     expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('mine');
     write.mockRestore();
+    // Once it works, that file is the video's, and the backup's older one is in the trash (BAK-4.21).
     await restore(n, path);
-    const [item] = n.ctx.services.trash.list();
-    n.ctx.services.trash.restore(item!.id);
     expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('mine');
+    expect(n.ctx.services.trash.list()).toMatchObject([{ videoId: id, videoHasFile: true }]);
   });
 
   for (const method of ['database', 'sidecars'] as const)

@@ -57,6 +57,10 @@ A backup made the drive look like the library: it removed every video folder the
   file), not by its folder: another drive with the same name has another manifest, and a drive that comes back under
   another name has the same one. A run that still can't write a file (it is in the trash) names it under the
   manifest it ends with.
+- **A file downloaded after the backup stays** (1.11.0): the backup's database says that the video was a link only, with
+  its file in the trash, and the library's folder has a file with another content. Then that one is the video's, and the
+  older one goes to the trash. The restore compares them before it changes anything, with the file in the trash of this
+  Mac or else with the drive's copy. A rebuild from the `video.json` files doesn't do this (#139).
 - **A file fails alone only while the drive answers** (1.5.0): the manifest, read again after the failure, tells one bad
   file from an unplugged drive, whose restore fails as a whole.
 
