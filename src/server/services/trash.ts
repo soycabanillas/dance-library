@@ -1,9 +1,18 @@
 // App trash (CLP-4, LNK-5): whole videos or just a video file. Purged after 30 days or on "Empty now".
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { daysLeft, isExpired } from '../domain/trash.ts';
-import { badRequest, notFound } from '../errors.ts';
+import { badRequest, errorMessage, notFound } from '../errors.ts';
 import { FILE_NOT_RESTORED, type TrashItem } from '../../shared/types.ts';
 import { mediaUrls, type VideoRow } from './video-rows.ts';
 
@@ -32,6 +41,14 @@ export function createTrashService(ctx: AppContext) {
     for (const f of readdirSync(fromDir)) renameSync(join(fromDir, f), join(toDir, f));
   }
 
+  /** Next to an item's folder: older versions move everything inside it to the video. */
+  const ownerFile = (itemId: number) => join(ctx.paths.trash, `${itemId}.owner`);
+
+  function removeFolder(itemId: number): void {
+    rmSync(ctx.paths.trashItemDir(itemId), { recursive: true, force: true });
+    rmSync(ownerFile(itemId), { force: true });
+  }
+
   function purgeItem(item: TrashRow): void {
     if (item.kind === 'video') {
       const files = ctx.db.all<TrashRow>(
@@ -39,7 +56,7 @@ export function createTrashService(ctx: AppContext) {
         item.video_id,
       );
       for (const f of files) {
-        rmSync(ctx.paths.trashItemDir(f.id), { recursive: true, force: true });
+        removeFolder(f.id);
         ctx.db.run('DELETE FROM trash_items WHERE id = ?', f.id);
       }
       ctx.services.queue.cancelForVideo(item.video_id);
@@ -47,7 +64,7 @@ export function createTrashService(ctx: AppContext) {
       rmSync(ctx.paths.videoDir(item.video_id), { recursive: true, force: true });
       rmSync(ctx.paths.workDir(item.video_id), { recursive: true, force: true });
     } else {
-      rmSync(ctx.paths.trashItemDir(item.id), { recursive: true, force: true });
+      removeFolder(item.id);
       // Now the file is given up, and the backups lose it too (BAK-6.3). Not while the video has another one in the trash,
       // or when it's only missing its file (BAK-6.14).
       const givenUp = ctx.db.run(
@@ -80,6 +97,35 @@ export function createTrashService(ctx: AppContext) {
             .map(Number)
         : [];
       return Math.max(last, ...folders) + 1;
+    },
+
+    /** The video whose file a folder of the trash has, by the folder itself; null when it doesn't say (before 1.7.2). */
+    ownerOf(itemId: number): string | null {
+      try {
+        return readFileSync(ownerFile(itemId), 'utf8').trim() || null;
+      } catch {
+        return null;
+      }
+    },
+
+    /**
+     * Each folder says whose file it has, for when only the database is lost: the numbers are used again, and a backup's
+     * database may give this one to another video. At every start, for the items of older versions.
+     */
+    noteOwners(): void {
+      for (const { id, video_id } of ctx.db.all<Pick<TrashRow, 'id' | 'video_id'>>(
+        "SELECT id, video_id FROM trash_items WHERE kind = 'file'",
+      )) {
+        try {
+          if (!existsSync(join(ctx.paths.trashItemDir(id), 'video.mp4'))) continue;
+          if (service.ownerOf(id) !== video_id) writeFileSync(ownerFile(id), video_id);
+        } catch (err) {
+          ctx.log.warn(
+            { err: errorMessage(err), trashItem: id },
+            'trash: could not note the owner',
+          );
+        }
+      }
     },
 
     /** Moves a video to the trash (normal delete, or "clipped"). Leaves the practice list. */
@@ -131,6 +177,7 @@ export function createTrashService(ctx: AppContext) {
         const src = join(ctx.paths.videoDir(id), name);
         if (existsSync(src)) renameSync(src, join(dest, name));
       }
+      service.noteOwners();
       rmSync(ctx.paths.framesDir(id), { recursive: true, force: true });
       ctx.services.videos.patch(id, { kind: 'linked', status: 'linked', has_file: 0, error: null });
       return itemId;
@@ -182,7 +229,7 @@ export function createTrashService(ctx: AppContext) {
         });
         if (!preview) ctx.services.queue.enqueue('preview', item.video_id);
       }
-      rmSync(dir, { recursive: true, force: true });
+      removeFolder(item.id);
       ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
       // A restore couldn't read it: the backup keeps the file I want back (BAK-6.14).
       if (v && !v.has_file && !found) {

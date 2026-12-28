@@ -921,6 +921,54 @@ describe('the next backups', () => {
     }
   });
 
+  it('BAK-6.3: a trash folder that says it has a file of the same video stays the item’s, whatever its size', async () => {
+    const { id, path, item } = await backedUpInTrash();
+    unreadable(inBackup(path, id, 'video.mp4'));
+    const n = await harness();
+    // An earlier version left a wrong size, or the number went to a newer file of the same video.
+    const file = anothers(n, item);
+    writeFileSync(join(n.ctx.paths.trash, `${item}.owner`), id);
+    await restore(n, path);
+    expect(n.ctx.services.trash.list()).toMatchObject([
+      { id: item, videoId: id, size: 'another video'.length },
+    ]);
+    n.ctx.services.trash.restore(item);
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('another video');
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it('BAK-6.3: a trash folder that says it has another video’s file is not the item’s, even with the same size', async () => {
+    const { id, path, item } = await backedUpInTrash();
+    const n = await harness();
+    const others = anothers(n, item);
+    writeFileSync(others, 'not mine!');
+    expect('not mine!'.length).toBe('video.mp4'.length);
+    writeFileSync(join(n.ctx.paths.trash, `${item}.owner`), 'another');
+    await restore(n, path);
+    const [entry] = n.ctx.services.trash.list();
+    n.ctx.services.trash.restore(entry!.id);
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+    expect(readFileSync(others, 'utf8')).toBe('not mine!');
+  });
+
+  it('BAK-6.3: each folder of the trash says whose file it has, also those from before 1.7.2, until its item goes', async () => {
+    const h = await harness();
+    const ids = ['One', 'Two', 'Three'].map((t, i) => local(h, t, { source_url: `${URL}${i}` }));
+    const items = ids.map((id) => h.ctx.services.trash.trashFile(id));
+    const owner = (item: number) => join(h.ctx.paths.trash, `${item}.owner`);
+    expect(items.map((item) => readFileSync(owner(item), 'utf8'))).toEqual(ids);
+    for (const item of items) rmSync(owner(item));
+    writeFileSync(owner(items[1]!), 'left by an older version');
+    h.ctx.startBackground();
+    await h.ctx.stopBackground();
+    expect(items.map((item) => readFileSync(owner(item), 'utf8'))).toEqual(ids);
+    h.ctx.services.trash.restore(items[0]!);
+    expect(readdirSync(h.ctx.paths.videoDir(ids[0]!))).not.toContain(`${items[0]}.owner`);
+    h.ctx.services.trash.trashVideo(ids[1]!, 'deleted');
+    h.ctx.services.trash.emptyNow();
+    expect(readdirSync(h.ctx.paths.trash)).toEqual([]);
+  });
+
   it('BAK-6.3: a trash folder that cannot be opened does not stop the restore', async () => {
     const { id, path, item } = await backedUpInTrash();
     const n = await harness();
@@ -971,10 +1019,16 @@ describe('the next backups', () => {
     mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
     writeFileSync(n.ctx.paths.videoFile(id), 'downloaded later');
     await restore(n, path);
-    // The size in the database is what tells it from another video's.
-    expect(n.ctx.services.trash.list()).toMatchObject([
-      { videoId: id, size: 'downloaded later'.length },
-    ]);
+    const [entry] = n.ctx.services.trash.list();
+    expect(entry).toMatchObject({ videoId: id, size: 'downloaded later'.length });
+    // That library's database is lost too; its trash is still here.
+    await backup(n, path);
+    const next = await harness();
+    cpSync(n.ctx.paths.trash, next.ctx.paths.trash, { recursive: true });
+    await restore(next, path);
+    expect(next.ctx.services.trash.list()).toMatchObject([{ id: entry!.id, videoId: id }]);
+    next.ctx.services.trash.restore(entry!.id);
+    expect(readFileSync(next.ctx.paths.videoFile(id), 'utf8')).toBe('downloaded later');
   });
 
   it('BAK-6.3, LNK-5.3: an item in the trash has the size of its file, also when the database had another one', async () => {
