@@ -70,13 +70,15 @@ export function createTrashService(ctx: AppContext) {
         "SELECT * FROM trash_items WHERE video_id = ? AND kind = 'file'",
         item.video_id,
       );
+      // The files first, and the video's own before the rest: if it's locked, the item stays whole and can be restored.
+      rmSync(ctx.paths.videoFile(item.video_id), { force: true });
+      rmSync(ctx.paths.videoDir(item.video_id), { recursive: true, force: true });
       for (const f of files) {
         rmSync(ctx.paths.trashItemDir(f.id), { recursive: true, force: true });
         ctx.db.run('DELETE FROM trash_items WHERE id = ?', f.id);
       }
       ctx.services.queue.cancelForVideo(item.video_id);
       ctx.db.run('DELETE FROM videos WHERE id = ?', item.video_id);
-      rmSync(ctx.paths.videoDir(item.video_id), { recursive: true, force: true });
       rmSync(ctx.paths.workDir(item.video_id), { recursive: true, force: true });
     } else {
       // Otherwise it would pass for the file of the video's next item.

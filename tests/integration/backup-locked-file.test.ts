@@ -45,7 +45,9 @@ vi.mock('node:fs', async (importOriginal) => {
     fs.linkSync(from, to);
   };
   const rmSync: typeof fs.rmSync = (path, opts) => {
-    if (path === locked.file && !locked.timeOnly)
+    // A folder isn't deleted either while the locked file is in it.
+    const inside = locked.file?.startsWith(`${String(path)}/`) && fs.existsSync(locked.file);
+    if ((path === locked.file || inside) && !locked.timeOnly)
       throw Object.assign(new Error(`EPERM: operation not permitted, rm '${locked.file}'`), {
         code: 'EPERM',
       });
@@ -297,3 +299,27 @@ for (const how of ['after 30 days', 'with "Empty now"'] as const)
     expect(trash.list()).toEqual([]);
     expect(existsSync(file)).toBe(false);
   });
+
+it('CLP-4.2, CLP-4.4: a deleted video whose file is locked stays in the trash whole, and Restore brings it back', async () => {
+  const h = await harness();
+  const [stuck, other] = [local(h, 'Locked'), local(h, 'Other')];
+  const { trash } = h.ctx.services;
+  const item = trash.trashVideo(stuck, 'deleted');
+  trash.trashVideo(other, 'deleted');
+  const file = h.ctx.paths.videoFile(stuck);
+  locked.file = file;
+  expect(trash.emptyNow()).toBe(1);
+  expect(trash.list().map((t) => t.videoId)).toEqual([stuck]);
+  expect(existsSync(h.ctx.paths.thumb(stuck))).toBe(true);
+  trash.restore(item);
+  expect(await h.api('GET', `/api/videos/${stuck}`)).toMatchObject({
+    kind: 'local',
+    title: 'Locked',
+  });
+  // Once it's unlocked, it goes like any other.
+  trash.trashVideo(stuck, 'deleted');
+  locked.file = null;
+  expect(trash.emptyNow()).toBe(1);
+  expect(trash.list()).toEqual([]);
+  expect(existsSync(h.ctx.paths.videoDir(stuck))).toBe(false);
+});
