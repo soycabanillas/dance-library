@@ -84,6 +84,11 @@ export function createProcessingService(ctx: AppContext) {
   /** Downloads the source with yt-dlp, then queues the shrink (ADD-4). */
   async function download(job: JobRow, ctl: JobControl): Promise<string> {
     const v = videos().require(job.video_id!);
+    // One that failed before 1.10.0 and is tried again: the video has its file from another one since (LNK-5.7).
+    if (v.has_file) {
+      if (v.status !== 'ready') videos().patch(v.id, { status: 'ready', error: null });
+      return 'the video already has its file';
+    }
     if (!v.source_url) throw new Error('Video has no source URL');
     videos().patch(v.id, { status: 'downloading', error: null });
     const workDir = ctx.paths.workDir(v.id);
@@ -382,12 +387,12 @@ export function createProcessingService(ctx: AppContext) {
       );
       if (pending) throw conflict('Download already queued');
       videos().patch(id, { status: 'pending', error: null });
-      // It takes the place of the one that failed, whose files it removes: that one can't be retried any more (BAK-4.16).
-      if (v.file_missing)
-        ctx.db.run(
-          "DELETE FROM jobs WHERE video_id = ? AND type IN ('download', 'transcode') AND status = 'error'",
-          id,
-        );
+      // It takes the place of the one that failed, whose files it removes. Tried again, that one would write over the new
+      // file (LNK-5.7, BAK-4.16).
+      ctx.db.run(
+        "DELETE FROM jobs WHERE video_id = ? AND type IN ('download', 'transcode') AND status = 'error'",
+        id,
+      );
       return ctx.services.queue.enqueue('download', id);
     },
   };

@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sourceUrlAt } from '../../src/shared/source-url.ts';
 import type {
   AddResultItem,
+  QueueState,
   TrashItem,
   VideoCard,
   VideoDetail,
@@ -231,6 +232,73 @@ describe('switching between link and download', () => {
     expect(() => h.ctx.services.queue.retry(job)).toThrow();
     expect(existsSync(h.ctx.paths.workDir(id))).toBe(false);
   });
+
+  /** A linked video whose download failed, and that failed job. */
+  async function failedDownload(url: string): Promise<{ id: string; job: number }> {
+    const id = await addOne(url, 'link');
+    h.downloader.failNextDownload(url);
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.drain();
+    const [failed] = await inQueue();
+    expect(failed).toMatchObject({ type: 'download', videoId: id, status: 'error' });
+    return { id, job: failed!.id };
+  }
+  const inQueue = async () => (await h.api<QueueState>('GET', '/api/jobs')).jobs;
+
+  it('LNK-5.7: a new download takes the place of the one that failed, which cannot be tried again over the new file', async () => {
+    const { id, job } = await failedDownload('https://www.youtube.com/watch?v=chapter0018');
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.drain();
+    expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect(await inQueue()).toEqual([]);
+    // A page that still shows the failed one changes nothing with its Retry. Its number may be the new download's by now.
+    const good = readFileSync(h.ctx.paths.videoFile(id));
+    const app = await h.app();
+    const res = await app.inject({ method: 'POST', url: `/api/jobs/${job}/retry` });
+    expect([400, 404]).toContain(res.statusCode);
+    await h.drain();
+    expect(readFileSync(h.ctx.paths.videoFile(id)).equals(good)).toBe(true);
+  });
+
+  it('LNK-5.7: a new download takes the place of one whose shrinking failed', async () => {
+    const id = await addOne('https://www.youtube.com/watch?v=chapter0019', 'link');
+    vi.spyOn(h.ctx.adapters.media, 'transcode').mockRejectedValueOnce(new Error('disk full'));
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.drain();
+    expect(await inQueue()).toMatchObject([{ type: 'transcode', videoId: id, status: 'error' }]);
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.drain();
+    expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect(await inQueue()).toEqual([]);
+  });
+
+  for (const status of ['ready', 'error'] as const)
+    it(`LNK-5.7: a failed download still in the Queue leaves the video's file as it is when it is tried again (${status})`, async () => {
+      const url = 'https://www.youtube.com/watch?v=chapter0020';
+      const { id, job } = await failedDownload(url);
+      // As a version before 1.10.0 left it: the new download worked, and the failed one stayed.
+      const failed = h.ctx.db.get<{ created_at: string }>('SELECT * FROM jobs WHERE id = ?', job)!;
+      await h.api('POST', `/api/videos/${id}/download`);
+      await h.drain();
+      h.ctx.db.run(
+        `INSERT OR REPLACE INTO jobs (id, queue, type, video_id, status, error, created_at, updated_at)
+         VALUES (?, 'network', 'download', ?, 'error', 'failed', ?, ?)`,
+        job,
+        id,
+        failed.created_at,
+        failed.created_at,
+      );
+      writeFileSync(h.ctx.paths.videoFile(id), 'the good file');
+      // Trying it again there, and failing again, had also marked the video.
+      if (status === 'error') h.ctx.services.videos.patch(id, { status, error: 'failed' });
+      const downloads = h.downloader.downloads.length;
+      await h.api('POST', `/api/jobs/${job}/retry`);
+      await h.drain();
+      expect(h.downloader.downloads).toHaveLength(downloads);
+      expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('the good file');
+      expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+      expect(await inQueue()).toEqual([]);
+    });
 
   it('LNK-5.3: Keep as link only moves the preview to the trash too', async () => {
     const id = await addOne('https://www.youtube.com/watch?v=chapter0007', 'download');

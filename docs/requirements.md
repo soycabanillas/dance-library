@@ -145,8 +145,8 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **LNK-2** Linked videos are full library members. They have categories, tags, notes, song and markers; they appear in search, filters, bulk edit and the practice list; YouTube chapters become markers. A "link" badge sets them apart from downloaded videos.
 - **LNK-3** "**Open in browser**" opens the source. Clicking a marker on a linked YouTube video opens YouTube at that time (`t=` parameter). Instagram opens the post.
 - **LNK-4** Downloaded videos keep their source link and also have "Open original".
-- **LNK-5** Switch both ways, keeping all metadata and markers:
-  - **Download:** linked → downloaded (shrunk as usual).
+- **LNK-5** _(changed in 1.10.0)_ Switch both ways, keeping all metadata and markers:
+  - **Download:** linked → downloaded (shrunk as usual). It takes the place of one that failed, which can't be tried again over the new file.
   - **Keep as link only:** downloaded → linked. The local file goes to the app trash, to save space.
 - **LNK-6** Duplicates are detected by source ID across linked and downloaded videos.
 
@@ -282,6 +282,8 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **LNK-5** _(1.10.0)_: a failed download stayed in the Queue after a new one of the same video had worked, and its Retry
+  wrote over the good file, or marked the video as an error. Now the new download takes its place.
 - **CLP-4** _(1.9.0)_: restoring the file of a video that I had downloaded again deleted that file for good, without a
   word. Now it stays in the trash, which says why it can't be restored yet, and it isn't deleted after 30 days while the new
   download is still on its way: that one may fail.
