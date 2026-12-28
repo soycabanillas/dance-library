@@ -163,9 +163,10 @@ GitHub refuses it if a commit was pushed after the check.
 
 Claude merges, then asks you to run `npm run deploy` in Terminal, in `~/Developer/DanceVideos` (a session of the desktop
 app can't run it there itself). It updates the app, checks its health, tags the version and closes the issue; a change
-without a new version is only pulled, and its issue stays open until the next release. Tell Claude when it ends: it
-checks the result and tells you the version now running. Phones pick it up the next time you open the app (Diagnostics,
-in the menu, shows the version on each device). If something is wrong, `/dl-rollback`.
+without a new version is only pulled, and its issue stays open until the next release. Tell Claude when it ends (if it
+stops, paste everything from the first `✗`): it checks the result and tells you the version now running. Phones pick it up
+the next time you open the app (Diagnostics, in the menu, shows the version on each device). If something is wrong,
+`/dl-rollback`.
 
 ## 5. Reviewing a PR from the phone
 

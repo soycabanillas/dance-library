@@ -45,7 +45,8 @@ answer in this chat; make a copy of what you replace first.
 ## Go back to a pre-deploy database copy
 
 Use `/dl-rollback`: it chooses the right copy, copies the current database first and asks the user. By hand only if
-the user asks: stop the app (`sh scripts/launchd/uninstall-login-item.sh`), copy the current `library.sqlite` aside,
+the user asks (a desktop-app session has them run the scripts in Terminal, as above): stop the app
+(`sh scripts/launchd/uninstall-login-item.sh`), copy the current `library.sqlite` aside,
 copy the chosen `.deploy-backups/<file>` over it, delete `library.sqlite-wal` and `-shm`, then
 `sh scripts/launchd/install-login-item.sh`.
 

@@ -22,6 +22,10 @@ in `docs/process.md`.
 5. Claude merges, then asks you to run `npm run deploy` in Terminal (§ 2 › Deploy), checks the result and tells you
    the new version. The deploy closes the issue; without a new version it stays open until the next release.
 
+**Commands in Terminal:** a session of the desktop app can't leave its worktree. Whatever a procedure below runs in the
+main checkout or in another worktree (the deploy, a rollback, removing worktrees, a restore script, reinstalling the
+login item), it asks you to run in Terminal, in `~/Developer/DanceVideos`.
+
 From the phone: open an issue in the `dance-library` repository with the **Feature** or **Bug** template; start it
 later from the Mac with its number. Don't put real collection names, usernames or links in issues: describe them.
 Every open issue has a priority label (`P1`, `P2` or `P3`) and a kind label; Claude sets them, and you can change
@@ -179,8 +183,9 @@ Skill: `/dl-cleanup`. Finished worktrees and branches pile up in `.claude/worktr
 
 1. Claude lists the worktrees and branches whose PRs were merged and that have no unsaved work, and the mockup pages
    that are done with (the PR was merged or closed after the page's last update, or the idea was dropped).
-2. You choose what goes; Claude removes only that. A deleted mockup page can't be brought back. The build-phase
-   worktrees (phases 2 and 3, the first Instagram sync) stay until you say otherwise.
+2. You choose what goes; only that is removed. A session of the desktop app asks you to run the commands that touch
+   other worktrees in Terminal, in `~/Developer/DanceVideos`. A deleted mockup page can't be brought back.
+   The build-phase worktrees (phases 2 and 3, the first Instagram sync) stay until you say otherwise.
 
 ## 3. Maintain
 
@@ -254,7 +259,8 @@ Skill: `/dl-troubleshoot`. Claude looks first and asks before restarting anythin
   library); it flags a last run that ended badly, or a login item loaded but not running. `UNKNOWN` means launchd
   couldn't be asked: Claude then runs `launchctl print` by hand. After a rollback, run it from a worktree up to date
   with `main`: the main checkout then holds the older release's copy, which may not show the login item. With your
-  OK, `sh scripts/launchd/install-login-item.sh` rebuilds and restarts it.
+  OK, `sh scripts/launchd/install-login-item.sh` rebuilds and restarts it (from the desktop app, you run it in
+  Terminal).
 - **A release before 1.2.0 doesn't start after a restart** (exit code 78, for example after a rollback): its login
   item writes its output into `<library>/logs`, and after a restart macOS stops launchd from opening those files.
   With your OK, Claude renames the two files there (`service.out.log`, `service.err.log`) aside, with the time in
