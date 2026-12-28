@@ -13,12 +13,14 @@ import {
   formatFindings,
   mergeDenylist,
   parseDenylist,
+  refreshedDenylist,
   scanDiff,
   scanMessage,
   scanNames,
   scanPage,
   scanText,
   SELF_FILES,
+  termsIn,
 } from '../../scripts/lib/privacy.ts';
 
 const rules = (text: string, denylist: string[] = []) =>
@@ -177,6 +179,77 @@ describe('privacy patterns', () => {
     expect(findings).toEqual([
       { file: 'docs/a.md', line: 1, rule: 'private denylist', hint: 'term #1' },
     ]);
+  });
+
+  it('finds a private term typed without its accents, and one listed without them, in any text', () => {
+    const term = ['Canción Ñandú'];
+    expect(rules('my Cancion Nandu list', term)).toEqual(['private denylist']);
+    expect(rules('my CANCION NANDU list', term)).toEqual(['private denylist']);
+    // The other way round: the list has it as it was typed, the text as it is called.
+    expect(rules('my Canción Ñandú list', ['cancion nandu'])).toEqual(['private denylist']);
+    // An accent written after its letter, as a Mac writes a file's name.
+    expect(rules('my Cancio\u0301n N\u0303andu\u0301 list', ['cancion nandu'])).toEqual([
+      'private denylist',
+    ]);
+    // Letters that aren't a letter with an accent, as they are typed on a keyboard without them.
+    expect(rules('Smorrebrod Strasse', ['Smørrebrød Straße'])).toEqual(['private denylist']);
+    expect(rules('Lodz Coeur AEther', ['Łódź Cœur Æther'])).toEqual(['private denylist']);
+    expect(rules('ISTANBUL Dogru', ['İstanbul Doğru'])).toEqual(['private denylist']);
+    // Wherever a text is read: an address, a diff, a commit's message, a page.
+    expect(rules('https://x.example/Cancion%20Nandu', term)).toEqual(['private denylist']);
+    expect(rules('https://x.example/?q=cancion+nandu', term)).toEqual(['private denylist']);
+    const diff = ['+++ b/docs/a.md', '@@ -0,0 +1 @@', '+see cancion nandu'].join('\n');
+    expect(scanDiff(diff, term)).toMatchObject([{ file: 'docs/a.md', line: 1 }]);
+    expect(scanMessage('abc1234', 'x\ncancion nandu', term)).toMatchObject([{ line: 2 }]);
+    expect(scanPage('p.html', '<p>Can<b>cion</b> Nandu</p>', term)).toMatchObject([{ line: 1 }]);
+    // Reported once, whichever way it was written.
+    expect(rules('Canción Ñandú, cancion nandu', term)).toEqual(['private denylist']);
+    // Another word stays another word.
+    expect(rules('my Cancan Nandu list', term)).toEqual([]);
+    // In a text only the accents of Latin letters go. In other scripts nothing is taken off: a letter with its mark is
+    // another letter (`パ`, `й`, `ί`), both ways round, and a mark that has no letter of its own stays after its letter.
+    expect(rules('कल ハハハ', ['किला', 'パパパ'])).toEqual([]);
+    expect(rules('ハハパ мой Μαρία 스윙한', ['ハハハ', 'мои', 'Μαρι', '스윙하'])).toEqual([]);
+    expect(rules('ΜΑΡΙΑ Елка שלום कतब', ['Μαρία', 'Ёлка', 'שָׁלוֹם', 'किताब'])).toEqual([]);
+    expect(rules('ハハパ мой Μαρία 스윙한', ['ハハパ', 'мой', 'Μαρία', '스윙한'])).toHaveLength(4);
+    expect(rules('किला パパパ', ['किला', 'パパパ'])).toHaveLength(2);
+    // A term is a part of the text, so it is also found inside a longer word, as any term is.
+    expect(rules('नई किताबें', ['नई किताब'])).toEqual(['private denylist']);
+    // In a file's name every mark goes, in any script, as it always did: names are typed without them, or with others.
+    const inName = (name: string, listed: string) =>
+      scanNames([`docs/${name}.md`], [listed]).length;
+    for (const [name, listed] of [
+      ['cancion-nandu', 'Canción Ñandú'],
+      ['ΜΑΡΙΑ', 'Μαρία'],
+      ['Μαρία', 'ΜΑΡΙΑ'],
+      ['Елка', 'Ёлка'],
+      ['Ёлка', 'Елка'],
+      ['שלום', 'שָׁלוֹם'],
+      ['שָׁלוֹם', 'שלום'],
+      ['ハハハ', 'パパパ'],
+      ['किताब', 'कतब'],
+      ['कतब', 'किताब'],
+      ['कुतुब', 'किताब'],
+      ['नई-किताबें', 'नई किताब'],
+    ] as const)
+      expect(inName(name, listed), `${listed} in ${name}`).toBe(1);
+    expect(inName('ハハハ', 'ホホホ')).toBe(0);
+    // Any signs can be between a term's words there: an emoji's are signs too.
+    expect(inName('fave-moves', 'Fave #\ufe0f\u20e3 moves')).toBe(1);
+    expect(inName('1-fave-moves', '1\ufe0f\u20e3 Fave moves')).toBe(1);
+    // A term of fewer than 3 letters and digits is found in a name only as it is listed.
+    expect(inName('किला', 'किला')).toBe(1);
+    expect(inName('किल', 'किला')).toBe(0);
+    // A term that is nothing once compared (only accents, signs nobody sees) is in no line, not in every one.
+    const nothing = [
+      '\u0301\u0300\u0302',
+      '\u20e3\u20e3\u20e3',
+      '\u200b\u200b\u200b',
+      'e\u0301\u0301\u0301',
+    ];
+    expect(rules('hello world, e', nothing)).toEqual([]);
+    expect(termsIn('hello world', nothing)).toEqual([]);
+    expect(scanNames(['docs/hello.md'], nothing)).toEqual([]);
   });
 
   it('checks a rendered page as the browser shows it: escaping and inline markup hide nothing', () => {
@@ -761,6 +834,265 @@ describe('refreshing the private denylist', () => {
       'studio-mac',
       'tail9f3c2a',
     ]);
+  });
+
+  it('writes every term so that the check reads it back: without a leading #, on one line', () => {
+    const terms = denylistTerms([
+      '#shag-faves',
+      '## Double Hash',
+      '@#tagged.teacher',
+      '#@other.teacher',
+      ' # spaced out',
+      'Two\nLines\tName',
+      'https://www.instagram.com/%23hashed-tag/',
+      '#abc',
+      '####',
+    ]);
+    expect(terms).toEqual([
+      'Double Hash',
+      'hashed-tag',
+      'other.teacher',
+      'shag-faves',
+      'spaced out',
+      'tagged.teacher',
+      'Two Lines Name',
+    ]);
+    // Each one is a line the check looks for, not a comment.
+    const list = parseDenylist(mergeDenylist('', terms));
+    expect(list).toEqual(terms);
+    expect(rules('my #shag-faves', list)).toEqual(['private denylist']);
+    expect(rules('my shag-faves', list)).toEqual(['private denylist']);
+    expect(rules('two lines name', list)).toEqual(['private denylist']);
+    // A term given as it is to the block is still no comment.
+    expect(parseDenylist(mergeDenylist('', ['#raw-term', 'a\nsplit term']))).toEqual([
+      'raw-term',
+      'a split term',
+    ]);
+  });
+
+  const app = {
+    overview: {
+      collections: [
+        {
+          name: 'New Faves',
+          owner: 'new.teacher',
+          url: 'https://www.instagram.com/new.teacher/saved/new-faves/17890000000000002/',
+          webUrl: 'https://www.instagram.com/new.teacher/saved/new-faves/17890000000000002/',
+          origin: 'link',
+        },
+        { name: 'Liked videos', owner: null, url: 'x', webUrl: 'x', origin: 'account' },
+      ],
+    },
+    accounts: [{ accountKey: 'new-account-key', accountName: 'New Account' }],
+    phones: { host: 'new-mac.tail9f3c2a.ts.net', login: 'someone@example.test' },
+  };
+  const tailscale = {
+    BackendState: 'Running',
+    Self: { HostName: 'new-mac', DNSName: 'new-mac.tail9f3c2a.ts.net.' },
+    Peer: { a: { HostName: 'new-phone' } },
+    MagicDNSSuffix: 'tail9f3c2a.ts.net',
+    User: { 1: { LoginName: 'someone@example.test', DisplayName: 'Some One' } },
+  };
+  const before = mergeDenylist('my-own-term', ['Old Faves', 'old-mac', 'old.teacher']);
+  /** What the repository holds: in the files the check reads, and in the check's own two. */
+  const holds =
+    (checked: (term: string) => boolean, self: (term: string) => boolean = () => false) =>
+    (terms: string[]) => ({ checked: terms.filter(checked), self: terms.filter(self) });
+
+  it('replaces its block with what the app and Tailscale say when both answer', () => {
+    const r = refreshedDenylist(before, { ...app, tailscale });
+    expect(r.unanswered).toEqual([]);
+    expect(parseDenylist(r.text)).toEqual(['my-own-term', ...r.terms]);
+    expect(r.terms).toEqual(
+      expect.arrayContaining(['New Faves', 'new.teacher', 'New Account', 'new-mac', 'new-phone']),
+    );
+    expect(r.terms).not.toContain('Liked videos');
+    expect(r.text).not.toContain('Old Faves');
+    // Terms the repository already holds go to the list to check, not to the file.
+    const some = refreshedDenylist(
+      before,
+      { ...app, tailscale },
+      holds(
+        (t) => t.startsWith('new-'),
+        (t) => t === 'new-mac' || t === 'new.teacher',
+      ),
+    );
+    expect(some.skipped).toEqual(expect.arrayContaining(['new-mac', 'new-phone', 'new-faves']));
+    expect(some.terms).toContain('New Faves');
+    expect(some.terms).not.toContain('new-mac');
+    expect(some.ownHeld).toEqual([]);
+    expect(some.keptHeld).toEqual([]);
+    // A term only the check's own two files hold goes into the file, as the check doesn't read them, and is named.
+    expect(some.inOwnFiles).toEqual(['new.teacher']);
+    expect(some.terms).toContain('new.teacher');
+    // A line you wrote that the repository holds stays in the file, and is named for you to check.
+    const own = refreshedDenylist(
+      mergeDenylist('my-own-term\nmy-other-term', []),
+      { ...app, tailscale },
+      holds(
+        (t) => t === 'my-own-term',
+        (t) => t === 'my-other-term',
+      ),
+    );
+    // Only where the check reads: its own two files don't count for these.
+    expect(own.ownHeld).toEqual(['my-own-term']);
+    expect(parseDenylist(own.text)).toEqual(['my-own-term', 'my-other-term', ...own.terms]);
+  });
+
+  it('keeps the terms its block had when the app or Tailscale does not answer', () => {
+    const old = ['Old Faves', 'old-mac', 'old.teacher'];
+    const noApp = refreshedDenylist(before, {
+      overview: null,
+      accounts: null,
+      phones: null,
+      tailscale,
+    });
+    expect(noApp.unanswered).toEqual(['the app']);
+    expect(noApp.terms).toEqual(expect.arrayContaining([...old, 'new-mac', 'new-phone']));
+    expect(parseDenylist(noApp.text)).toEqual(['my-own-term', ...noApp.terms]);
+
+    const noTailscale = refreshedDenylist(before, { ...app, tailscale: null });
+    expect(noTailscale.unanswered).toEqual(['Tailscale']);
+    expect(noTailscale.terms).toEqual(expect.arrayContaining([...old, 'New Faves']));
+
+    const neither = refreshedDenylist(before, {
+      overview: null,
+      accounts: null,
+      phones: null,
+      tailscale: null,
+    });
+    expect(neither.unanswered).toEqual(['the app', 'Tailscale']);
+    expect(parseDenylist(neither.text)).toEqual(['my-own-term', ...old]);
+
+    // One of the app's three answers missing, or one that isn't what the app sends, is the app not answering.
+    for (const part of [
+      { accounts: null },
+      { phones: null },
+      { overview: {} },
+      { accounts: { error: 'x' } },
+      { phones: 'x' },
+    ]) {
+      const r = refreshedDenylist(before, { ...app, ...part, tailscale } as never);
+      expect(r.unanswered, JSON.stringify(part)).toEqual(['the app']);
+      expect(r.terms, JSON.stringify(part)).toEqual(expect.arrayContaining(old));
+    }
+    // What the app's other answers say is still added.
+    const noPhones = refreshedDenylist(before, { ...app, phones: null, tailscale });
+    expect(noPhones.terms).toEqual(expect.arrayContaining([...old, 'New Faves', 'New Account']));
+    const onlyAccounts = refreshedDenylist(before, {
+      ...app,
+      overview: null,
+      phones: null,
+      tailscale,
+    });
+    expect(onlyAccounts.terms).toEqual(expect.arrayContaining([...old, 'New Account']));
+    expect(onlyAccounts.terms).not.toContain('New Faves');
+    // An answer with a part that isn't what the app sends doesn't stop the refresh.
+    const odd = refreshedDenylist(before, {
+      ...app,
+      overview: { collections: [null, 'x', { name: 7 }, ...app.overview.collections] },
+      accounts: [null, ...app.accounts],
+      tailscale: { ...tailscale, User: { 1: null } },
+    } as never);
+    expect(odd.unanswered).toEqual([]);
+    expect(odd.terms).toEqual(expect.arrayContaining(['New Faves', 'New Account', 'new-phone']));
+    // So is a Tailscale that isn't running, though it still names this Mac, or that says nothing of this Mac.
+    for (const ts of [
+      { ...tailscale, BackendState: 'Stopped' },
+      { ...tailscale, BackendState: 'NeedsLogin', Peer: null, User: null },
+      { ...tailscale, BackendState: undefined },
+      { BackendState: 'Running' },
+      { BackendState: 'Running', Self: {} },
+      { BackendState: 'Running', Self: { HostName: '' } },
+      'x',
+    ]) {
+      const r = refreshedDenylist(before, { ...app, tailscale: ts as never });
+      expect(r.unanswered, JSON.stringify(ts)).toEqual(['Tailscale']);
+      expect(r.terms, JSON.stringify(ts)).toEqual(expect.arrayContaining(old));
+    }
+    // A kept term the repository holds by now stays in the file: nothing leaves it on a refresh that failed.
+    const held = refreshedDenylist(
+      before,
+      { ...app, tailscale: null },
+      holds((t) => t === 'old-mac' || t === 'New Faves'),
+    );
+    expect(held.terms).toContain('old-mac');
+    expect(held.terms).not.toContain('New Faves');
+    expect(held.skipped).toEqual(['New Faves']);
+    // It is named, since the check refuses its lines until a good refresh.
+    expect(held.keptHeld).toEqual(['old-mac']);
+    // Nor is a kept term that the app names again said to be left out: it is still in the file.
+    const again = refreshedDenylist(
+      mergeDenylist('', ['new faves', 'old-mac']),
+      {
+        ...app,
+        tailscale: null,
+      },
+      holds(() => true),
+    );
+    expect(again.terms).toEqual(expect.arrayContaining(['new faves', 'old-mac']));
+    expect(again.skipped).not.toContain('New Faves');
+    expect(again.skipped).toContain('new.teacher');
+    // The same term for the check is the same term here, whatever its accents: the one the list had stays, once.
+    const accents = refreshedDenylist(
+      mergeDenylist('', ['Nëw Favés', 'old-mac']),
+      { ...app, tailscale: null },
+      holds((t) => /faves/i.test(t)),
+    );
+    expect(accents.terms.filter((t) => /fav[eé]s$/i.test(t))).toEqual(['Nëw Favés']);
+    expect(accents.skipped).toEqual(['new-faves']);
+    const twice = refreshedDenylist(mergeDenylist('', ['Nëw Favés']), { ...app, tailscale: null });
+    expect(twice.terms.filter((t) => /^n[eë]w fav[eé]s$/i.test(t))).toEqual(['Nëw Favés']);
+    expect(denylistTerms(['Canción Faves', 'cancion faves', 'CANCIÓN FAVES'])).toEqual([
+      'Canción Faves',
+    ]);
+    // A # line in the block was never a term for the check, whatever it was meant as (a note, a term put aside,
+    // a name an earlier version wrote with its sign): a refresh that failed doesn't make one of it.
+    const noted = `${DENYLIST_BEGIN}\n# note about this\n#\n#TODO check\n#hash-faves\nold-mac\n${DENYLIST_END}\n`;
+    for (const sources of [
+      { ...app, tailscale: null },
+      { overview: null, accounts: null, phones: null, tailscale: null },
+    ]) {
+      const r = refreshedDenylist(noted, sources);
+      expect(r.terms).toContain('old-mac');
+      for (const term of ['note about this', 'TODO check', 'hash-faves'])
+        expect(r.terms).not.toContain(term);
+      expect(parseDenylist(r.text)).toEqual(r.terms);
+    }
+    // A term the block has twice, as an earlier version told them apart, is kept and counted once.
+    const doubled = refreshedDenylist(
+      `${DENYLIST_BEGIN}\nCanción Faves\ncancion faves\n${DENYLIST_END}\n`,
+      { overview: null, accounts: null, phones: null, tailscale: null },
+      holds(() => true),
+    );
+    expect(doubled.terms).toHaveLength(1);
+    expect(doubled.keptHeld).toEqual(doubled.terms);
+    // What is kept is what is written: a line with a sign before it is the term without it, once, and counted.
+    const signed = `${DENYLIST_BEGIN}\n@new.teacher\n@@old.teacher\n@ab\n${DENYLIST_END}\n`;
+    const signs = refreshedDenylist(
+      signed,
+      { ...app, tailscale: null },
+      holds((t) => t.endsWith('.teacher')),
+    );
+    expect(signs.terms.filter((t) => t.includes('teacher'))).toEqual([
+      'new.teacher',
+      'old.teacher',
+    ]);
+    expect(signs.keptHeld).toEqual(['new.teacher', 'old.teacher']);
+    expect(signs.skipped).toEqual([]);
+    expect(signs.terms).not.toContain('@ab');
+    expect(parseDenylist(signs.text)).toEqual(signs.terms);
+  });
+
+  it('tells which terms a text holds as the check does: accents, capitals, addresses, any file', () => {
+    const terms = ['Canción Ñandú', 'shag-faves', 'absent-term'];
+    expect(termsIn('see CANCION NANDU\nand https://x.example/shag%2Dfaves', terms)).toEqual([
+      'Canción Ñandú',
+      'shag-faves',
+    ]);
+    expect(termsIn('nothing here', terms)).toEqual([]);
+    // The check skips its own two files; the refresh still says a term is in them.
+    expect(scanText(SELF_FILES[0]!, 'shag-faves', terms)).toEqual([]);
   });
 
   it('rewrites only its own block and keeps the lines you wrote', () => {

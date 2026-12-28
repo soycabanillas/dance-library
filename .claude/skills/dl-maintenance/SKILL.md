@@ -22,10 +22,13 @@ answers, don't trigger the Keychain prompt, and put everything that needs the us
 2. **Live tests:** `npm run test:live` (real yt-dlp against public YouTube, a few MB). Not `DL_LIVE_ACCOUNTS=1`:
    that asks the Keychain, so it runs only when the user is there and asks for it. If they fail, follow
    `/dl-fix-downloads` steps 1–3 for the report, without changing anything.
-3. **Privacy list:** `npm run privacy:refresh`, then `npm run check:privacy`. Terms the repository already contains
-   are listed in the report as a number only (check them with `--show` only if the user is there). The private
-   terms the check notes in files' names (`term #3 (2)`) go in as numbers too: the third term of the private list, which
-   is read only with the user there.
+3. **Privacy list:** `npm run privacy:refresh`, then `npm run check:privacy`. If the refresh ends with an error
+   because the app or Tailscale didn't answer, the list kept the terms it had: report it under "Needs you" (run it
+   again once both answer; if one is off for good, `docs/process.md` § 10 says how to take gone names out by hand).
+   Every count the refresh prints goes in the report as a number only (check them with `--show` only if the user is
+   there): terms the repository already contains, terms only in the check's own two files, the user's own lines the
+   repository contains, and kept terms it contains. The private terms the check notes in files' names (`term #3
+   (2)`) go in as numbers too: the third term of the private list, which is read only with the user there.
 4. **Dependencies:** `npm outdated` and `npm audit --omit=dev`. If anything is outdated or vulnerable, do
    `/dl-update-dependencies` in its own worktree and branch (`deps/<YYYY-MM>`), up to an open PR. Never merge it.
    Node itself: report the installed and latest 24.x versions; upgrading Node is the user's call.
