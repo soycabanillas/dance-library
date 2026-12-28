@@ -264,8 +264,8 @@ Skill: `/dl-troubleshoot`. Claude looks first and asks before restarting anythin
 - **A release before 1.2.0 doesn't start after a restart** (exit code 78, for example after a rollback): its login
   item writes its output into `<library>/logs`, and after a restart macOS stops launchd from opening those files.
   With your OK, Claude renames the two files there (`service.out.log`, `service.err.log`) aside, with the time in
-  their new names, and restarts the service. That lasts until the next restart; running 1.2.0 or later again fixes
-  it for good.
+  their new names; then the login item is reinstalled with the same script as above. That lasts until the next
+  restart; running 1.2.0 or later again fixes it for good.
 - **Logs:** `<library>/logs/app.log` (moves to `app.1.log` above 5 MB). `info` and `warn` lines are normal; `error`
   lines are not. Diagnostics shows the latest lines.
 - **A phone can't reach the app:** the Mac on and awake, Tailscale connected on both. Settings › Phones shows the
