@@ -1,6 +1,7 @@
 // Backup to an external drive (BAK-1…BAK-3, BAK-5, BAK-6) and restore (BAK-4). Whose backup it is: ADR 0016.
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  constants,
   closeSync,
   copyFileSync,
   existsSync,
@@ -810,7 +811,8 @@ export function createBackupService(ctx: AppContext) {
     /**
      * Only the library's database was lost, and a video that had its file at the backup was kept as a link only after it:
      * the file that the drive can't read is in a folder of this Mac's trash that no restored item knows (BAK-4.13).
-     * Without its size and time from the drive, or when two could be it, it isn't used.
+     * Without its size and time from the drive, when two could be it, or when it could be another video's (a link's too,
+     * whose item `matchTrashFolders` looks for later), it isn't used.
      */
     const usesLeftFiles = (hadFile: (id: string) => boolean) => {
       const items = ctx.db.all<{ id: number; size: number }>(
@@ -830,10 +832,28 @@ export function createBackupService(ctx: AppContext) {
       for (const { id, same } of found) {
         const folder = same[0];
         if (folder === undefined || same.length > 1) continue;
-        if (found.some((other) => other.id !== id && other.same.includes(folder))) continue;
+        const file = fileIn(folder);
+        if (!file || ids.some((other) => other !== id && sameOnDrive(other, 'video.mp4', file)))
+          continue;
         const path = ctx.paths.videoFile(id);
-        // The trash keeps its own until the restore has worked. `copyFolder` has listed this one as added.
-        copyFileSync(join(ctx.paths.trashItemDir(folder), 'video.mp4'), path);
+        const partial = `${path}.partial`;
+        // The trash keeps its own until the restore has worked. `copyFolder` has listed this one as added. Whole or not
+        // at all: a cut-off copy would pass for the video's own file in the next restore.
+        try {
+          copyFileSync(
+            join(ctx.paths.trashItemDir(folder), 'video.mp4'),
+            partial,
+            constants.COPYFILE_FICLONE,
+          );
+          renameSync(partial, path);
+        } catch (err) {
+          rmSync(partial, { force: true });
+          ctx.log.warn(
+            { err: errorMessage(err), folder },
+            'restore: could not copy a file of the trash',
+          );
+          continue;
+        }
         usedFolders.push(folder);
         notCopied.splice(
           notCopied.findIndex((f) => f.id === id && f.file === 'video.mp4'),
@@ -871,24 +891,38 @@ export function createBackupService(ctx: AppContext) {
       // newest one of a video kept as a link only, unless the video is missing that one (BAK-6.14). Of a video with a
       // file, it has that file, not the one in the trash.
       const found = new Map<number, number>();
+      const claims: number[] = [];
+      const older: { videoId: string; folder: number }[] = [];
       for (const item of astray) {
         const newest = items.find((other) => other.video_id === item.video_id) === item;
         if (!newest || !item.on_drive) continue;
-        // The video's own folder has another file, which the drive couldn't replace: that one goes to the trash as the
-        // item's (`backToTrash`), and the older one stays where it is. One item can't have both.
-        const here = statSync(ctx.paths.videoFile(item.video_id), { throwIfNoEntry: false });
-        if (here && kept(item.video_id) && !sameOnDrive(item.video_id, 'video.mp4', here)) continue;
         const same = free.filter((n) => {
           const file = fileIn(n);
-          return file !== null && sameOnDrive(item.video_id, 'video.mp4', file);
+          return (
+            file !== null &&
+            sameOnDrive(item.video_id, 'video.mp4', file) &&
+            // Nor when it could be the file that another video is missing (`usesLeftFiles`).
+            !notCopied.some(
+              (f) =>
+                f.file === 'video.mp4' &&
+                f.id !== item.video_id &&
+                sameOnDrive(f.id, 'video.mp4', file),
+            )
+          );
         });
-        if (same.length === 1) found.set(item.id, same[0]!);
+        if (same.length !== 1) continue;
+        claims.push(same[0]!);
+        // The video's own folder has another file, which the drive couldn't replace: that one goes to the trash as the
+        // item's (`backToTrash`), and the older one gets an item of its own. One item can't have both.
+        const here = statSync(ctx.paths.videoFile(item.video_id), { throwIfNoEntry: false });
+        if (here && kept(item.video_id) && !sameOnDrive(item.video_id, 'video.mp4', here))
+          older.push({ videoId: item.video_id, folder: same[0]! });
+        else found.set(item.id, same[0]!);
       }
       const renumber = (from: number, to: number) =>
         ctx.db.run('UPDATE trash_items SET id = ? WHERE id = ?', to, from);
       // First all of them out of the way of every folder, then each to the one that is its own. Not to one that two items
       // could have.
-      const claims = [...found.values()];
       const moved: { videoId: string; id: number; mine: number }[] = [];
       for (const item of astray.toReversed()) {
         const mine = found.get(item.id);
@@ -903,6 +937,25 @@ export function createBackupService(ctx: AppContext) {
         renumber(mine, ctx.services.trash.freeItemId());
         renumber(id, mine);
         foundInTrash.add(videoId);
+      }
+      for (const { videoId, folder } of older) {
+        if (claims.filter((n) => n === folder).length > 1) continue;
+        renumber(folder, ctx.services.trash.freeItemId());
+        const later = ctx.db.get<{ title: string; reason: string; trashed_at: string }>(
+          `SELECT title, reason, trashed_at FROM trash_items WHERE video_id = ? AND kind = 'file'
+           ORDER BY trashed_at DESC, id DESC LIMIT 1`,
+          videoId,
+        )!;
+        ctx.db.run(
+          "INSERT INTO trash_items (id, kind, video_id, title, reason, size, trashed_at) VALUES (?, 'file', ?, ?, ?, ?, ?)",
+          folder,
+          videoId,
+          later.title,
+          later.reason,
+          fileIn(folder)!.size,
+          // The other one is the newest.
+          new Date(Date.parse(later.trashed_at) - 1).toISOString(),
+        );
       }
     };
     /**

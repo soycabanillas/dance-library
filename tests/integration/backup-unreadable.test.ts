@@ -1028,9 +1028,13 @@ describe('the next backups', () => {
     mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
     writeFileSync(n.ctx.paths.videoFile(id), 'downloaded later');
     await restore(n, path);
-    // The later file is the item's, and nothing is left where no item knows it: the next backup would copy it.
-    const [entry] = n.ctx.services.trash.list();
+    // Each has an item, the later one's is the newest, and nothing is left where the next backup would copy it.
+    const [entry, before] = n.ctx.services.trash
+      .list()
+      .toSorted((a, b) => b.trashedAt.localeCompare(a.trashedAt));
     expect(entry).toMatchObject({ videoId: id, size: 'downloaded later'.length });
+    expect(before).toMatchObject({ id: item, videoId: id, size: 'video.mp4'.length });
+    expect(before!.trashedAt < entry!.trashedAt).toBe(true);
     expect(existsSync(n.ctx.paths.videoFile(id))).toBe(false);
     expect((await backup(n, path)).removed).toBe(0);
     repair();
@@ -1038,6 +1042,10 @@ describe('the next backups', () => {
     n.ctx.services.trash.restore(entry!.id);
     expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('downloaded later');
     expect(readFileSync(original, 'utf8')).toBe('video.mp4');
+    // The original can be put back too, once the later one is in the trash again.
+    n.ctx.services.trash.trashFile(id);
+    n.ctx.services.trash.restore(item);
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
   });
 
   it('BAK-6.3: an item whose file came from the video’s own folder has that file’s size, for the next restore', async () => {
@@ -1106,6 +1114,71 @@ describe('the next backups', () => {
       expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('downloaded again');
       await backup(n, path);
       expect(readFileSync(bad, 'utf8')).toBe('downloaded again');
+    });
+
+  it('BAK-4.13, BAK-4.14: a file in the trash of this Mac that cannot be read does not stop the restore', async () => {
+    const h = await harness();
+    const id = local(h, 'Here');
+    local(h, 'Fine');
+    const path = drive(h);
+    await backup(h, path);
+    const bad = inBackup(path, id, 'video.mp4');
+    utimesSync(bad, 1_750_000_000, 1_750_000_000);
+    unreadable(bad);
+    const n = await harness();
+    const file = inTrashFolder(n, 7, 'video.mp4', 1_750_000_000);
+    const readable = unreadable(file);
+    expect(await restore(n, path)).toMatchObject({ count: 2 });
+    expect(await detail(n, id)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
+    expect(readdirSync(n.ctx.paths.videoDir(id)).filter((f) => f.startsWith('video.mp4'))).toEqual(
+      [],
+    );
+    readable();
+    expect(readFileSync(file, 'utf8')).toBe('video.mp4');
+  });
+
+  it('BAK-4.13: a video is not given a file that may be another video’s, kept as a link only', async () => {
+    const h = await harness();
+    const id = local(h, 'Here');
+    const link = local(h, 'Link', { source_url: URL });
+    const path = drive(h);
+    await backup(h, path);
+    h.ctx.services.trash.trashFile(link);
+    await backup(h, path);
+    rmSync(join(root(path), 'library.sqlite'));
+    for (const v of [id, link])
+      utimesSync(inBackup(path, v, 'video.mp4'), 1_750_000_000, 1_750_000_000);
+    unreadable(inBackup(path, id, 'video.mp4'));
+    const n = await harness();
+    const file = inTrashFolder(n, 7, 'link file', 1_750_000_000);
+    await restore(n, path);
+    expect(await detail(n, id)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
+    expect(existsSync(n.ctx.paths.videoFile(id))).toBe(false);
+    expect(readFileSync(file, 'utf8')).toBe('link file');
+  });
+
+  for (const unclear of ['two folders fit one video', 'two videos fit one folder'] as const)
+    it(`BAK-4.13: a file in the trash of this Mac is not given to a video when ${unclear}`, async () => {
+      const h = await harness();
+      const ids = [local(h, 'One'), local(h, 'Two')];
+      local(h, 'Fine');
+      const path = drive(h);
+      await backup(h, path);
+      const lost = unclear === 'two folders fit one video' ? ids.slice(0, 1) : ids;
+      for (const id of lost) {
+        const bad = inBackup(path, id, 'video.mp4');
+        utimesSync(bad, 1_750_000_000, 1_750_000_000);
+        unreadable(bad);
+      }
+      const n = await harness();
+      const folders = lost.length === 1 ? [7, 8] : [7];
+      const files = folders.map((f) => inTrashFolder(n, f, 'video.mp4', 1_750_000_000));
+      await restore(n, path);
+      for (const id of lost) {
+        expect(await detail(n, id)).toMatchObject({ status: 'error', error: FILE_NOT_RESTORED });
+        expect(existsSync(n.ctx.paths.videoFile(id))).toBe(false);
+      }
+      for (const f of files) expect(readFileSync(f, 'utf8')).toBe('video.mp4');
     });
 
   it('BAK-6.3: a folder left in the trash that cannot be opened does not stop the restore', async () => {
