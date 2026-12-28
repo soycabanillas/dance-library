@@ -17,6 +17,7 @@ import { newVideoId } from '../paths.ts';
 import { FILE_NOT_RESTORED, type ClipPart } from '../../shared/types.ts';
 import type { SourceSite } from '../../shared/source-url.ts';
 import type { JobControl, JobRow } from './queue.ts';
+import type { VideoRow } from './video-rows.ts';
 
 export interface TranscodePayload {
   input: string;
@@ -82,13 +83,26 @@ export function createProcessingService(ctx: AppContext) {
       ctx.services.trash.restartDays(v.id);
   }
 
+  /**
+   * Ends a job that failed before 1.10.0 and is tried again, when the video has its file from a newer download (LNK-5.7).
+   * An earlier try may have marked the video as an error.
+   */
+  function alreadyThere(v: VideoRow): string {
+    if (v.status !== 'ready') videos().patch(v.id, { status: 'ready', error: null });
+    return 'the video already has its file';
+  }
+
   /** Downloads the source with yt-dlp, then queues the shrink (ADD-4). */
   async function download(job: JobRow, ctl: JobControl): Promise<string> {
     const v = videos().require(job.video_id!);
-    // One that failed before 1.10.0 and is tried again: the video has its file from another one since (LNK-5.7).
     if (v.has_file) {
-      if (v.status !== 'ready') videos().patch(v.id, { status: 'ready', error: null });
-      return 'the video already has its file';
+      // What it had left for another try. The input of a shrink is in the same folder.
+      const shrink = ctx.db.get(
+        "SELECT 1 FROM jobs WHERE video_id = ? AND type = 'transcode' AND status <> 'done'",
+        v.id,
+      );
+      if (!shrink) rmSync(ctx.paths.workDir(v.id), { recursive: true, force: true });
+      return alreadyThere(v);
     }
     if (!v.source_url) throw new Error('Video has no source URL');
     videos().patch(v.id, { status: 'downloading', error: null });
@@ -118,7 +132,11 @@ export function createProcessingService(ctx: AppContext) {
   async function transcode(job: JobRow, ctl: JobControl): Promise<string> {
     const p = ctl.payload<TranscodePayload>();
     const v = videos().require(job.video_id!);
-    if (!existsSync(p.input)) throw new Error(`Input file is missing: ${p.input}`);
+    if (!existsSync(p.input)) {
+      // The newer download removed it. A shrink that still has its input goes on: the video's file is its own.
+      if (v.has_file && p.deleteInput) return alreadyThere(v);
+      throw new Error(`Input file is missing: ${p.input}`);
+    }
     videos().patch(v.id, { status: 'processing', error: null });
     const info = await media().probe(p.input);
     const quality = ctx.services.settings.get('quality');
