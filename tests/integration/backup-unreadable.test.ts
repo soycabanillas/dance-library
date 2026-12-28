@@ -1298,6 +1298,37 @@ describe('the next backups', () => {
         expect(readFileSync(n.ctx.paths.videoFile(v.id), 'utf8')).toBe(v.content);
     });
 
+  for (const where of ['the trash', 'the video’s folder'] as const)
+    it(`BAK-4.13: a file left in the trash after a rebuild is found again by the next one (first it was in ${where})`, async () => {
+      const { h, id, path, item } = await backedUpInTrash();
+      const bad = inBackup(path, id, 'video.mp4');
+      const from = join(h.ctx.paths.trashItemDir(item), 'video.mp4');
+      utimesSync(bad, 1_750_000_000, 1_750_000_000);
+      utimesSync(from, 1_750_000_000, 1_750_000_000);
+      unreadable(bad);
+      rmSync(join(root(path), 'library.sqlite'));
+      const first = await harness();
+      const dir =
+        where === 'the trash' ? first.ctx.paths.trashItemDir(7) : first.ctx.paths.videoDir(id);
+      mkdirSync(dir, { recursive: true });
+      cpSync(from, join(dir, 'video.mp4'), { preserveTimestamps: true });
+      await restore(first, path);
+      const [once] = first.ctx.services.trash.list();
+      expect(once).not.toHaveProperty('fileMissing');
+      // The database was lost again.
+      const second = await harness();
+      cpSync(first.ctx.paths.trash, second.ctx.paths.trash, {
+        recursive: true,
+        preserveTimestamps: true,
+      });
+      expect(await restore(second, path)).toEqual({ count: 2, method: 'sidecars' });
+      const [again] = second.ctx.services.trash.list();
+      expect(again).toMatchObject({ id: once!.id, videoId: id });
+      second.ctx.services.trash.restore(again!.id);
+      await backup(second, path);
+      expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
+    });
+
   for (const unclear of [
     'two folders fit it',
     'it may be another video’s in the backup',

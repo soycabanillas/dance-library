@@ -304,15 +304,16 @@ export function createTrashService(ctx: AppContext) {
       }
     },
 
-    /** Whether a video has a file in the trash that can be restored, and if not, one that isn't on this Mac. */
+    /** Whether a video has a file in the trash that can be restored now, and if it has none, one that isn't on this Mac. */
     fileOf(videoId: string): { hasTrashedFile: boolean; trashedFileMissing: boolean } {
       const states = ctx.db
         .all<TrashRow>("SELECT * FROM trash_items WHERE video_id = ? AND kind = 'file'", videoId)
         .map((item) => service.fileState(item));
-      const hasTrashedFile = states.some((s) => !s.fileMissing);
+      const here = states.some((s) => !s.fileMissing);
+      const v = ctx.services.videos.get(videoId);
       return {
-        hasTrashedFile,
-        trashedFileMissing: !hasTrashedFile && states.some((s) => s.untilEmptied),
+        hasTrashedFile: here && !(v && hasOrGetsFile(v)),
+        trashedFileMissing: !here && states.some((s) => s.untilEmptied),
       };
     },
 
@@ -426,6 +427,7 @@ export function createTrashService(ctx: AppContext) {
           'The video has another file, or is getting one: keep it as a link only first',
         );
       const dir = ctx.paths.trashItemDir(item.id);
+      let failed = 0;
       if (v) {
         moveAll(dir, ctx.paths.videoDir(item.video_id));
         const size = statSync(ctx.paths.videoFile(item.video_id)).size;
@@ -439,14 +441,16 @@ export function createTrashService(ctx: AppContext) {
           preview_version: preview ? ctx.services.videos.nextPictureVersion(v.preview_version) : 0,
         });
         // A download that failed would write over the file if it was tried again.
-        ctx.db.run(
+        failed = ctx.db.run(
           "DELETE FROM jobs WHERE video_id = ? AND type IN ('download', 'transcode') AND status = 'error'",
           item.video_id,
-        );
+        ).changes;
         if (!preview) ctx.services.queue.enqueue('preview', item.video_id);
       }
       rmSync(dir, { recursive: true, force: true });
       ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
+      // What that download left for another try.
+      if (failed) rmSync(ctx.paths.workDir(item.video_id), { recursive: true, force: true });
     },
 
     /**

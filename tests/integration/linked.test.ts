@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sourceUrlAt } from '../../src/shared/source-url.ts';
@@ -198,10 +198,15 @@ describe('switching between link and download', () => {
     // The download of it failed.
     const job = h.ctx.services.queue.enqueue('download', id);
     h.ctx.db.run("UPDATE jobs SET status = 'error', error = 'failed' WHERE id = ?", job);
+    // Its shrink would start from the file it left here.
+    mkdirSync(h.ctx.paths.workDir(id), { recursive: true });
+    writeFileSync(join(h.ctx.paths.workDir(id), 'source.mp4'), 'full size');
     expect(await items()).not.toMatchObject([{ videoHasFile: true }]);
+    expect(await detail(id)).toMatchObject({ hasTrashedFile: true });
     for (const status of ['queued', 'running', 'paused']) {
       h.ctx.db.run('UPDATE jobs SET status = ? WHERE id = ?', status, job);
-      expect(await detail(id)).toMatchObject({ status: 'linked' });
+      // Its page doesn't send me to the Trash meanwhile.
+      expect(await detail(id)).toMatchObject({ status: 'linked', hasTrashedFile: false });
       expect(await items()).toMatchObject([{ id: item!.id, videoHasFile: true }]);
       await h.api('POST', `/api/trash/${item!.id}/restore`, undefined, 409);
     }
@@ -210,6 +215,7 @@ describe('switching between link and download', () => {
     await h.api('POST', `/api/trash/${item!.id}/restore`);
     expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready' });
     expect(() => h.ctx.services.queue.retry(job)).toThrow();
+    expect(existsSync(h.ctx.paths.workDir(id))).toBe(false);
   });
 
   it('LNK-5.3: Keep as link only moves the preview to the trash too', async () => {

@@ -1048,10 +1048,14 @@ export function createBackupService(ctx: AppContext) {
     } catch (err) {
       ctx.log.warn({ err: errorMessage(err) }, 'restore: could not delete the replaced files');
     }
-    // The next backup writes them again: the bad one may have the same size and time. Before any of them goes back to the
-    // trash, from where it would come back with its old time.
+    // The next backup writes them again: the bad one may have the same size and time. A file of the trash, or that goes
+    // back there, keeps its time and the library remembers it: by its time the next restore finds it (`findTrashFolders`).
     const sameTime: string[] = [];
     for (const { id, file, path } of badOnDrive) {
+      if ((file === 'video.mp4' || file === 'preview.mp4') && trashedFile(id)) {
+        sameTime.push(`${id}/${file}`);
+        continue;
+      }
       try {
         if (existsSync(path)) utimesSync(path, now(), now());
       } catch (err) {
