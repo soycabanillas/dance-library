@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sourceUrlAt } from '../../src/shared/source-url.ts';
@@ -12,6 +12,7 @@ import type {
 } from '../../src/shared/types.ts';
 import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
 import { V } from '../helpers/fixtures.ts';
+import { makeTestVideo } from '../../src/server/adapters/fakes/test-media.ts';
 
 let h: Harness;
 beforeEach(async () => {
@@ -316,6 +317,51 @@ describe('switching between link and download', () => {
     await h.api('POST', `/api/jobs/${job}/retry`);
     await h.drain();
     expect(existsSync(h.ctx.paths.workDir(id))).toBe(false);
+  });
+
+  it('LNK-5.7: what an old failed shrink and an old failed download had left goes with the last of the two', async () => {
+    const { id, job } = await leftOver('download');
+    const { queue } = h.ctx.services;
+    mkdirSync(h.ctx.paths.workDir(id), { recursive: true });
+    writeFileSync(join(h.ctx.paths.workDir(id), 'part.mp4'), 'part of it');
+    const input = join(h.ctx.paths.workDir(id), 'gone.mp4');
+    h.ctx.db.run(
+      `INSERT INTO jobs (queue, type, video_id, payload, status, created_at, updated_at)
+       VALUES ('process', 'transcode', ?, ?, 'error', '2026-12-01', '2026-12-01')`,
+      id,
+      JSON.stringify({ input, deleteInput: true }),
+    );
+    queue.retry(job);
+    await h.drain();
+    const [shrink, ...none] = await inQueue();
+    expect(none).toEqual([]);
+    await h.api('POST', `/api/jobs/${shrink!.id}/retry`);
+    await h.drain();
+    expect(await inQueue()).toEqual([]);
+    expect(existsSync(h.ctx.paths.workDir(id))).toBe(false);
+  });
+
+  it('LNK-5.7: a leftover that cannot be deleted never marks a good video as an error', async () => {
+    const { id, job } = await leftOver('download');
+    const dir = join(h.ctx.paths.workDir(id), 'locked');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'part.mp4'), 'part of it');
+    chmodSync(dir, 0o555);
+    try {
+      await h.api('POST', `/api/jobs/${job}/retry`);
+      await h.drain();
+      expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+      expect(await inQueue()).toEqual([]);
+      // Nor when a shrink has just finished.
+      const input = join(h.ctx.paths.workDir(id), 'source.mp4');
+      await makeTestVideo(input, { seconds: 2, width: 640, height: 360 });
+      h.ctx.services.queue.enqueue('transcode', id, { input, deleteInput: true });
+      await h.drain();
+      expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+      expect(await inQueue()).toEqual([]);
+    } finally {
+      chmodSync(dir, 0o755);
+    }
   });
 
   for (const status of ['ready', 'error'] as const)
