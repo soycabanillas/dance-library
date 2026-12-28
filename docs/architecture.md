@@ -136,7 +136,6 @@ doing a service's work by other means, a context under another name).
     frames/frame-01..12.jpg     thumbnail candidates (created on demand)
   .trash/<trash item id>/       files moved out by "keep as link only" (LNK-5). After a restore, a folder that isn't its
                                 item's may stay here: it can be the only copy of a file, so nothing deletes it
-  .trash/<trash item id>.owner  the ID of the video whose file that folder has (since 1.7.2)
   .work/<id>/                   downloads and temp files while processing
   logs/app.log                  structured JSON log (pino); app.1.log is the previous one
   .cache/collection-thumbs/     thumbnails of collection items (phase 2; not backed up, refetched when missing)

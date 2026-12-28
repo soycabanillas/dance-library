@@ -798,35 +798,29 @@ export function createBackupService(ctx: AppContext) {
     /**
      * Only the library's database was lost, and folders of its trash are still here. Their numbers are used again: after
      * the backup, an item's number may have gone to another video's file. Putting the item back would give that file to its
-     * video, and purging it would delete it. So the item gets a free number, and the folder stays as it is. The folder
-     * says whose file it has; one from before 1.7.2 may not, and then its size is all there is. (A rebuild from the
-     * video.json files takes free numbers from the start.)
+     * video, and purging it would delete it. So the item gets a free number, and the folder stays as it is. Its size is all
+     * the database says of the file. (A rebuild from the video.json files takes free numbers from the start.)
      */
     const leaveOthersFolders = () => {
-      const { trash } = ctx.services;
-      const items = ctx.db.all<{ id: number; video_id: string; size: number }>(
-        "SELECT id, video_id, size FROM trash_items WHERE kind = 'file' ORDER BY id",
+      const items = ctx.db.all<{ id: number; size: number }>(
+        "SELECT id, size FROM trash_items WHERE kind = 'file' ORDER BY id",
       );
-      for (const item of items) {
-        const dir = ctx.paths.trashItemDir(item.id);
+      for (const { id, size } of items) {
+        const dir = ctx.paths.trashItemDir(id);
         if (!existsSync(dir)) continue;
-        let size: number | null = null;
+        let own = false;
         try {
           const file = statSync(join(dir, 'video.mp4'));
-          if (file.isFile()) size = file.size;
+          own = file.isFile() && file.size === size;
         } catch {
           // There's no file, or the folder can't be opened.
         }
-        const owner = trash.ownerOf(item.id);
-        if (size !== null && (owner === null ? size === item.size : owner === item.video_id)) {
-          ctx.db.run('UPDATE trash_items SET size = ? WHERE id = ?', size, item.id);
-          continue;
-        }
-        const id = trash.freeItemId();
-        ctx.db.run('UPDATE trash_items SET id = ? WHERE id = ?', id, item.id);
+        if (own) continue;
+        const free = ctx.services.trash.freeItemId();
+        ctx.db.run('UPDATE trash_items SET id = ? WHERE id = ?', free, id);
         ctx.log.warn(
-          { folder: item.id, trashItem: id, videoId: item.video_id },
-          "restore: a folder of the trash isn't this item's, so it stays as it is and the item gets another number",
+          { folder: id, trashItem: free },
+          "restore: a folder of the trash isn't its item's, so it stays as it is and the item gets another number",
         );
       }
     };
@@ -973,7 +967,6 @@ export function createBackupService(ctx: AppContext) {
         );
       }
     }
-    ctx.services.trash.noteOwners();
     return {
       count: videoIds().size,
       method: inDatabase ? 'database' : 'sidecars',
