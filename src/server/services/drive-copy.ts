@@ -67,18 +67,13 @@ export function copyFromDrive(src: string, dest: string, answers: () => boolean)
   }
 }
 
-/** Whether two files of the library's disk have the same content. Not when one can't be read: both are kept. */
+/** Whether two files of the library's disk have the same content. No when one can't be read: both are kept. */
 export function sameContent(a: string, b: string): boolean {
   return statSync(a).size === statSync(b).size && compare(a, b) === true;
 }
 
-/** Whether two files can be read and have different content. */
-export function differentContent(a: string, b: string): boolean {
-  return compare(a, b) === false;
-}
-
-/** Whether two files have the same content; null when one can't be read. */
-function compare(a: string, b: string): boolean | null {
+/** Whether two files have the same content; null when one isn't there or can't be read. */
+export function compare(a: string, b: string): boolean | null {
   const files: number[] = [];
   try {
     for (const path of [a, b]) files.push(openSync(path, 'r'));

@@ -181,7 +181,9 @@ describe('a trashed file in its video’s own folder', () => {
     const { media } = h.ctx.adapters;
     const probe = media.probe.bind(media);
     vi.spyOn(media, 'probe').mockImplementation((file) =>
-      file === h.ctx.paths.videoFile(id) ? Promise.reject(new Error('no answer')) : probe(file),
+      file.startsWith(h.ctx.paths.videoDir(id))
+        ? Promise.reject(new Error('no answer'))
+        : probe(file),
     );
     await h.api('POST', `/api/videos/${id}/download`);
     await h.drain();
@@ -189,6 +191,29 @@ describe('a trashed file in its video’s own folder', () => {
       { type: 'transcode', status: 'error', error: 'no answer' },
     ]);
     expect(await trash(h)).toMatchObject([{ id: item, fileMissing: true, untilEmptied: true }]);
+    expect(readdirSync(h.ctx.paths.videoDir(id)).filter((f) => f.endsWith('.mp4'))).toEqual([]);
+  });
+
+  it('CLP-4.6: a shrink cut short before the video has its file leaves nothing that passes for the one of such an item', async () => {
+    const h = await harness({ startQueue: true });
+    const id = local(h, 'older');
+    const item = h.ctx.services.trash.trashFile(id);
+    rmSync(h.ctx.paths.trashItemDir(item), { recursive: true });
+    const { media } = h.ctx.adapters;
+    const probe = media.probe.bind(media);
+    // What the folder has once ffmpeg is done, while the app looks at the new file: here it could be stopped.
+    let there: string[] | null = null;
+    vi.spyOn(media, 'probe').mockImplementation((file) => {
+      if (file.startsWith(h.ctx.paths.videoDir(id)))
+        there ??= readdirSync(h.ctx.paths.videoDir(id));
+      return probe(file);
+    });
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.drain();
+    expect(there).toContain('video.mp4.part');
+    expect(there).not.toContain('video.mp4');
+    expect(await detail(h, id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect(await trash(h)).toMatchObject([{ id: item, fileMissing: true }]);
   });
 });
 
@@ -268,6 +293,27 @@ describe('a restore after only the library’s database was lost', () => {
       'older',
       'another video',
     ]);
+  });
+
+  it('BAK-4.21: the newer file is the video’s also when the older one is nowhere to be read', async () => {
+    const { n, id, item, path } = await downloadedAfter({ trashHere: false });
+    for (const f of ['video.mp4', 'preview.mp4']) chmodSync(inBackup(path, id, f), 0o000);
+    await restore(n, path);
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+    expect(mine(n, id)).toBe('the newer');
+    // Its item says that the older one isn't on this Mac (CLP-4.6).
+    expect(await trash(n)).toMatchObject([{ id: item, fileMissing: true }]);
+  });
+
+  it('BAK-4.21: the newer file stays also when the older one in the trash of this Mac cannot be read', async () => {
+    const { n, id, item, path } = await downloadedAfter({ trashHere: true });
+    const older = join(n.ctx.paths.trashItemDir(item), 'video.mp4');
+    chmodSync(older, 0o000);
+    await restore(n, path);
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect(mine(n, id)).toBe('the newer');
+    chmodSync(older, 0o644);
+    expect(inTrash(n, item)).toBe('older');
   });
 
   it('BAK-4.21: the newer file without a preview gets a new one', async () => {

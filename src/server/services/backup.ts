@@ -50,7 +50,7 @@ import {
   type RestoreResult,
   type Volume,
 } from '../../shared/types.ts';
-import { copyFromDrive, differentContent, sameContent } from './drive-copy.ts';
+import { compare, copyFromDrive, sameContent } from './drive-copy.ts';
 import type { PreviewPayload } from './processing.ts';
 import type { SidecarV1 } from './sidecars.ts';
 import pkg from '../../../package.json' with { type: 'json' };
@@ -820,19 +820,23 @@ export function createBackupService(ctx: AppContext) {
     let videoFiles = 0;
     /**
      * Kept as a link only when the backup was made, and downloaded again after it: the file in the library's folder is
-     * another one than the older file, here in the trash or else on the drive (BAK-4.21).
+     * another one than the older file, here in the trash or else on the drive (BAK-4.21). When neither can be read, the size
+     * that the backup's database has of the older one says it.
      */
     const newer = new Set<string>();
     if (inDatabase)
       for (const [id, { item, size }] of trashedInDatabase(dbFile)) {
         const mine = ctx.paths.videoFile(id);
-        if (!ids.includes(id) || !statSync(mine, { throwIfNoEntry: false })?.isFile()) continue;
+        const file = statSync(mine, { throwIfNoEntry: false });
+        if (!ids.includes(id) || !file?.isFile()) continue;
         const inTrash = join(ctx.paths.trashItemDir(item), 'video.mp4');
-        const older =
-          statSync(inTrash, { throwIfNoEntry: false })?.size === size
-            ? inTrash
-            : join(videosDir, id, 'video.mp4');
-        if (differentContent(mine, older)) newer.add(id);
+        // Its size is all the database says of it (`leaveOthersFolders`).
+        const own = statSync(inTrash, { throwIfNoEntry: false })?.size === size;
+        const same =
+          (own ? compare(mine, inTrash) : null) ??
+          compare(mine, join(videosDir, id, 'video.mp4')) ??
+          file.size === size;
+        if (!same) newer.add(id);
       }
     /** The older file of those goes to its item, if it isn't there. */
     const olderToTrash = () => {
