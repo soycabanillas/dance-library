@@ -3,6 +3,17 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.7.2] - 2026-12-28
+
+### Fixed
+
+- After a restore, putting a file back from the Trash can no longer give a video another video's file. When only the
+  library's database was lost, the Trash folder still on this Mac may hold another video's file under the same number;
+  the restore now gives each file to its own video and leaves the others alone (BAK-6.3).
+- A library rebuilt from the `video.json` files uses the file that is still in the Trash of this Mac when the backup
+  drive can't read its copy. Before, the file was listed as not restored and stayed in a folder that the Trash didn't
+  show (BAK-4.13).
+
 ## [1.7.1] - 2026-12-26
 
 ### Fixed

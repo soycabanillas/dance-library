@@ -70,6 +70,21 @@ export function createTrashService(ctx: AppContext) {
   }
 
   const service = {
+    /** An item's number whose folder isn't taken by what is left of the trash of a database that was lost. */
+    freeItemId(): number {
+      const last =
+        ctx.db.get<{ id: number | null }>('SELECT MAX(id) AS id FROM trash_items')?.id ?? 0;
+      return Math.max(last, ...service.folders()) + 1;
+    },
+
+    /** The numbers that have a folder in the trash, also those of no item. */
+    folders(): number[] {
+      if (!existsSync(ctx.paths.trash)) return [];
+      return readdirSync(ctx.paths.trash)
+        .filter((d) => /^\d+$/.test(d))
+        .map(Number);
+    },
+
     /** Moves a video to the trash (normal delete, or "clipped"). Leaves the practice list. */
     trashVideo(id: string, reason: 'deleted' | 'clipped'): number {
       const v = ctx.services.videos.require(id);
@@ -105,7 +120,8 @@ export function createTrashService(ctx: AppContext) {
       if (!v.source_url) throw badRequest('Only videos with a source link can be kept as links');
       const ts = now().toISOString();
       const itemId = ctx.db.run(
-        "INSERT INTO trash_items (kind, video_id, title, reason, size, trashed_at) VALUES ('file', ?, ?, 'link-only', ?, ?)",
+        "INSERT INTO trash_items (id, kind, video_id, title, reason, size, trashed_at) VALUES (?, 'file', ?, ?, 'link-only', ?, ?)",
+        service.freeItemId(),
         id,
         v.title,
         v.file_size ?? 0,
