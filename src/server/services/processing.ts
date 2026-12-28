@@ -11,11 +11,12 @@ import {
   frameTimes,
   PREVIEW_MIN_MS,
 } from '../domain/shrink.ts';
-import { badRequest, conflict } from '../errors.ts';
+import { badRequest, conflict, errorMessage } from '../errors.ts';
 import { newVideoId } from '../paths.ts';
 import { FILE_NOT_RESTORED, type ClipPart } from '../../shared/types.ts';
 import type { SourceSite } from '../../shared/source-url.ts';
 import type { JobControl, JobRow } from './queue.ts';
+import type { VideoRow } from './video-rows.ts';
 
 export interface TranscodePayload {
   input: string;
@@ -81,9 +82,35 @@ export function createProcessingService(ctx: AppContext) {
       ctx.services.trash.restartDays(v.id);
   }
 
+  /** Deletes a video's work folder. One that can't be deleted, such as a file locked in Finder, fails no job. */
+  function clearWork(id: string): void {
+    try {
+      rmSync(ctx.paths.workDir(id), { recursive: true, force: true });
+    } catch (err) {
+      ctx.log.warn({ err: errorMessage(err), videoId: id }, 'could not delete the work folder');
+    }
+  }
+
+  /**
+   * Ends a job that failed before 1.10.0 and is tried again, when the video has its file from a newer download (LNK-5.7).
+   * An earlier try may have marked the video as an error.
+   */
+  function alreadyThere(v: VideoRow, job: JobRow): string {
+    // What it had left for another try. Another shrink may still read its input in the same folder.
+    const shrink = ctx.db.get(
+      "SELECT 1 FROM jobs WHERE video_id = ? AND type = 'transcode' AND status <> 'done' AND id <> ?",
+      v.id,
+      job.id,
+    );
+    if (!shrink) clearWork(v.id);
+    if (v.status !== 'ready') videos().patch(v.id, { status: 'ready', error: null });
+    return 'the video already has its file';
+  }
+
   /** Downloads the source with yt-dlp, then queues the shrink (ADD-4). */
   async function download(job: JobRow, ctl: JobControl): Promise<string> {
     const v = videos().require(job.video_id!);
+    if (v.has_file) return alreadyThere(v, job);
     if (!v.source_url) throw new Error('Video has no source URL');
     videos().patch(v.id, { status: 'downloading', error: null });
     const workDir = ctx.paths.workDir(v.id);
@@ -112,7 +139,11 @@ export function createProcessingService(ctx: AppContext) {
   async function transcode(job: JobRow, ctl: JobControl): Promise<string> {
     const p = ctl.payload<TranscodePayload>();
     const v = videos().require(job.video_id!);
-    if (!existsSync(p.input)) throw new Error(`Input file is missing: ${p.input}`);
+    if (!existsSync(p.input)) {
+      // The newer download removed it. A shrink that still has its input goes on: the video's file is its own.
+      if (v.has_file && p.deleteInput) return alreadyThere(v, job);
+      throw new Error(`Input file is missing: ${p.input}`);
+    }
     videos().patch(v.id, { status: 'processing', error: null });
     const info = await media().probe(p.input);
     const quality = ctx.services.settings.get('quality');
@@ -155,7 +186,7 @@ export function createProcessingService(ctx: AppContext) {
       : autoPreviewWindow(out.durationMs);
     await makePreview(v.id, win.startMs, win.durationMs);
     videos().patch(v.id, { status: 'ready', error: null });
-    if (p.deleteInput) rmSync(ctx.paths.workDir(v.id), { recursive: true, force: true });
+    if (p.deleteInput) clearWork(v.id);
     return `${plan.width}x${plan.height}`;
   }
 
@@ -382,12 +413,12 @@ export function createProcessingService(ctx: AppContext) {
       );
       if (pending) throw conflict('Download already queued');
       videos().patch(id, { status: 'pending', error: null });
-      // It takes the place of the one that failed, whose files it removes: that one can't be retried any more (BAK-4.16).
-      if (v.file_missing)
-        ctx.db.run(
-          "DELETE FROM jobs WHERE video_id = ? AND type IN ('download', 'transcode') AND status = 'error'",
-          id,
-        );
+      // It takes the place of the one that failed, whose files it removes. Tried again, that one would write over the new
+      // file (LNK-5.7, BAK-4.16).
+      ctx.db.run(
+        "DELETE FROM jobs WHERE video_id = ? AND type IN ('download', 'transcode') AND status = 'error'",
+        id,
+      );
       return ctx.services.queue.enqueue('download', id);
     },
   };

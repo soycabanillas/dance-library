@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sourceUrlAt } from '../../src/shared/source-url.ts';
 import type {
   AddResultItem,
+  QueueState,
   TrashItem,
   VideoCard,
   VideoDetail,
@@ -11,6 +12,7 @@ import type {
 } from '../../src/shared/types.ts';
 import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
 import { V } from '../helpers/fixtures.ts';
+import { makeTestVideo } from '../../src/server/adapters/fakes/test-media.ts';
 
 let h: Harness;
 beforeEach(async () => {
@@ -231,6 +233,164 @@ describe('switching between link and download', () => {
     expect(() => h.ctx.services.queue.retry(job)).toThrow();
     expect(existsSync(h.ctx.paths.workDir(id))).toBe(false);
   });
+
+  /** A linked video whose download failed, and that failed job. */
+  async function failedDownload(url: string): Promise<{ id: string; job: number }> {
+    const id = await addOne(url, 'link');
+    h.downloader.failNextDownload(url);
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.drain();
+    const [failed] = await inQueue();
+    expect(failed).toMatchObject({ type: 'download', videoId: id, status: 'error' });
+    return { id, job: failed!.id };
+  }
+  const inQueue = async () => (await h.api<QueueState>('GET', '/api/jobs')).jobs;
+
+  it('LNK-5.7: a new download takes the place of the one that failed, which cannot be tried again over the new file', async () => {
+    const { id, job } = await failedDownload('https://www.youtube.com/watch?v=chapter0018');
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.drain();
+    expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect(await inQueue()).toEqual([]);
+    // A page that still shows the failed one changes nothing with its Retry. Its number may be the new download's by now.
+    const good = readFileSync(h.ctx.paths.videoFile(id));
+    const app = await h.app();
+    const res = await app.inject({ method: 'POST', url: `/api/jobs/${job}/retry` });
+    expect([400, 404]).toContain(res.statusCode);
+    await h.drain();
+    expect(readFileSync(h.ctx.paths.videoFile(id)).equals(good)).toBe(true);
+  });
+
+  it('LNK-5.7: a new download takes the place of one whose shrinking failed', async () => {
+    const id = await addOne('https://www.youtube.com/watch?v=chapter0019', 'link');
+    vi.spyOn(h.ctx.adapters.media, 'transcode').mockRejectedValueOnce(new Error('disk full'));
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.drain();
+    expect(await inQueue()).toMatchObject([{ type: 'transcode', videoId: id, status: 'error' }]);
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.drain();
+    expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect(await inQueue()).toEqual([]);
+  });
+
+  /** A failed job of a video that got its file from a later download, as a version before 1.10.0 left it in the Queue. */
+  async function leftOver(type: 'download' | 'transcode'): Promise<{ id: string; job: number }> {
+    const id = await addOne('https://www.youtube.com/watch?v=chapter0021', 'download');
+    const { queue } = h.ctx.services;
+    queue.pauseQueue('network', true);
+    queue.pauseQueue('process', true);
+    const input = join(h.ctx.paths.workDir(id), 'source.mp4');
+    const job = queue.enqueue(type, id, type === 'transcode' ? { input, deleteInput: true } : {});
+    h.ctx.db.run("UPDATE jobs SET status = 'error', error = 'failed' WHERE id = ?", job);
+    queue.pauseQueue('network', false);
+    queue.pauseQueue('process', false);
+    writeFileSync(h.ctx.paths.videoFile(id), 'the good file');
+    return { id, job };
+  }
+
+  for (const status of ['ready', 'error'] as const)
+    it(`LNK-5.7: a failed shrink still in the Queue whose input is gone leaves the video's file as it is when it is tried again (${status})`, async () => {
+      const { id, job } = await leftOver('transcode');
+      if (status === 'error') h.ctx.services.videos.patch(id, { status, error: 'failed' });
+      await h.api('POST', `/api/jobs/${job}/retry`);
+      await h.drain();
+      expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('the good file');
+      expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+      expect(await inQueue()).toEqual([]);
+    });
+
+  it('LNK-5.7: what a failed download had left on the disk goes with it, but not the input of a shrink', async () => {
+    const { id, job } = await leftOver('download');
+    const part = join(h.ctx.paths.workDir(id), 'source.mp4');
+    mkdirSync(h.ctx.paths.workDir(id), { recursive: true });
+    writeFileSync(part, 'part of it');
+    const shrink = h.ctx.services.queue.enqueue('transcode', id, {
+      input: part,
+      deleteInput: true,
+    });
+    h.ctx.db.run("UPDATE jobs SET status = 'paused' WHERE id = ?", shrink);
+    await h.api('POST', `/api/jobs/${job}/retry`);
+    await h.drain();
+    expect(existsSync(part)).toBe(true);
+    h.ctx.db.run('DELETE FROM jobs WHERE id = ?', shrink);
+    h.ctx.db.run("UPDATE jobs SET status = 'error' WHERE id = ?", job);
+    await h.api('POST', `/api/jobs/${job}/retry`);
+    await h.drain();
+    expect(existsSync(h.ctx.paths.workDir(id))).toBe(false);
+  });
+
+  it('LNK-5.7: what an old failed shrink and an old failed download had left goes with the last of the two', async () => {
+    const { id, job } = await leftOver('download');
+    const { queue } = h.ctx.services;
+    mkdirSync(h.ctx.paths.workDir(id), { recursive: true });
+    writeFileSync(join(h.ctx.paths.workDir(id), 'part.mp4'), 'part of it');
+    const input = join(h.ctx.paths.workDir(id), 'gone.mp4');
+    h.ctx.db.run(
+      `INSERT INTO jobs (queue, type, video_id, payload, status, created_at, updated_at)
+       VALUES ('process', 'transcode', ?, ?, 'error', '2026-12-01', '2026-12-01')`,
+      id,
+      JSON.stringify({ input, deleteInput: true }),
+    );
+    queue.retry(job);
+    await h.drain();
+    const [shrink, ...none] = await inQueue();
+    expect(none).toEqual([]);
+    await h.api('POST', `/api/jobs/${shrink!.id}/retry`);
+    await h.drain();
+    expect(await inQueue()).toEqual([]);
+    expect(existsSync(h.ctx.paths.workDir(id))).toBe(false);
+  });
+
+  it('LNK-5.7: a leftover that cannot be deleted never marks a good video as an error', async () => {
+    const { id, job } = await leftOver('download');
+    const dir = join(h.ctx.paths.workDir(id), 'locked');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'part.mp4'), 'part of it');
+    chmodSync(dir, 0o555);
+    try {
+      await h.api('POST', `/api/jobs/${job}/retry`);
+      await h.drain();
+      expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+      expect(await inQueue()).toEqual([]);
+      // Nor when a shrink has just finished.
+      const input = join(h.ctx.paths.workDir(id), 'source.mp4');
+      await makeTestVideo(input, { seconds: 2, width: 640, height: 360 });
+      h.ctx.services.queue.enqueue('transcode', id, { input, deleteInput: true });
+      await h.drain();
+      expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+      expect(await inQueue()).toEqual([]);
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+  });
+
+  for (const status of ['ready', 'error'] as const)
+    it(`LNK-5.7: a failed download still in the Queue leaves the video's file as it is when it is tried again (${status})`, async () => {
+      const url = 'https://www.youtube.com/watch?v=chapter0020';
+      const { id, job } = await failedDownload(url);
+      // As a version before 1.10.0 left it: the new download worked, and the failed one stayed.
+      const failed = h.ctx.db.get<{ created_at: string }>('SELECT * FROM jobs WHERE id = ?', job)!;
+      await h.api('POST', `/api/videos/${id}/download`);
+      await h.drain();
+      h.ctx.db.run(
+        `INSERT OR REPLACE INTO jobs (id, queue, type, video_id, status, error, created_at, updated_at)
+         VALUES (?, 'network', 'download', ?, 'error', 'failed', ?, ?)`,
+        job,
+        id,
+        failed.created_at,
+        failed.created_at,
+      );
+      writeFileSync(h.ctx.paths.videoFile(id), 'the good file');
+      // Trying it again there, and failing again, had also marked the video.
+      if (status === 'error') h.ctx.services.videos.patch(id, { status, error: 'failed' });
+      const downloads = h.downloader.downloads.length;
+      await h.api('POST', `/api/jobs/${job}/retry`);
+      await h.drain();
+      expect(h.downloader.downloads).toHaveLength(downloads);
+      expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('the good file');
+      expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+      expect(await inQueue()).toEqual([]);
+    });
 
   it('LNK-5.3: Keep as link only moves the preview to the trash too', async () => {
     const id = await addOne('https://www.youtube.com/watch?v=chapter0007', 'download');

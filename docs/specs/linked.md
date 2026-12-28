@@ -35,6 +35,9 @@
 - `LNK-5.4` the video becomes `linked` and keeps all metadata.
 - `LNK-5.5` Restoring the trash item makes it local again.
 - `LNK-5.6` Videos without a source URL (Inbox imports) can't be switched.
+- `LNK-5.7` When a download or its shrinking failed, a new **Download** takes its place: the failed one leaves the Queue.
+  A failed download that is still there once its video has a file, and is tried again, downloads nothing: the file stays
+  as it is, the video plays, and the failed one leaves the Queue.
 
 ### LNK-6 — Duplicates by source ID
 

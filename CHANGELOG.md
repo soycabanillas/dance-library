@@ -3,6 +3,14 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.10.0] - 2026-12-28
+
+### Changed
+
+- When a download failed and you download the video again, the failed one leaves the Queue. Until now it stayed, and its
+  Retry wrote over the good file, or marked the video as an error so that it didn't play. If such an old failure is still
+  in your Queue, Retry now leaves the file as it is, makes the video play again and takes the failure away (LNK-5).
+
 ## [1.9.0] - 2026-12-28
 
 ### Changed
