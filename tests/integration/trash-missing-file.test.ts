@@ -258,3 +258,44 @@ it('CLP-4.7, BAK-6.14: a copy of the newer file left in the video’s own folder
   await backup(n, first);
   expect(onDrive(first, id)).toBe('video.mp4');
 });
+
+for (const method of ['database', 'sidecars'] as const)
+  it(`CLP-4.7: when a restore brings the file of an expired item back, its 30 days start again (${method})`, async () => {
+    const { n, id, hasIt: first } = await withoutFile();
+    age(n);
+    expect(n.ctx.services.trash.purgeExpired()).toBe(0);
+    await backup(n, first);
+    if (method === 'sidecars') rmSync(join(first, BACKUP_DIR_NAME, 'library.sqlite'));
+    const next = await harness();
+    // The purge runs at the end of the restore, in the same request.
+    await next.api('POST', '/api/backup/restore', { from: first });
+    const [item] = await trash(next);
+    expect(item).toMatchObject({ videoId: id, daysLeft: 30 });
+    expect(item).not.toHaveProperty('fileMissing');
+    // Its video.json says so too, for a rebuild from it.
+    expect(JSON.parse(readFileSync(next.ctx.paths.sidecar(id), 'utf8'))).toMatchObject({
+      trashedFile: { trashedAt: item!.trashedAt },
+    });
+    await backup(next, first);
+    expect(onDrive(first, id)).toBe('video.mp4');
+    // Then it goes like any other.
+    age(next);
+    expect(next.ctx.services.trash.purgeExpired()).toBe(1);
+    await backup(next, first);
+    expect(onDrive(first, id)).toBeNull();
+  });
+
+it('CLP-4.7: an item whose 30 days are not over keeps its date when a restore brings its file back', async () => {
+  const h = await harness();
+  const id = local(h, 'Kept');
+  local(h, 'Fine');
+  const path = drive(h, 'First');
+  await backup(h, path);
+  h.ctx.services.trash.trashFile(id);
+  const since = new Date(Date.now() - 10 * 86_400_000).toISOString();
+  h.ctx.db.run('UPDATE trash_items SET trashed_at = ?', since);
+  await backup(h, path);
+  const n = await harness();
+  await n.api('POST', '/api/backup/restore', { from: path });
+  expect(await trash(n)).toMatchObject([{ videoId: id, trashedAt: since }]);
+});

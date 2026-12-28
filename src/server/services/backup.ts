@@ -40,6 +40,7 @@ import {
   type LibraryIdentity,
   type ManifestInfo,
 } from '../domain/backup.ts';
+import { isExpired } from '../domain/trash.ts';
 import { badRequest, conflict, errorMessage } from '../errors.ts';
 import { VIDEO_ID } from '../paths.ts';
 import {
@@ -575,9 +576,14 @@ export function createBackupService(ctx: AppContext) {
   /** Where the trash keeps the file of a video kept as a link only, by the restored database; null if it has none there. */
   function trashedFile(
     id: string,
-  ): { id: number; dir: string; size: number; missing: boolean } | null {
-    const item = ctx.db.get<{ id: number; size: number; file_missing: number }>(
-      `SELECT t.id, t.size, v.file_missing FROM trash_items t JOIN videos v ON v.id = t.video_id
+  ): { id: number; dir: string; size: number; trashedAt: string; missing: boolean } | null {
+    const item = ctx.db.get<{
+      id: number;
+      size: number;
+      trashed_at: string;
+      file_missing: number;
+    }>(
+      `SELECT t.id, t.size, t.trashed_at, v.file_missing FROM trash_items t JOIN videos v ON v.id = t.video_id
        WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' AND v.has_file = 0
        ORDER BY t.trashed_at DESC, t.id DESC LIMIT 1`,
       id,
@@ -587,6 +593,7 @@ export function createBackupService(ctx: AppContext) {
           id: item.id,
           dir: ctx.paths.trashItemDir(item.id),
           size: item.size,
+          trashedAt: item.trashed_at,
           missing: item.file_missing === 1,
         }
       : null;
@@ -602,6 +609,16 @@ export function createBackupService(ctx: AppContext) {
     if (!item || !existsSync(ctx.paths.videoFile(id))) return;
     const { dir } = item;
     if (existsSync(join(dir, 'video.mp4'))) return;
+    // It had waited for its file (CLP-4.7); otherwise the file would go again at once. Before the move, which can fail: then
+    // the file is still the item's. It's the video's newest item, and stays so.
+    if (isExpired(item.trashedAt, now())) {
+      ctx.db.run(
+        'UPDATE trash_items SET trashed_at = ? WHERE id = ?',
+        now().toISOString(),
+        item.id,
+      );
+      ctx.services.sidecars.write(id);
+    }
     mkdirSync(dir, { recursive: true });
     for (const f of ['video.mp4', 'preview.mp4']) {
       const file = join(ctx.paths.videoDir(id), f);

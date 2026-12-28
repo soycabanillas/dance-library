@@ -1037,6 +1037,8 @@ describe('the next backups', () => {
     expect(readFileSync(join(n.ctx.paths.trashItemDir(entry!.id), 'video.mp4'), 'utf8')).toBe(
       'video.mp4',
     );
+    // The restore started its 30 days again (CLP-4.7). When they are over, only the item's own file goes.
+    n.ctx.db.run("UPDATE trash_items SET trashed_at = '2025-01-01T00:00:00.000Z'");
     expect(n.ctx.services.trash.purgeExpired()).toBe(1);
     expect(readFileSync(newer, 'utf8')).toBe('another video');
   });
