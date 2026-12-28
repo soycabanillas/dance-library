@@ -14,6 +14,8 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 - A library rebuilt from the `video.json` files uses the file that is still in the Trash of this Mac when the backup
   drive can't read its copy. Before, the file was listed as not restored and stayed in a folder that the Trash didn't
   show (BAK-4.13).
+- After a restore, a video that you kept as a link only after the backup gets its file back from the Trash of this Mac
+  when the drive can't read its copy. Before, the file was listed as not restored (BAK-4.13).
 
 ## [1.7.1] - 2026-12-26
 
