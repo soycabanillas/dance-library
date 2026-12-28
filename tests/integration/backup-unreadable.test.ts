@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_DIR_NAME } from '../../src/server/domain/backup.ts';
@@ -882,6 +883,155 @@ describe('the next backups', () => {
     mkdirSync(n.ctx.paths.trashItemDir(item), { recursive: true });
     writeFileSync(join(n.ctx.paths.trashItemDir(item), 'video.mp4'), 'another video');
     expect((await restore(n, path)).notCopied).toEqual([{ id, title: 'Kept', file: 'video.mp4' }]);
+  });
+
+  /** After the backup the trash was emptied, and a number of it went to another video's file. */
+  function anothers(h: Harness, item: number): string {
+    const file = join(h.ctx.paths.trashItemDir(item), 'video.mp4');
+    mkdirSync(h.ctx.paths.trashItemDir(item), { recursive: true });
+    writeFileSync(file, 'another video');
+    return file;
+  }
+
+  it('BAK-6.3: a restore gives an item its own file back, not another video’s that has its number', async () => {
+    const { id, path, item } = await backedUpInTrash();
+    const n = await harness();
+    const others = anothers(n, item);
+    await restore(n, path);
+    // In the trash, not in the video's own folder.
+    expect(existsSync(n.ctx.paths.videoFile(id))).toBe(false);
+    const [entry] = n.ctx.services.trash.list();
+    expect(entry).toMatchObject({ kind: 'file', videoId: id });
+    n.ctx.services.trash.restore(entry!.id);
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+    expect(readFileSync(others, 'utf8')).toBe('another video');
+  });
+
+  it('BAK-6.3: when the drive cannot read its copy, putting the item back or emptying it leaves another video’s file alone', async () => {
+    for (const how of ['put back', 'empty'] as const) {
+      const { id, path, item } = await backedUpInTrash();
+      unreadable(inBackup(path, id, 'video.mp4'));
+      const n = await harness();
+      const others = anothers(n, item);
+      expect((await restore(n, path)).notCopied).toMatchObject([{ id, file: 'video.mp4' }]);
+      const [entry] = n.ctx.services.trash.list();
+      if (how === 'put back') n.ctx.services.trash.restore(entry!.id);
+      else n.ctx.services.trash.emptyNow();
+      expect(existsSync(n.ctx.paths.videoFile(id))).toBe(false);
+      expect(readFileSync(others, 'utf8')).toBe('another video');
+    }
+  });
+
+  it('BAK-6.3: a newer file of the same video that got the item’s number is left alone, and the item gets the one of the backup', async () => {
+    const { id, path, item } = await backedUpInTrash();
+    // Trashed long before: if the newer file passed for the item's, it would go at the next purge.
+    const db = new DatabaseSync(join(root(path), 'library.sqlite'));
+    db.exec("UPDATE trash_items SET trashed_at = '2025-01-01T00:00:00.000Z'");
+    db.close();
+    const n = await harness();
+    const newer = anothers(n, item);
+    await restore(n, path);
+    const [entry] = n.ctx.services.trash.list();
+    expect(entry).toMatchObject({ videoId: id, size: 'video.mp4'.length });
+    expect(existsSync(n.ctx.paths.videoFile(id))).toBe(false);
+    expect(readFileSync(join(n.ctx.paths.trashItemDir(entry!.id), 'video.mp4'), 'utf8')).toBe(
+      'video.mp4',
+    );
+    expect(n.ctx.services.trash.purgeExpired()).toBe(1);
+    expect(readFileSync(newer, 'utf8')).toBe('another video');
+  });
+
+  it('BAK-6.3: a wrong size that an earlier version gave an item is corrected at the start, so a later restore knows its file', async () => {
+    const { h, id, path, item } = await backedUpInTrash();
+    writeFileSync(join(h.ctx.paths.trashItemDir(item), 'video.mp4'), 'another size');
+    h.ctx.startBackground();
+    await h.ctx.stopBackground();
+    expect(h.ctx.services.trash.list()).toMatchObject([{ size: 'another size'.length }]);
+    await backup(h, path);
+    unreadable(inBackup(path, id, 'video.mp4'));
+    const n = await harness();
+    cpSync(h.ctx.paths.trash, n.ctx.paths.trash, { recursive: true });
+    await restore(n, path);
+    n.ctx.services.trash.restore(item);
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('another size');
+  });
+
+  it('BAK-6.3: a trash folder that cannot be opened does not stop the restore', async () => {
+    const { id, path, item } = await backedUpInTrash();
+    const n = await harness();
+    anothers(n, item);
+    const dir = n.ctx.paths.trashItemDir(item);
+    chmodSync(dir, 0o000);
+    try {
+      await restore(n, path);
+      const [entry] = n.ctx.services.trash.list();
+      n.ctx.services.trash.restore(entry!.id);
+      expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+  });
+
+  it('BAK-6.3: of two files of a video in the trash, the newest stays the newest when the older one’s number was taken', async () => {
+    const h = await harness();
+    const id = local(h, 'Twice', { source_url: URL });
+    local(h, 'Fine');
+    const older = h.ctx.services.trash.trashFile(id);
+    h.ctx.db.run(
+      "UPDATE trash_items SET trashed_at = '2025-01-01T00:00:00.000Z' WHERE id = ?",
+      older,
+    );
+    downloadAgain(h, id);
+    const path = drive(h);
+    await backup(h, path);
+    const newer = h.ctx.services.trash.trashFile(id);
+    const { trashedAt } = h.ctx.services.trash.list().find((t) => t.id === newer)!;
+    await backup(h, path);
+    const n = await harness();
+    anothers(n, older);
+    await restore(n, path);
+    // The backup has the newest one, and it goes to that one's item.
+    expect(readFileSync(join(n.ctx.paths.trashItemDir(newer), 'video.mp4'), 'utf8')).toBe(
+      'downloaded again',
+    );
+    expect(n.ctx.services.sidecars.read(n.ctx.paths.videoDir(id), id)?.trashedFile).toEqual({
+      trashedAt,
+    });
+  });
+
+  it('BAK-6.3: a file that goes to the trash after a restore is still its item’s in the next one', async () => {
+    const { id, path } = await backedUpInTrash();
+    unreadable(inBackup(path, id, 'video.mp4'));
+    const n = await harness();
+    mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+    writeFileSync(n.ctx.paths.videoFile(id), 'downloaded later');
+    await restore(n, path);
+    const list = n.ctx.services.trash.list();
+    expect(list).toMatchObject([{ videoId: id, size: 'downloaded later'.length }]);
+    const [entry] = list;
+    // That library's database is lost too; its trash is still here.
+    await backup(n, path);
+    const next = await harness();
+    cpSync(n.ctx.paths.trash, next.ctx.paths.trash, { recursive: true });
+    await restore(next, path);
+    expect(next.ctx.services.trash.list()).toMatchObject([{ id: entry!.id, videoId: id }]);
+    next.ctx.services.trash.restore(entry!.id);
+    expect(readFileSync(next.ctx.paths.videoFile(id), 'utf8')).toBe('downloaded later');
+  });
+
+  it('BAK-6.3, LNK-5.3: an item in the trash has the size of its file, also when the database had another one', async () => {
+    const h = await harness();
+    const id = local(h, 'Kept', { source_url: URL, file_size: 4 });
+    h.ctx.services.trash.trashFile(id);
+    expect(h.ctx.services.trash.list()).toMatchObject([{ size: 'video.mp4'.length }]);
+  });
+
+  it('LNK-5.3: a file kept as link only never goes over one left in a trash folder that no item has', async () => {
+    const h = await harness();
+    const id = local(h, 'Kept', { source_url: URL });
+    const left = anothers(h, 1);
+    expect(h.ctx.services.trash.trashFile(id)).toBe(2);
+    expect(readFileSync(left, 'utf8')).toBe('another video');
   });
 
   it('BAK-6.14: a library that knew of such a file before its video.json named it writes the name at the next backup', async () => {

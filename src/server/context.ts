@@ -132,6 +132,7 @@ export function createContext(opts: {
       ctx.services.inbox
         .backfillQuickHashes()
         .catch((e: unknown) => log.error({ err: errorMessage(e) }, 'fingerprint backfill failed'));
+      ctx.services.trash.correctSizes();
       purge();
       timers.push(setInterval(purge, config.purgeCheckMs));
       ctx.services.backup.startWatcher(config.driveCheckMs);

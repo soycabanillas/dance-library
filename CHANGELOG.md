@@ -3,6 +3,15 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.7.2] - 2026-12-28
+
+### Fixed
+
+- After a restore, putting a file back from the Trash no longer gives a video another video's file, and emptying the
+  item no longer deletes that file. When only the library's database was lost, the Trash folder still on this Mac may
+  hold another video's file under the same number. The restore now tells them apart by their size and leaves the other
+  file alone (BAK-6.3).
+
 ## [1.7.1] - 2026-12-26
 
 ### Fixed

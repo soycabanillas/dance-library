@@ -118,7 +118,7 @@ export function createSidecarService(ctx: AppContext) {
       const trashed =
         r.kind === 'linked' && !r.has_file
           ? ctx.db.get<{ trashed_at: string }>(
-              "SELECT trashed_at FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY id DESC LIMIT 1",
+              "SELECT trashed_at FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY trashed_at DESC, id DESC LIMIT 1",
               id,
             )
           : undefined;

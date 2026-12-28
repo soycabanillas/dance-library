@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from
 import { join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { daysLeft, isExpired } from '../domain/trash.ts';
-import { badRequest, notFound } from '../errors.ts';
+import { badRequest, errorMessage, notFound } from '../errors.ts';
 import { FILE_NOT_RESTORED, type TrashItem } from '../../shared/types.ts';
 import { mediaUrls, type VideoRow } from './video-rows.ts';
 
@@ -70,6 +70,39 @@ export function createTrashService(ctx: AppContext) {
   }
 
   const service = {
+    /** An item's number whose folder isn't taken by what is left of the trash of a database that was lost. */
+    freeItemId(): number {
+      const last =
+        ctx.db.get<{ id: number | null }>('SELECT MAX(id) AS id FROM trash_items')?.id ?? 0;
+      const folders = existsSync(ctx.paths.trash)
+        ? readdirSync(ctx.paths.trash)
+            .filter((d) => /^\d+$/.test(d))
+            .map(Number)
+        : [];
+      return Math.max(last, ...folders) + 1;
+    },
+
+    /**
+     * At every start: versions before 1.7.2 could give an item another size than its file's, and after a restore the
+     * size is what tells the item's folder from another video's (BAK-6.3).
+     */
+    correctSizes(): void {
+      for (const { id, size } of ctx.db.all<Pick<TrashRow, 'id' | 'size'>>(
+        "SELECT id, size FROM trash_items WHERE kind = 'file'",
+      )) {
+        try {
+          const file = statSync(join(ctx.paths.trashItemDir(id), 'video.mp4'), {
+            throwIfNoEntry: false,
+          });
+          if (!file?.isFile() || file.size === size) continue;
+          ctx.db.run('UPDATE trash_items SET size = ? WHERE id = ?', file.size, id);
+          ctx.log.info({ trashItem: id, was: size, size: file.size }, 'trash: corrected a size');
+        } catch (err) {
+          ctx.log.warn({ err: errorMessage(err), trashItem: id }, 'trash: could not check a size');
+        }
+      }
+    },
+
     /** Moves a video to the trash (normal delete, or "clipped"). Leaves the practice list. */
     trashVideo(id: string, reason: 'deleted' | 'clipped'): number {
       const v = ctx.services.videos.require(id);
@@ -105,10 +138,12 @@ export function createTrashService(ctx: AppContext) {
       if (!v.source_url) throw badRequest('Only videos with a source link can be kept as links');
       const ts = now().toISOString();
       const itemId = ctx.db.run(
-        "INSERT INTO trash_items (kind, video_id, title, reason, size, trashed_at) VALUES ('file', ?, ?, 'link-only', ?, ?)",
+        "INSERT INTO trash_items (id, kind, video_id, title, reason, size, trashed_at) VALUES (?, 'file', ?, ?, 'link-only', ?, ?)",
+        service.freeItemId(),
         id,
         v.title,
-        v.file_size ?? 0,
+        // The file's own: after a restore it is what tells it from another video's.
+        statSync(ctx.paths.videoFile(id), { throwIfNoEntry: false })?.size ?? v.file_size ?? 0,
         ts,
       ).lastInsertRowid;
       const dest = ctx.paths.trashItemDir(itemId);
