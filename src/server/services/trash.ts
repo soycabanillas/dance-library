@@ -106,6 +106,22 @@ export function createTrashService(ctx: AppContext) {
     );
   }
 
+  /** One that can't be deleted, such as a file locked in Finder, stays in the trash and doesn't keep the others there. */
+  function purgeAll(items: TrashRow[]): number {
+    let count = 0;
+    for (const item of items) {
+      // It may have gone with its video.
+      if (!ctx.db.get('SELECT 1 FROM trash_items WHERE id = ?', item.id)) continue;
+      try {
+        purgeItem(item);
+        count++;
+      } catch (err) {
+        ctx.log.error({ err: errorMessage(err), trashItem: item.id }, 'trash: could not delete');
+      }
+    }
+    return count;
+  }
+
   const service = {
     /** An item's number whose folder isn't taken by what is left of the trash of a database that was lost. */
     freeItemId(): number {
@@ -344,24 +360,14 @@ export function createTrashService(ctx: AppContext) {
       const expired = ctx.db
         .all<TrashRow>('SELECT * FROM trash_items ORDER BY id')
         .filter((r) => isExpired(r.trashed_at, n) && !service.fileState(r).untilEmptied);
-      for (const item of expired) {
-        if (ctx.db.get('SELECT 1 FROM trash_items WHERE id = ?', item.id)) purgeItem(item);
-      }
-      return expired.length;
+      return purgeAll(expired);
     },
 
     emptyNow(): number {
       const all = ctx.db.all<TrashRow>(
         "SELECT * FROM trash_items ORDER BY kind = 'video' DESC, id",
       );
-      let count = 0;
-      for (const item of all) {
-        if (ctx.db.get('SELECT 1 FROM trash_items WHERE id = ?', item.id)) {
-          purgeItem(item);
-          count++;
-        }
-      }
-      return count;
+      return purgeAll(all);
     },
   };
   return service;

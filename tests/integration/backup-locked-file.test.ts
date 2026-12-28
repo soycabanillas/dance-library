@@ -1,6 +1,6 @@
 // A restore that worked still answers when the Mac refuses to change one file's time (BAK-4.15), and the next backup
-// still writes the drive's bad copy of it again (BAK-4.13). In its own file: it stands in for `utimesSync`, `linkSync` and
-// `renameSync`, which a file locked in Finder refuses. Another user's file refuses only the first.
+// still writes the drive's bad copy of it again (BAK-4.13). In its own file: it stands in for `utimesSync`, `linkSync`,
+// `renameSync` and `rmSync`, which a file locked in Finder refuses. Another user's file refuses only the first.
 import type * as Fs from 'node:fs';
 import {
   chmodSync,
@@ -44,7 +44,14 @@ vi.mock('node:fs', async (importOriginal) => {
       });
     fs.linkSync(from, to);
   };
-  const mocked = { utimesSync, renameSync, linkSync };
+  const rmSync: typeof fs.rmSync = (path, opts) => {
+    if (path === locked.file && !locked.timeOnly)
+      throw Object.assign(new Error(`EPERM: operation not permitted, rm '${locked.file}'`), {
+        code: 'EPERM',
+      });
+    fs.rmSync(path, opts);
+  };
+  const mocked = { utimesSync, renameSync, linkSync, rmSync };
   return { ...fs, default: { ...fs, ...mocked }, ...mocked };
 });
 
@@ -260,4 +267,33 @@ for (const name of ['video.mp4', 'preview.mp4'])
     expect(h.ctx.services.trash.purgeExpired()).toBe(1);
     await backup(h, path);
     expect(existsSync(join(path, BACKUP_DIR_NAME, 'videos', id, 'video.mp4'))).toBe(false);
+  });
+
+for (const how of ['after 30 days', 'with "Empty now"'] as const)
+  it(`CLP-4.3, CLP-4.4: a locked file stays in the trash and doesn’t keep the other items there (${how})`, async () => {
+    const h = await harness();
+    const source_url = 'https://www.youtube.com/watch?v=abcdefghijk';
+    const [stuck, other] = ['Locked', 'Other'].map((title) => {
+      const id = local(h, title);
+      h.ctx.services.videos.patch(id, { source_url });
+      h.ctx.services.trash.trashFile(id);
+      return id;
+    }) as [string, string];
+    // As a restore that couldn't move it leaves it.
+    const file = h.ctx.paths.videoFile(stuck);
+    const item = h.ctx.services.trash.list().find((t) => t.videoId === stuck)!.id;
+    renameSync(join(h.ctx.paths.trashItemDir(item), 'video.mp4'), file);
+    h.ctx.db.run("UPDATE trash_items SET trashed_at = '2000-01-01T00:00:00.000Z'");
+    locked.file = file;
+    const { trash } = h.ctx.services;
+    const empty = () => (how === 'after 30 days' ? trash.purgeExpired() : trash.emptyNow());
+    expect(empty()).toBe(1);
+    expect(trash.list().map((t) => t.videoId)).toEqual([stuck]);
+    expect(existsSync(file)).toBe(true);
+    expect(await h.api('GET', `/api/videos/${other}`)).toMatchObject({ hasTrashedFile: false });
+    // Once it's unlocked, it goes too.
+    locked.file = null;
+    expect(empty()).toBe(1);
+    expect(trash.list()).toEqual([]);
+    expect(existsSync(file)).toBe(false);
   });

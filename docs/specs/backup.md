@@ -148,9 +148,9 @@
 - `BAK-6.14` A backup never removes a file that the library is only missing: the `thumb.jpg` of any video, and its
   `video.mp4` and `preview.mp4` unless I kept the video as a link only and they have left the trash (BAK-6.3), and any
   other file of its folder that a restore couldn't read. The file of a trash item that isn't on this Mac stays too,
-  until I empty the trash (CLP-4.6, CLP-4.7). So a file that a restore couldn't read (BAK-4.13) stays as it is in the
-  backup, on every drive, until the library has that file again (downloaded, or made again); only then does the next
-  backup put the new one in its place, like any changed file (BAK-2.1). What I delete still leaves the backup as
-  before (BAK-6.2, BAK-6.3).
+  until I empty the trash or the video has a file again (CLP-4.6, CLP-4.7). So a file that a restore
+  couldn't read (BAK-4.13) stays as it is in the backup, on every drive, until the library has that file again
+  (downloaded, or made again); only then does the next backup put the new one in its place, like any changed file
+  (BAK-2.1). What I delete still leaves the backup as before (BAK-6.2, BAK-6.3).
 - Note: "newer" goes by the dates the Mac wrote in the backups, until they are numbered (#65). A library restored with
   1.3.0 or 1.3.1 doesn't know which backup it came from, so BAK-6.12 starts with the first restore after this change.

@@ -157,8 +157,9 @@ export const en = {
     'Move the video file to the trash and keep only the link, details and markers?',
   'video.restoreFile': 'The video file is in the trash. Restore it from the Trash page.',
   'video.trashedFileMissing':
-    'The video file isn’t on this Mac. If a backup has it, it stays there until you empty the trash.',
-  'video.trashedFileDownload': 'You can download the video again.',
+    'The video file isn’t on this Mac. If a backup has it, it stays there until you empty the trash or the video has a file again.',
+  'video.trashedFileDownload':
+    'You can download the video again; the next backup then replaces the old file.',
   'video.categories': 'Categories',
   'video.tags': 'Tags',
   'video.tagsPlaceholder': 'Add a tag and press Enter',
@@ -242,7 +243,8 @@ export const en = {
   'trash.emptyConfirmBackup':
     'Files that aren’t on this Mac: {count}. The next backups delete them from your drives too.',
   'trash.fileMissing': 'The file isn’t on this Mac, so it can’t be restored.',
-  'trash.untilEmptied': 'If a backup has it, it stays there until you empty the trash.',
+  'trash.untilEmptied':
+    'If a backup has it, it stays there until you empty the trash or the video has a file again.',
   'trash.restore': 'Restore',
   'trash.daysLeft': '{days} days left',
   'trash.reason.deleted': 'Deleted',

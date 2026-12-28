@@ -123,6 +123,9 @@ test('CLP-4.4, CLP-4.6, CLP-4.7, CLP-4.8: a file in the trash that is not on thi
 
   await page.goto(`/#/video/${id}`);
   await expect(page.getByTestId('trashed-file-missing')).toContainText('isn’t on this Mac');
+  await expect(page.getByTestId('trashed-file-missing')).toContainText(
+    'the next backup then replaces the old file',
+  );
   await expect(page.getByTestId('download')).toBeVisible();
 
   await page.goto('/#/trash');
@@ -130,7 +133,9 @@ test('CLP-4.4, CLP-4.6, CLP-4.7, CLP-4.8: a file in the trash that is not on thi
     .getByTestId('trash-item')
     .filter({ has: page.getByTestId('trash-file-missing') });
   await expect(item).toHaveCount(1);
-  await expect(item).toContainText('it stays there until you empty the trash');
+  await expect(item).toContainText(
+    'it stays there until you empty the trash or the video has a file again',
+  );
   await expect(item.getByTestId('restore')).toHaveCount(0);
   await expect(item.getByTestId('days-left')).toHaveCount(0);
 

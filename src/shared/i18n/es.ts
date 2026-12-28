@@ -159,8 +159,9 @@ export const es: Record<MessageKey, string> = {
   'video.restoreFile':
     'El archivo de vídeo está en la papelera. Restáuralo desde la página Papelera.',
   'video.trashedFileMissing':
-    'El archivo de vídeo no está en este Mac. Si una copia de seguridad lo tiene, sigue ahí hasta que vacíes la papelera.',
-  'video.trashedFileDownload': 'Puedes volver a descargar el vídeo.',
+    'El archivo de vídeo no está en este Mac. Si una copia de seguridad lo tiene, sigue ahí hasta que vacíes la papelera o el vídeo vuelva a tener un archivo.',
+  'video.trashedFileDownload':
+    'Puedes volver a descargar el vídeo; la siguiente copia de seguridad sustituye entonces el archivo antiguo.',
   'video.categories': 'Categorías',
   'video.tags': 'Etiquetas',
   'video.tagsPlaceholder': 'Escribe una etiqueta y pulsa Intro',
@@ -248,7 +249,7 @@ export const es: Record<MessageKey, string> = {
     'Archivos que no están en este Mac: {count}. Las próximas copias de seguridad los eliminan también de tus discos.',
   'trash.fileMissing': 'El archivo no está en este Mac, así que no se puede restaurar.',
   'trash.untilEmptied':
-    'Si una copia de seguridad lo tiene, sigue ahí hasta que vacíes la papelera.',
+    'Si una copia de seguridad lo tiene, sigue ahí hasta que vacíes la papelera o el vídeo vuelva a tener un archivo.',
   'trash.restore': 'Restaurar',
   'trash.daysLeft': 'Quedan {days} días',
   'trash.reason.deleted': 'Eliminado',

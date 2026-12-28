@@ -34,9 +34,10 @@
   list.
 - `CLP-4.6` **Given** a video kept as a link only whose file is no longer on this Mac (a restore couldn't read it, or that
   drive never had it), **then** its item in the trash says so and that, if a backup has the file, it stays there until I
-  empty the trash, and it has no Restore button; asking the server to restore it is refused and changes nothing. The
-  other items keep their button, also an older file of the same video that is on this Mac. A deleted video always has
-  it. The video's page says the same instead of sending me to the Trash page, and has its Download button.
+  empty the trash or the video has a file again, and it has no Restore button; asking the server to restore it is
+  refused and changes nothing. The other items keep their button, also an older file of the same video that is on this
+  Mac. A deleted video always has it. The video's page says the same instead of sending me to the Trash page, and has
+  its Download button: next to it, it says that the next backup then replaces the old file.
 - `CLP-4.7` Such an item has no days left and isn't deleted after 30 days, because I couldn't get its file back in that
   time: only "Empty now" deletes it, or deleting its video for good. Once the video has a file again (downloaded, or
   another of its files restored), it's an item like any other, with its 30 days counted from when it was trashed. When a

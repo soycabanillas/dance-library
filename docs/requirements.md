@@ -119,7 +119,7 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **CLP-1** A clip editor where you mark **one or more parts** on the timeline, preview each one, and adjust it to the exact frame.
 - **CLP-2** Each part becomes a new video. It keeps the original's categories, tags, song, notes and source, and gets the title "Original title – part N" (editable). Markers inside a part move with it.
 - **CLP-3** The original goes to the **app's trash**. If it was in the practice list, its clips take its place there.
-- **CLP-4** _(changed in 1.8.0)_ The trash shows how many days are left for each item. You can restore items, and they're deleted for good after **30 days** (or when you press "Empty now"). Normal deletes also go to the trash. An item whose file is no longer on this Mac says so and can't be restored; it stays, and so does the file in the backup, until you press "Empty now".
+- **CLP-4** _(changed in 1.8.0)_ The trash shows how many days are left for each item. You can restore items, and they're deleted for good after **30 days** (or when you press "Empty now"). Normal deletes also go to the trash. An item whose file is no longer on this Mac says so and can't be restored; it stays, and so does the file in the backup, until you press "Empty now" or the video has a file again.
 
 ### 3.9 Backup and restore
 
