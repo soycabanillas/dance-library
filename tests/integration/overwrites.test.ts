@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_DIR_NAME } from '../../src/server/domain/backup.ts';
 import type { QueueState, RestoreResult, TrashItem, VideoDetail } from '../../src/shared/types.ts';
@@ -314,6 +315,18 @@ describe('a restore after only the library’s database was lost', () => {
     expect(mine(n, id)).toBe('the newer');
     chmodSync(older, 0o644);
     expect(inTrash(n, item)).toBe('older');
+  });
+
+  it('BAK-4.21: so does it with a backup of a version that did not know about missing files (before 1.5.0)', async () => {
+    const { n, id, item, path } = await downloadedAfter({ trashHere: false });
+    const db = new DatabaseSync(join(path, BACKUP_DIR_NAME, 'library.sqlite'));
+    db.exec(`DROP TRIGGER video_file_found;
+      ALTER TABLE videos DROP COLUMN file_missing;
+      DELETE FROM schema_migrations WHERE version >= 8;`);
+    db.close();
+    expect(await restore(n, path)).toEqual({ count: 2, method: 'database' });
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect([mine(n, id), inTrash(n, item)]).toEqual(['the newer', 'older']);
   });
 
   it('BAK-4.21: the newer file without a preview gets a new one', async () => {
