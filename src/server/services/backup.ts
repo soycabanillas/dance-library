@@ -5,6 +5,7 @@ import {
   copyFileSync,
   existsSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -14,6 +15,7 @@ import {
   statSync,
   utimesSync,
   writeFileSync,
+  type Stats,
 } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -727,6 +729,40 @@ export function createBackupService(ctx: AppContext) {
       if (!existsSync(path)) added.push(path);
     };
 
+    /** The files that were there before, kept until the restore has worked (BAK-4.11). */
+    const beforeFiles: { path: string; kept: string }[] = [];
+    // A folder of its own: one left by a restore that was killed may have the only copy of a file.
+    const keptDir = join(ctx.paths.work, `before-restore-${randomUUID()}`);
+    const keep = (path: string) => {
+      // Not what the restore put there itself.
+      if (added.some((a) => path === a || path.startsWith(`${a}/`))) return;
+      if (beforeFiles.some((f) => f.path === path)) return;
+      if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return;
+      mkdirSync(keptDir, { recursive: true });
+      const kept = join(keptDir, randomUUID());
+      // Under a second name, so that the file never leaves its place: whatever replaces it takes only the first name.
+      try {
+        linkSync(path, kept);
+      } catch {
+        // a disk without links
+        const { atime, mtime } = statSync(path);
+        copyFileSync(path, kept);
+        utimesSync(kept, atime, mtime);
+      }
+      beforeFiles.push({ path, kept });
+    };
+    /**
+     * The drive's copy was the same file (BAK-2.1), so only one is kept: a library whose folder is still complete would
+     * otherwise need its whole size again until the restore ends.
+     */
+    const dropIfSame = (path: string, src: string, was: Stats) => {
+      const i = beforeFiles.findIndex((f) => f.path === path);
+      if (i < 0 || needsCopy(was, statSync(src), fat32)) return;
+      utimesSync(path, was.atime, was.mtime);
+      rmSync(beforeFiles[i]!.kept);
+      beforeFiles.splice(i, 1);
+    };
+
     /** A library of its own from now on, which goes on with the backup it came from (BAK-4.7). */
     const becomeNewLibrary = () => {
       const restored = identity();
@@ -778,7 +814,10 @@ export function createBackupService(ctx: AppContext) {
         }
         if (!isFile) continue;
         adds(join(dest, f));
+        const was = statSync(join(dest, f), { throwIfNoEntry: false });
+        keep(join(dest, f));
         const copied = copyFromDrive(s, join(dest, f), answers);
+        if (copied && was) dropIfSame(join(dest, f), s, was);
         if (f === 'video.mp4' && existsSync(join(dest, f))) videoFiles++;
         if (copied) continue;
         // One that was already here, from before this library's database was lost, does as well.
@@ -867,6 +906,7 @@ export function createBackupService(ctx: AppContext) {
       for (const id of videoIds()) {
         adds(ctx.paths.videoDir(id));
         adds(ctx.paths.sidecar(id));
+        keep(ctx.paths.sidecar(id));
         ctx.services.sidecars.write(id);
       }
     };
@@ -923,8 +963,32 @@ export function createBackupService(ctx: AppContext) {
         });
       }
     } catch (e) {
-      for (const path of added) rmSync(path, { recursive: true, force: true });
+      let allBack = true;
+      for (const path of added) {
+        try {
+          rmSync(path, { recursive: true, force: true });
+        } catch (err) {
+          ctx.log.error(
+            { err: errorMessage(err), path },
+            'restore: could not delete a copied file',
+          );
+        }
+      }
+      for (const { path, kept } of beforeFiles) {
+        try {
+          renameSync(kept, path);
+        } catch (err) {
+          allBack = false;
+          ctx.log.error({ err: errorMessage(err), path, kept }, 'restore: could not put back');
+        }
+      }
+      if (allBack) rmSync(keptDir, { recursive: true, force: true });
       throw e;
+    }
+    try {
+      rmSync(keptDir, { recursive: true, force: true });
+    } catch (err) {
+      ctx.log.warn({ err: errorMessage(err) }, 'restore: could not delete the replaced files');
     }
     // The next backup writes them again: the bad one may have the same size and time. Before any of them goes back to the
     // trash, from where it would come back with its old time.

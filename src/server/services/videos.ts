@@ -211,10 +211,6 @@ export function createVideosService(ctx: AppContext) {
     detail(id: string): VideoDetail {
       const r = service.require(id);
       const { videoUrl } = mediaUrls(r);
-      const hasTrashedFile = !!ctx.db.get(
-        "SELECT 1 FROM trash_items WHERE video_id = ? AND kind = 'file'",
-        id,
-      );
       return {
         ...toCard(r),
         notes: r.notes,
@@ -240,7 +236,7 @@ export function createVideosService(ctx: AppContext) {
         parentId: r.parent_id,
         updatedAt: r.updated_at,
         deletedAt: r.deleted_at,
-        hasTrashedFile,
+        ...ctx.services.trash.fileOf(id),
         keepOffline: r.keep_offline === 1,
       };
     },

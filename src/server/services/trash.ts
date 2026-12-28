@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from
 import { join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { daysLeft, isExpired } from '../domain/trash.ts';
-import { badRequest, errorMessage, notFound } from '../errors.ts';
-import { FILE_NOT_RESTORED, type TrashItem } from '../../shared/types.ts';
+import { badRequest, conflict, errorMessage, notFound } from '../errors.ts';
+import type { TrashItem } from '../../shared/types.ts';
 import { mediaUrls, type VideoRow } from './video-rows.ts';
 
 interface TrashRow {
@@ -32,6 +32,21 @@ export function createTrashService(ctx: AppContext) {
     for (const f of readdirSync(fromDir)) renameSync(join(fromDir, f), join(toDir, f));
   }
 
+  /**
+   * A restore before 1.5.0, or one that couldn't move the file, left the newest one of a video kept as a link only in
+   * the video's own folder. By the date: a restore may have changed the numbers.
+   */
+  function inVideoFolder(item: Pick<TrashRow, 'id' | 'video_id'>): boolean {
+    const v = ctx.services.videos.get(item.video_id);
+    if (!v || v.has_file || existsSync(join(ctx.paths.trashItemDir(item.id), 'video.mp4')))
+      return false;
+    const newest = ctx.db.get<{ id: number }>(
+      "SELECT id FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY trashed_at DESC, id DESC LIMIT 1",
+      item.video_id,
+    );
+    return newest?.id === item.id && existsSync(ctx.paths.videoFile(item.video_id));
+  }
+
   function purgeItem(item: TrashRow): void {
     if (item.kind === 'video') {
       const files = ctx.db.all<TrashRow>(
@@ -47,6 +62,14 @@ export function createTrashService(ctx: AppContext) {
       rmSync(ctx.paths.videoDir(item.video_id), { recursive: true, force: true });
       rmSync(ctx.paths.workDir(item.video_id), { recursive: true, force: true });
     } else {
+      // Otherwise it would pass for the file of the video's next item. Not while a shrink runs (`dropGivenUpCopy`).
+      if (
+        inVideoFolder(item) &&
+        ctx.services.videos.require(item.video_id).status !== 'processing'
+      ) {
+        rmSync(ctx.paths.videoFile(item.video_id), { force: true });
+        rmSync(ctx.paths.preview(item.video_id), { force: true });
+      }
       rmSync(ctx.paths.trashItemDir(item.id), { recursive: true, force: true });
       // Now the file is given up, and the backups lose it too (BAK-6.3). Not while the video has another one in the trash,
       // or when it's only missing its file (BAK-6.14).
@@ -101,6 +124,36 @@ export function createTrashService(ctx: AppContext) {
           ctx.log.warn({ err: errorMessage(err), trashItem: id }, 'trash: could not check a size');
         }
       }
+    },
+
+    /**
+     * Whether the file of an item is still on this Mac (CLP-4.6): a restore may have brought the item back without it.
+     * `untilEmptied`: emptying the trash is what gives the file up in the backups, so the item doesn't go by itself
+     * (CLP-4.7). Not when the video has a file, nor when it's missing a newer one, which the backups keep (BAK-6.14).
+     */
+    fileState(
+      item: Pick<TrashRow, 'id' | 'kind' | 'video_id'>,
+    ): Pick<TrashItem, 'fileMissing' | 'untilEmptied'> {
+      if (item.kind !== 'file' || existsSync(join(ctx.paths.trashItemDir(item.id), 'video.mp4')))
+        return {};
+      if (inVideoFolder(item)) return {};
+      const v = ctx.services.videos.get(item.video_id);
+      return {
+        fileMissing: true,
+        ...(v && !v.has_file && !v.file_missing ? { untilEmptied: true as const } : {}),
+      };
+    },
+
+    /** Whether a video has a file in the trash that can be restored, and if not, one that isn't on this Mac. */
+    fileOf(videoId: string): { hasTrashedFile: boolean; trashedFileMissing: boolean } {
+      const states = ctx.db
+        .all<TrashRow>("SELECT * FROM trash_items WHERE video_id = ? AND kind = 'file'", videoId)
+        .map((item) => service.fileState(item));
+      const hasTrashedFile = states.some((s) => !s.fileMissing);
+      return {
+        hasTrashedFile,
+        trashedFileMissing: !hasTrashedFile && states.some((s) => s.untilEmptied),
+      };
     },
 
     /** Moves a video to the trash (normal delete, or "clipped"). Leaves the practice list. */
@@ -173,6 +226,7 @@ export function createTrashService(ctx: AppContext) {
             trashedAt: r.trashed_at,
             daysLeft: daysLeft(r.trashed_at, n),
             thumbUrl: v ? mediaUrls(v).thumbUrl : null,
+            ...service.fileState(r),
           };
         });
     },
@@ -185,12 +239,12 @@ export function createTrashService(ctx: AppContext) {
         ctx.services.videos.touch([item.video_id]);
         return;
       }
+      if (service.fileState(item).fileMissing)
+        throw conflict('The file of this item isn’t on this Mac, so it can’t be restored');
       const v = ctx.services.videos.get(item.video_id);
       const dir = ctx.paths.trashItemDir(item.id);
-      if (v && !v.has_file) moveAll(dir, ctx.paths.videoDir(item.video_id));
-      // Restores before 1.5.0 put it in the video's own folder.
-      const found = existsSync(ctx.paths.videoFile(item.video_id));
-      if (v && !v.has_file && found) {
+      if (v && !v.has_file) {
+        moveAll(dir, ctx.paths.videoDir(item.video_id));
         const size = statSync(ctx.paths.videoFile(item.video_id)).size;
         const preview = existsSync(ctx.paths.preview(item.video_id));
         ctx.services.videos.patch(item.video_id, {
@@ -205,22 +259,6 @@ export function createTrashService(ctx: AppContext) {
       }
       rmSync(dir, { recursive: true, force: true });
       ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
-      // A restore couldn't read it: the backup keeps the file I want back (BAK-6.14).
-      if (v && !v.has_file && !found) {
-        // An older file that is still in the trash can be put back instead: then the video stays a link for now.
-        const older = ctx.db
-          .all<{ id: number }>(
-            "SELECT id FROM trash_items WHERE video_id = ? AND kind = 'file'",
-            item.video_id,
-          )
-          .some((t) => existsSync(join(ctx.paths.trashItemDir(t.id), 'video.mp4')));
-        const busy = ['pending', 'downloading', 'processing'].includes(v.status);
-        ctx.services.videos.patch(item.video_id, {
-          file_missing: 1,
-          ...(older ? {} : { kind: 'local' as const }),
-          ...(older || busy ? {} : { status: 'error' as const, error: FILE_NOT_RESTORED }),
-        });
-      }
     },
 
     /**
@@ -239,12 +277,12 @@ export function createTrashService(ctx: AppContext) {
       rmSync(ctx.paths.preview(videoId), { force: true });
     },
 
-    /** Deletes items older than 30 days for good. Returns how many. */
+    /** Deletes items older than 30 days for good, except those that only "Empty now" deletes (CLP-4.7). Returns how many. */
     purgeExpired(): number {
       const n = now();
       const expired = ctx.db
         .all<TrashRow>('SELECT * FROM trash_items ORDER BY id')
-        .filter((r) => isExpired(r.trashed_at, n));
+        .filter((r) => isExpired(r.trashed_at, n) && !service.fileState(r).untilEmptied);
       for (const item of expired) {
         if (ctx.db.get('SELECT 1 FROM trash_items WHERE id = ?', item.id)) purgeItem(item);
       }

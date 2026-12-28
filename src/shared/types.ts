@@ -75,6 +75,8 @@ export interface VideoDetail extends VideoCard {
   deletedAt: string | null;
   /** True when a "keep as link only" file is in the trash and can be restored. */
   hasTrashedFile: boolean;
+  /** True when it's in the trash but not on this Mac, and a backup may have it (CLP-4.6). */
+  trashedFileMissing: boolean;
   /** Phones keep it offline (OFF-2). */
   keepOffline: boolean;
 }
@@ -190,6 +192,10 @@ export interface TrashItem {
   trashedAt: string;
   daysLeft: number;
   thumbUrl: string | null;
+  /** A file that isn't on this Mac: it can't be restored (CLP-4.6). */
+  fileMissing?: true;
+  /** Then the item has no days left, and the backups keep the file until the trash is emptied (CLP-4.7). */
+  untilEmptied?: true;
 }
 
 export interface Settings {

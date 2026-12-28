@@ -3,6 +3,20 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.8.0] - 2026-12-28
+
+### Changed
+
+- An item in the Trash whose file isn't on this Mac says so and has no Restore button. That happens after a restore from
+  a drive that couldn't read the file or never had it. Until now Restore took the item away and marked the video as
+  missing its file. The video's page says it too, with its Download button (CLP-4).
+- Such an item doesn't leave the Trash after 30 days, because the only copy of the file may be on a backup drive. If a
+  drive has it, it stays there until you press "Empty now", which first says how many files that is (CLP-4, BAK-6).
+- An older item without its file no longer keeps a newer file of the same video in the backups after you delete that one
+  for good (BAK-6).
+- A restore that fails leaves the files that were already in the library's folder as they were. Until now the backup's
+  copies had already replaced them (BAK-4).
+
 ## [1.7.2] - 2026-12-28
 
 ### Fixed

@@ -14,6 +14,11 @@ export function TrashPage() {
       : r === 'link-only'
         ? 'trash.reason.link-only'
         : 'trash.reason.deleted';
+  const onlyInBackup = data.filter((item) => item.untilEmptied).length;
+  const emptyQuestion = [
+    t('trash.emptyConfirm'),
+    ...(onlyInBackup > 0 ? [t('trash.emptyConfirmBackup', { count: onlyInBackup })] : []),
+  ].join('\n\n');
   return (
     <div data-testid="trash-page">
       <div className="row">
@@ -24,9 +29,7 @@ export function TrashPage() {
           className="danger"
           disabled={!data.length}
           data-testid="empty-trash"
-          onClick={() =>
-            window.confirm(t('trash.emptyConfirm')) && void api.emptyTrash().then(reload)
-          }
+          onClick={() => window.confirm(emptyQuestion) && void api.emptyTrash().then(reload)}
         >
           {t('trash.emptyNow')}
         </button>
@@ -44,15 +47,28 @@ export function TrashPage() {
                 <div className="muted" style={{ fontSize: '0.85rem' }}>
                   {t(reasonKey(item.reason))} · {formatBytes(item.size)}
                 </div>
+                {item.fileMissing && (
+                  <div
+                    className="muted"
+                    style={{ fontSize: '0.85rem' }}
+                    data-testid="trash-file-missing"
+                  >
+                    {t('trash.fileMissing')} {item.untilEmptied && t('trash.untilEmptied')}
+                  </div>
+                )}
               </span>
-              <span data-testid="days-left">{t('trash.daysLeft', { days: item.daysLeft })}</span>
-              <button
-                type="button"
-                onClick={() => void api.restore(item.id).then(reload)}
-                data-testid="restore"
-              >
-                {t('trash.restore')}
-              </button>
+              {!item.untilEmptied && (
+                <span data-testid="days-left">{t('trash.daysLeft', { days: item.daysLeft })}</span>
+              )}
+              {!item.fileMissing && (
+                <button
+                  type="button"
+                  onClick={() => void api.restore(item.id).then(reload)}
+                  data-testid="restore"
+                >
+                  {t('trash.restore')}
+                </button>
+              )}
             </li>
           ))}
         </ul>

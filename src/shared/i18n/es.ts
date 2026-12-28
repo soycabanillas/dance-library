@@ -158,6 +158,9 @@ export const es: Record<MessageKey, string> = {
     '¿Mover el archivo de vídeo a la papelera y conservar solo el enlace, los detalles y las marcas?',
   'video.restoreFile':
     'El archivo de vídeo está en la papelera. Restáuralo desde la página Papelera.',
+  'video.trashedFileMissing':
+    'El archivo de vídeo no está en este Mac. Si una copia de seguridad lo tiene, sigue ahí hasta que vacíes la papelera.',
+  'video.trashedFileDownload': 'Puedes volver a descargar el vídeo.',
   'video.categories': 'Categorías',
   'video.tags': 'Etiquetas',
   'video.tagsPlaceholder': 'Escribe una etiqueta y pulsa Intro',
@@ -241,6 +244,11 @@ export const es: Record<MessageKey, string> = {
   'trash.emptyNow': 'Vaciar ahora',
   'trash.emptyConfirm':
     '¿Eliminar para siempre todo lo que hay en la papelera? No se puede deshacer.',
+  'trash.emptyConfirmBackup':
+    'Archivos que no están en este Mac: {count}. Las próximas copias de seguridad los eliminan también de tus discos.',
+  'trash.fileMissing': 'El archivo no está en este Mac, así que no se puede restaurar.',
+  'trash.untilEmptied':
+    'Si una copia de seguridad lo tiene, sigue ahí hasta que vacíes la papelera.',
   'trash.restore': 'Restaurar',
   'trash.daysLeft': 'Quedan {days} días',
   'trash.reason.deleted': 'Eliminado',

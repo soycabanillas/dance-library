@@ -788,6 +788,13 @@ function Actions({
         </button>
       )}
       {video.hasTrashedFile && !video.videoUrl && <p className="muted">{t('video.restoreFile')}</p>}
+      {video.trashedFileMissing && (
+        <p className="muted" data-testid="trashed-file-missing">
+          {t('video.trashedFileMissing')}
+          {/* A clip's link is the whole original. */}
+          {!video.parentId && ` ${t('video.trashedFileDownload')}`}
+        </p>
+      )}
     </div>
   );
 }
