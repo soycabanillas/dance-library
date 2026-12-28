@@ -279,6 +279,22 @@ export function createBackupService(ctx: AppContext) {
     return createHash('sha256').update(manifestText).digest('hex');
   }
 
+  /**
+   * Whether the backup on the chosen drive waits (BAK-4.21): for a day after the restore, or until the drive has been away.
+   * Any backup there ends it, because the manifest is then another one.
+   */
+  function waits(path: string | null, connected: boolean): boolean {
+    const w = settings().get('library.backupWaits');
+    if (!w || !path) return false;
+    if (now().toISOString() >= w.until || (!connected && w.path === path)) {
+      settings().set('library.backupWaits', null);
+      return false;
+    }
+    if (!connected || backupKeyOf(join(path, BACKUP_DIR_NAME)) !== w.backup) return false;
+    if (w.path !== path) settings().set('library.backupWaits', { ...w, path });
+    return true;
+  }
+
   /** The key of the backup that is in a folder now; null when it has none or its manifest can't be read. */
   function backupKeyOf(root: string): string | null {
     try {
@@ -1155,6 +1171,21 @@ export function createBackupService(ctx: AppContext) {
         );
       }
     }
+    if (olderNotCopied.length > 0) {
+      try {
+        const backup = backupKey(said);
+        const drive = target();
+        const there = drive !== null && backupKeyOf(join(drive, BACKUP_DIR_NAME)) === backup;
+        const until = new Date(now().getTime() + 24 * 60 * 60 * 1000).toISOString();
+        settings().set('library.backupWaits', { backup, until, path: there ? drive : null });
+      } catch (err) {
+        // The library is restored.
+        ctx.log.warn(
+          { err: errorMessage(err) },
+          'restore: the next backup to this drive could not be made to wait',
+        );
+      }
+    }
     for (const id of ids) {
       try {
         backToTrash(id);
@@ -1376,6 +1407,11 @@ export function createBackupService(ctx: AppContext) {
     async tick(): Promise<boolean> {
       const path = target();
       const connected = !!path && existsSync(path);
+      if (waits(path, connected)) {
+        // So that it starts once the wait is over.
+        wasConnected = false;
+        return false;
+      }
       const run = lastRun();
       const start = shouldAutoBackup({
         connected,

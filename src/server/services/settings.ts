@@ -43,6 +43,11 @@ export interface StoredSettings {
    * (BAK-4.13).
    */
   'library.badCopies': Record<string, string[]>;
+  /**
+   * The backup (`backupKey` of its manifest) that no backup replaces by itself before `until`: a restore couldn't read an
+   * older file there, which the next one replaces (BAK-4.21). `path`: the chosen drive, once it was seen to have it.
+   */
+  'library.backupWaits': { backup: string; until: string; path: string | null } | null;
 }
 
 export const SETTING_DEFAULTS: StoredSettings = {
@@ -73,6 +78,7 @@ export const SETTING_DEFAULTS: StoredSettings = {
   'library.restoredFrom': {},
   'library.missingFiles': {},
   'library.badCopies': {},
+  'library.backupWaits': null,
 };
 
 export function createSettingsService(ctx: AppContext) {

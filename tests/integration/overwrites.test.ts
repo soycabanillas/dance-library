@@ -8,12 +8,15 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FakeClock } from '../../src/server/adapters/fakes/index.ts';
 import { BACKUP_DIR_NAME } from '../../src/server/domain/backup.ts';
+import { createBackupService } from '../../src/server/services/backup.ts';
 import type { QueueState, RestoreResult, TrashItem, VideoDetail } from '../../src/shared/types.ts';
 import { makeVideo } from '../helpers/fixtures.ts';
 import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
@@ -30,6 +33,7 @@ afterEach(async () => {
   for (const h of open.splice(0)) await h.close();
 });
 
+const HOUR = 60 * 60 * 1000;
 const URL = 'https://www.youtube.com/watch?v=abcdefghijk';
 const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : null);
 const trash = (h: Harness) => h.api<TrashItem[]>('GET', '/api/trash');
@@ -229,7 +233,7 @@ describe('a restore after only the library’s database was lost', () => {
     h.api<RestoreResult>('POST', '/api/backup/restore', { from });
 
   /** Kept as a link only when it was backed up, and downloaded again after it: the new library's folder has both files. */
-  async function downloadedAfter(opts: { trashHere: boolean }) {
+  async function downloadedAfter(opts: { trashHere: boolean; clock?: FakeClock }) {
     const h = await harness();
     const id = local(h, 'older');
     local(h, 'fine');
@@ -239,7 +243,7 @@ describe('a restore after only the library’s database was lost', () => {
     const item = h.ctx.services.trash.trashFile(id);
     await backup(h, path);
     expect(read(inBackup(path, id))).toBe('older');
-    const n = await harness();
+    const n = await harness(opts.clock ? { clock: opts.clock } : {});
     if (opts.trashHere)
       cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), {
         recursive: true,
@@ -323,6 +327,70 @@ describe('a restore after only the library’s database was lost', () => {
     expect(mine(n, id)).toBe('the newer');
     chmodSync(older, 0o644);
     expect(inTrash(n, item)).toBe('older');
+  });
+
+  describe('BAK-4.21: after a restore whose drive cannot read the older file, backups there wait', () => {
+    async function restored(opts: { unreadable: boolean }) {
+      const clock = new FakeClock(new Date().toISOString());
+      const { n, id, path } = await downloadedAfter({ trashHere: false, clock });
+      await n.api('PUT', '/api/backup/target', { path });
+      if (opts.unreadable) chmodSync(inBackup(path, id), 0o000);
+      const said = await restore(n, path);
+      expect(!!said.olderNotCopied).toBe(opts.unreadable);
+      const replaced = () => (statSync(inBackup(path, id)).mode & 0o777) !== 0;
+      return { n, id, path, clock, replaced, tick: () => n.ctx.services.backup.tick() };
+    }
+
+    it('BAK-4.21: for 24 hours, also when the app starts again', async () => {
+      const { clock, replaced, tick, n } = await restored({ unreadable: true });
+      expect(await tick()).toBe(false);
+      clock.advanceMs(23 * HOUR);
+      expect(await tick()).toBe(false);
+      // What the app knows after a start is what the database has.
+      n.ctx.services.backup = createBackupService(n.ctx);
+      expect(await n.ctx.services.backup.tick()).toBe(false);
+      expect(replaced()).toBe(false);
+      clock.advanceMs(2 * HOUR);
+      expect(await n.ctx.services.backup.tick()).toBe(true);
+      expect(replaced()).toBe(true);
+    });
+
+    for (const at of ['at once', 'later'])
+      it(`BAK-4.21: or until the drive is plugged in again (unplugged ${at})`, async () => {
+        const { path, replaced, tick } = await restored({ unreadable: true });
+        if (at === 'later') expect(await tick()).toBe(false);
+        renameSync(path, `${path} away`);
+        expect(await tick()).toBe(false);
+        renameSync(`${path} away`, path);
+        expect(await tick()).toBe(true);
+        expect(replaced()).toBe(true);
+      });
+
+    it('BAK-4.21: "Back up now" does not wait, and then backups start by themselves as always', async () => {
+      const { n, path, clock, replaced, tick } = await restored({ unreadable: true });
+      expect(await tick()).toBe(false);
+      await backup(n, path);
+      expect(replaced()).toBe(true);
+      expect(await tick()).toBe(true); // the drive was just chosen again
+      expect(await tick()).toBe(false);
+      clock.advanceMs(25 * HOUR);
+      expect(await tick()).toBe(true);
+    });
+
+    it('BAK-4.21: a drive chosen after the restore waits too, and another drive does not', async () => {
+      const { n, path, tick } = await restored({ unreadable: true });
+      const other = join(n.base, 'volumes', 'Other');
+      mkdirSync(other, { recursive: true });
+      await n.api('PUT', '/api/backup/target', { path: other });
+      expect(await tick()).toBe(true);
+      await n.api('PUT', '/api/backup/target', { path });
+      expect(await tick()).toBe(false);
+    });
+
+    it('BAK-4.21: no other restore makes them wait', async () => {
+      const { tick } = await restored({ unreadable: false });
+      expect(await tick()).toBe(true);
+    });
   });
 
   it('BAK-4.21: so does it with a backup of a version that did not know about missing files (before 1.5.0)', async () => {
