@@ -10,6 +10,7 @@ import {
   encodePlan,
   frameTimes,
   PREVIEW_MIN_MS,
+  type MediaInfo,
 } from '../domain/shrink.ts';
 import { badRequest, conflict } from '../errors.ts';
 import { newVideoId } from '../paths.ts';
@@ -122,6 +123,8 @@ export function createProcessingService(ctx: AppContext) {
     const info = await media().probe(p.input);
     const quality = ctx.services.settings.get('quality');
     const plan = encodePlan(info, quality);
+    // Nothing is written over a file of the trash (CLP-4.11).
+    ctx.services.trash.takeFromVideoFolder(v.id);
     mkdirSync(ctx.paths.videoDir(v.id), { recursive: true });
     await media().transcode(
       p.input,
@@ -131,7 +134,14 @@ export function createProcessingService(ctx: AppContext) {
       (f) => ctl.progress(f * 0.9),
       ctl.signal,
     );
-    const out = await media().probe(ctx.paths.videoFile(v.id));
+    let out: MediaInfo;
+    try {
+      out = await media().probe(ctx.paths.videoFile(v.id));
+    } catch (e) {
+      // It would pass for the file of a trash item that has none on this Mac (CLP-4.6).
+      if (!v.has_file) rmSync(ctx.paths.videoFile(v.id), { force: true });
+      throw e;
+    }
     const size = statSync(ctx.paths.videoFile(v.id)).size;
     videos().patch(v.id, {
       kind: 'local',

@@ -57,3 +57,6 @@
   leaves the Queue: tried again, it would write over that file.
 - `CLP-4.10` An item with a file that can't be deleted, for example one locked in Finder, stays in the trash whole, and
   the others still go. If it's a deleted video, its files in the trash stay with it.
+- `CLP-4.11` A trashed file that lies in its video's own folder goes to its place in the trash before the video gets
+  another file (downloaded, imported again or restored from the trash). If it can't be moved, nothing is written over it:
+  the download, import or restore fails and says why.

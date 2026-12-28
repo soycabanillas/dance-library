@@ -1,12 +1,13 @@
 import { formatBytes } from '../../shared/format.ts';
 import { api } from '../api.ts';
-import { useLoad } from '../hooks.ts';
+import { useLoad, useToast } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
 
 /** App trash with days left, restore and "Empty now" (CLP-4). */
 export function TrashPage() {
   const t = useT();
   const { data, reload } = useLoad(() => api.trash(), []);
+  const [toast, showToast] = useToast();
   if (!data) return <p className="muted">{t('common.loading')}</p>;
   const reasonKey = (r: string) =>
     r === 'clipped'
@@ -74,8 +75,13 @@ export function TrashPage() {
               {!item.fileMissing && !item.videoHasFile && (
                 <button
                   type="button"
-                  // Refused when the video got a file since the page loaded: the list then says so.
-                  onClick={() => void api.restore(item.id).then(reload, reload)}
+                  // Also refused when the video got a file since the page loaded: the list then says so too.
+                  onClick={() =>
+                    void api
+                      .restore(item.id)
+                      .catch((e: Error) => showToast(e.message))
+                      .then(reload)
+                  }
                   data-testid="restore"
                 >
                   {t('trash.restore')}
@@ -85,6 +91,7 @@ export function TrashPage() {
           ))}
         </ul>
       )}
+      {toast && <div className="toast">{toast}</div>}
     </div>
   );
 }
