@@ -7,21 +7,35 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
 ### Changed
 
-- Restoring a file from the Trash never deletes another one. When its video has another file, or is getting one, the
-  item has no Restore button and says to choose "Keep as link only" on the video first. Until now Restore deleted the
-  file in the Trash for good, without a word (CLP-4).
+- An item in the Trash whose file isn't on this Mac says so and has no Restore button. That happens after a restore from
+  a drive that couldn't read the file or never had it. Until now Restore took the item away and marked the video as
+  missing its file. The video's page says it too, with its Download button (CLP-4).
+- Such an item doesn't leave the Trash after 30 days, because the only copy of the file may be on a backup drive. If a
+  drive has it, it stays there until you press "Empty now", which first says how many files that is, or until
+  the video has a file again: the next backup then replaces the old one. If you deleted the video too, the file stays
+  there until the video leaves the Trash (CLP-4, BAK-6).
+- When a restore brings back a deleted video, or a file in the Trash, whose 30 days are over, they start again. Until
+  now the app deleted it at once, and the next backup deleted it from the drive (CLP-4).
+- An older item without its file no longer keeps a newer file of the same video in the backups after you delete that one
+  for good (BAK-6).
+- A restore that fails leaves the files that were already in the library's folder as they were. Until now the backup's
+  copies had already replaced them (BAK-4).
 
 ### Fixed
 
-- After a restore, putting a file back from the Trash can no longer give a video another video's file. When only the
-  library's database was lost, the Trash folder still on this Mac may hold another video's file under the same number;
-  the restore now tells them apart by their size, gives each file to its own video and leaves the others alone
-  (BAK-6.3).
-- A library rebuilt from the `video.json` files uses the file that is still in the Trash of this Mac when the backup
-  drive can't read its copy. Before, the file was listed as not restored and stayed in a folder that the Trash didn't
-  show (BAK-4.13).
-- After a restore, a video that you kept as a link only after the backup gets its file back from the Trash of this Mac
-  when the drive can't read its copy. Before, the file was listed as not restored (BAK-4.13).
+- "Keep as link only" that fails, for example over a file locked in Finder, no longer leaves an item without its file in
+  the Trash (LNK-5).
+- An item with a file that can't be deleted, for example one locked in Finder, no longer keeps the others in the Trash.
+  It stays there whole until you unlock the file, and so do the other files of a deleted video (CLP-4).
+
+## [1.7.2] - 2026-12-28
+
+### Fixed
+
+- After a restore, putting a file back from the Trash no longer gives a video another video's file, and emptying the
+  item no longer deletes that file. When only the library's database was lost, the Trash folder still on this Mac may
+  hold another video's file under the same number. The restore now tells them apart by their size and leaves the other
+  file alone (BAK-6.3).
 
 ## [1.7.1] - 2026-12-26
 

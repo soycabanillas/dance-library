@@ -14,6 +14,11 @@ export function TrashPage() {
       : r === 'link-only'
         ? 'trash.reason.link-only'
         : 'trash.reason.deleted';
+  const onlyInBackup = data.filter((item) => item.untilEmptied).length;
+  const emptyQuestion = [
+    t('trash.emptyConfirm'),
+    ...(onlyInBackup > 0 ? [t('trash.emptyConfirmBackup', { count: onlyInBackup })] : []),
+  ].join('\n\n');
   return (
     <div data-testid="trash-page">
       <div className="row">
@@ -24,9 +29,7 @@ export function TrashPage() {
           className="danger"
           disabled={!data.length}
           data-testid="empty-trash"
-          onClick={() =>
-            window.confirm(t('trash.emptyConfirm')) && void api.emptyTrash().then(reload)
-          }
+          onClick={() => window.confirm(emptyQuestion) && void api.emptyTrash().then(reload)}
         >
           {t('trash.emptyNow')}
         </button>
@@ -44,22 +47,25 @@ export function TrashPage() {
                 <div className="muted" style={{ fontSize: '0.85rem' }}>
                   {t(reasonKey(item.reason))} · {formatBytes(item.size)}
                 </div>
-                {item.videoHasFile && (
+                {item.fileMissing && (
                   <div
                     className="muted"
                     style={{ fontSize: '0.85rem' }}
-                    data-testid="trash-video-has-file"
+                    data-testid="trash-file-missing"
                   >
-                    {t('trash.videoHasFile')}
+                    {t('trash.fileMissing')}{' '}
+                    {item.untilEmptied &&
+                      t(item.withDeletedVideo ? 'trash.untilVideoGone' : 'trash.untilEmptied')}
                   </div>
                 )}
               </span>
-              <span data-testid="days-left">{t('trash.daysLeft', { days: item.daysLeft })}</span>
-              {!item.videoHasFile && (
+              {!item.untilEmptied && (
+                <span data-testid="days-left">{t('trash.daysLeft', { days: item.daysLeft })}</span>
+              )}
+              {!item.fileMissing && (
                 <button
                   type="button"
-                  // Refused when the video got a file since the page loaded: the list then says so.
-                  onClick={() => void api.restore(item.id).then(reload, reload)}
+                  onClick={() => void api.restore(item.id).then(reload)}
                   data-testid="restore"
                 >
                   {t('trash.restore')}

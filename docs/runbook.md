@@ -19,7 +19,12 @@ in `docs/process.md`.
 4. **Merge gate:** Claude sends the pull request (PR) link and a summary, including what the independent reviewers
    found and what was done about each finding. Read it on GitHub (the phone app works too). Say **"merge"** in the
    chat when you're happy.
-5. Claude merges, deploys, tags the version, checks health and closes the issue, then tells you the new version.
+5. Claude merges, then asks you to run `npm run deploy` in Terminal (§ 2 › Deploy), checks the result and tells you
+   the new version. The deploy closes the issue; without a new version it stays open until the next release.
+
+**Commands in Terminal:** a session of the desktop app can't leave its worktree. Whatever a procedure below runs in the
+main checkout or in another worktree (the deploy, a rollback, removing worktrees, a restore script, reinstalling the
+login item), it asks you to run in Terminal, in `~/Developer/DanceVideos`.
 
 From the phone: open an issue in the `dance-library` repository with the **Feature** or **Bug** template; start it
 later from the Mac with its number. Don't put real collection names, usernames or links in issues: describe them.
@@ -134,9 +139,12 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
 1. Claude checks the PR is ready (`npm run check:pr`: CI green, the review covers its last commit, what's left
    is in an issue, the merge would close no issue), then squash-merges exactly that commit
    (`sh scripts/gh.sh pr merge … --match-head-commit`); Claude Code asks you to allow it.
-2. In the main checkout (`~/Developer/DanceVideos`), `npm run deploy`:
+2. Claude asks you to run `npm run deploy` in Terminal, in `~/Developer/DanceVideos` (a session of the desktop app
+   can't leave its worktree; one that can runs it itself). Tell Claude when it ends; if it stops, paste everything
+   from the first `✗`. It does this:
    - **preflight:** on `main`, up to date with GitHub, CI green, the version not released yet, its changelog entry
-     present (a merge that changes only docs, tests or skills stops here: nothing to restart);
+     present (a merge that changes only docs, tests or skills stops here: nothing to restart, and its
+     issue stays open until the next release);
    - **database copy** into `<library>/.deploy-backups/` (the last 5 are kept);
    - `npm ci` if the dependencies changed, then the login item is rebuilt and restarted;
    - **health checks:** the app answers, shows the new version and commit, the phone files load, no errors in the
@@ -146,24 +154,26 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
    changed, or an earlier update failed), Claude checks the page for personal data and updates it. A problem there,
    such as an HTML comment in the guide or a link the page refuses (to a document that isn't there, or that the
    privacy check wouldn't let through), is reported and never undoes the deploy.
-4. What you see: Claude reports the version now running, and the guide page's link when it was updated. On the
+4. What you see: Claude checks and reports the version now running, and the guide page's link when it was updated. On the
    phones, the new version arrives the next time you open the app; Diagnostics (in the menu) shows the version on each
    device.
 5. If a health check fails, nothing is tagged and Claude offers to roll back. If the preflight fails (CI red, a
    change not on GitHub), Claude fixes the cause; it never skips a check.
 
-If Claude's session can't leave its worktree to run the deploy, it asks you to run `npm run deploy` in Terminal in
-`~/Developer/DanceVideos`.
-
 ### Roll back
 
-Skill: `/dl-rollback`. The new version misbehaves and you want the previous one back.
+Skill: `/dl-rollback`. The new version misbehaves and you want the previous one back. As for the deploy, a session of
+the desktop app asks you to run the commands in Terminal, in `~/Developer/DanceVideos`, and to paste what they print.
 
 1. `npm run rollback -- --dry-run` shows the plan: from which version to which, and whether a database change
    (migration) came with the new version.
 2. Before going back to a version before 1.5.0: if a restore listed files that the backup drive couldn't read, unplug that
    drive now and keep it unplugged until 1.5.0 or later runs again. The older version's next backup would delete them.
-3. No migration: Claude rolls back at once (`npm run rollback`). Nothing is lost.
+   Before going back to a version before 1.8.0: look in the Trash for items whose file isn't on this Mac. The older version
+   deletes them once their 30 days are over, some at its first start, and then every backup deletes the file from the
+   drives, also after 1.8.0 runs again. If you want such a file, first copy its folder from each drive to another place:
+   `Dance Library Backup/videos/<ID>`, with the ID that the address of the video's page ends with.
+3. No migration: `npm run rollback` goes back at once. Nothing is lost.
 4. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
    before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current
    database keeps them.
@@ -177,8 +187,9 @@ Skill: `/dl-cleanup`. Finished worktrees and branches pile up in `.claude/worktr
 
 1. Claude lists the worktrees and branches whose PRs were merged and that have no unsaved work, and the mockup pages
    that are done with (the PR was merged or closed after the page's last update, or the idea was dropped).
-2. You choose what goes; Claude removes only that. A deleted mockup page can't be brought back. The build-phase
-   worktrees (phases 2 and 3, the first Instagram sync) stay until you say otherwise.
+2. You choose what goes; only that is removed. A session of the desktop app asks you to run the commands that touch
+   other worktrees in Terminal, in `~/Developer/DanceVideos`. A deleted mockup page can't be brought back.
+   The build-phase worktrees (phases 2 and 3, the first Instagram sync) stay until you say otherwise.
 
 ## 3. Maintain
 
@@ -252,12 +263,13 @@ Skill: `/dl-troubleshoot`. Claude looks first and asks before restarting anythin
   library); it flags a last run that ended badly, or a login item loaded but not running. `UNKNOWN` means launchd
   couldn't be asked: Claude then runs `launchctl print` by hand. After a rollback, run it from a worktree up to date
   with `main`: the main checkout then holds the older release's copy, which may not show the login item. With your
-  OK, `sh scripts/launchd/install-login-item.sh` rebuilds and restarts it.
+  OK, `sh scripts/launchd/install-login-item.sh` rebuilds and restarts it (from the desktop app, you run it in
+  Terminal).
 - **A release before 1.2.0 doesn't start after a restart** (exit code 78, for example after a rollback): its login
   item writes its output into `<library>/logs`, and after a restart macOS stops launchd from opening those files.
   With your OK, Claude renames the two files there (`service.out.log`, `service.err.log`) aside, with the time in
-  their new names, and restarts the service. That lasts until the next restart; running 1.2.0 or later again fixes
-  it for good.
+  their new names; then the login item is reinstalled with the same script as above. That lasts until the next
+  restart; running 1.2.0 or later again fixes it for good.
 - **Logs:** `<library>/logs/app.log` (moves to `app.1.log` above 5 MB). `info` and `warn` lines are normal; `error`
   lines are not. Diagnostics shows the latest lines.
 - **A phone can't reach the app:** the Mac on and awake, Tailscale connected on both. Settings › Phones shows the

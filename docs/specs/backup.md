@@ -56,8 +56,9 @@
   A library rebuilt from the `video.json` files (BAK-4.2) gets every folder whose `video.json` is usable (BAK-4.12),
   also those.
 - `BAK-4.11` A restore that fails leaves the library empty, without the files it had copied, and the backup as it was,
-  so it's still refused (BAK-4.5) and the restore can be tried again. A rebuild from the `video.json` files that finds
-  no video it can read counts as failed.
+  so it's still refused (BAK-4.5) and the restore can be tried again. A file that was already in the library's folder
+  is as it was before, with its content and its time. A rebuild from the `video.json` files that finds no video it can
+  read counts as failed.
 - `BAK-4.12` **Given** a rebuild from the `video.json` files (BAK-4.2) where some of them are missing, damaged or of
   another format, **then** the other videos are restored, also the clips cut from a video that was left out. Settings ›
   Backup says, where the offer to restore was, how many were left out and in which folders of the backup they are, and
@@ -94,6 +95,8 @@
 - `BAK-4.19` When the backup's database is usable, a `video.json` that the drive fails to read isn't needed: the restore
   goes on without a word, and the app writes it again from the database, in the library and, with the next backup, on the
   drive.
+- `BAK-4.20` When a restore succeeds, the backup's copy replaces a file that was already in its video's folder, because
+  only the library's database was lost, unless the drive can't read that copy (BAK-4.13).
 
 ### BAK-5 — Last backup and warning
 
@@ -106,6 +109,8 @@
 - `BAK-6.2` Only when it is purged from the trash does the next backup remove its folder.
 - `BAK-6.3` A file moved to the trash by "keep as link only" stays in the backup until purged, and if the video has more
   than one file in the trash, until the last one is. A restore puts it back in the trash.
+- Note: a rebuild from the `video.json` files (BAK-4.2) does so from 1.6.3 on. The files written before don't say that
+  the file was in the trash, so the rebuild gives it back to its video.
 - `BAK-6.4` When a video is purged, the library keeps its ID for good (unless a restore leaves that video out,
   BAK-4.12), and each drive's next backup removes the folders of those IDs. A video folder the library doesn't know and
   didn't purge stays in the backup.
@@ -142,9 +147,10 @@
   stays as it is; and that I can choose another drive or folder, or restore the newer one into an empty library.
 - `BAK-6.14` A backup never removes a file that the library is only missing: the `thumb.jpg` of any video, and its
   `video.mp4` and `preview.mp4` unless I kept the video as a link only and they have left the trash (BAK-6.3), and any
-  other file of its folder that a restore couldn't read. A file I put back from the trash that isn't there counts as
-  missing, not as deleted. So a file that a restore couldn't read (BAK-4.13) stays as it is in the backup, on every
-  drive, until the library has that file again (downloaded, or made again); only then does the next backup put the new
-  one in its place, like any changed file (BAK-2.1). What I delete still leaves the backup as before (BAK-6.2, BAK-6.3).
+  other file of its folder that a restore couldn't read. The file of a trash item that isn't on this Mac stays too,
+  until I empty the trash or the video has a file again, and for a deleted video until that video leaves the trash
+  (CLP-4.6, CLP-4.7). So a file that a restore couldn't read (BAK-4.13) stays as it is in the backup, on every drive,
+  until the library has that file again (downloaded, or made again); only then does the next backup put the new one in
+  its place, like any changed file (BAK-2.1). What I delete still leaves the backup as before (BAK-6.2, BAK-6.3).
 - Note: "newer" goes by the dates the Mac wrote in the backups, until they are numbered (#65). A library restored with
   1.3.0 or 1.3.1 doesn't know which backup it came from, so BAK-6.12 starts with the first restore after this change.

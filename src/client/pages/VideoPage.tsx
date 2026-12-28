@@ -727,6 +727,11 @@ function Actions({
 }) {
   const t = useT();
   const run = (p: Promise<unknown>) => void p.then(onChange).catch((e: Error) => toast(e.message));
+  const canDownload =
+    video.kind === 'linked' &&
+    !!video.sourceUrl &&
+    video.status !== 'pending' &&
+    video.status !== 'downloading';
   return (
     <div className="panel row" data-testid="actions">
       {video.practicePosition !== null ? (
@@ -755,14 +760,11 @@ function Actions({
           {t('video.cutClips')}
         </a>
       )}
-      {video.kind === 'linked' &&
-        video.sourceUrl &&
-        video.status !== 'pending' &&
-        video.status !== 'downloading' && (
-          <button type="button" onClick={() => run(api.download(video.id))} data-testid="download">
-            {t('video.download')}
-          </button>
-        )}
+      {canDownload && (
+        <button type="button" onClick={() => run(api.download(video.id))} data-testid="download">
+          {t('video.download')}
+        </button>
+      )}
       {video.kind === 'local' && video.videoUrl && video.sourceUrl && (
         <button
           type="button"
@@ -788,6 +790,14 @@ function Actions({
         </button>
       )}
       {video.hasTrashedFile && !video.videoUrl && <p className="muted">{t('video.restoreFile')}</p>}
+      {video.trashedFileMissing && (
+        <p className="muted" data-testid="trashed-file-missing">
+          {t('video.trashedFileMissing')}{' '}
+          {t(video.deletedAt ? 'trash.untilVideoGone' : 'trash.untilEmptied')}
+          {/* A clip's link is the whole original. */}
+          {canDownload && !video.parentId && ` ${t('video.trashedFileDownload')}`}
+        </p>
+      )}
     </div>
   );
 }

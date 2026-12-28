@@ -1,11 +1,11 @@
 // Backup to an external drive (BAK-1…BAK-3, BAK-5, BAK-6) and restore (BAK-4). Whose backup it is: ADR 0016.
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  constants,
   closeSync,
   copyFileSync,
   existsSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -15,6 +15,7 @@ import {
   statSync,
   utimesSync,
   writeFileSync,
+  type Stats,
 } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -49,7 +50,7 @@ import {
   type RestoreResult,
   type Volume,
 } from '../../shared/types.ts';
-import { copyFromDrive } from './drive-copy.ts';
+import { copyFromDrive, sameContent } from './drive-copy.ts';
 import type { PreviewPayload } from './processing.ts';
 import type { SidecarV1 } from './sidecars.ts';
 import pkg from '../../../package.json' with { type: 'json' };
@@ -575,7 +576,11 @@ export function createBackupService(ctx: AppContext) {
   function trashedFile(
     id: string,
   ): { id: number; dir: string; size: number; missing: boolean } | null {
-    const item = ctx.db.get<{ id: number; size: number; file_missing: number }>(
+    const item = ctx.db.get<{
+      id: number;
+      size: number;
+      file_missing: number;
+    }>(
       `SELECT t.id, t.size, v.file_missing FROM trash_items t JOIN videos v ON v.id = t.video_id
        WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' AND v.has_file = 0
        ORDER BY t.trashed_at DESC, t.id DESC LIMIT 1`,
@@ -594,20 +599,19 @@ export function createBackupService(ctx: AppContext) {
   /**
    * The file of a video kept as a link only was in the trash when the backup was made, and goes back there: from the
    * video's own folder it would never leave the library nor its backups (BAK-6.3). Only once the restore has succeeded: the
-   * file may be one that was here before, which a restore that fails leaves alone (BAK-4.13). `same`: the trash already
-   * has the file the drive has, so there's no need for both.
+   * file may be one that was here before, which a restore that fails leaves alone (BAK-4.13).
    */
-  function backToTrash(id: string, same: boolean): void {
+  function backToTrash(id: string): void {
     const item = trashedFile(id);
     if (!item || !existsSync(ctx.paths.videoFile(id))) return;
     const { dir } = item;
-    if (!same && existsSync(join(dir, 'video.mp4'))) return;
+    if (existsSync(join(dir, 'video.mp4'))) return;
     mkdirSync(dir, { recursive: true });
     for (const f of ['video.mp4', 'preview.mp4']) {
       const file = join(ctx.paths.videoDir(id), f);
       if (existsSync(file)) renameSync(file, join(dir, f));
     }
-    // It may be another file than the backup's, and its size is what tells it from another video's (`matchTrashFolders`).
+    // It may be another file than the backup's, and its size is what tells it from another video's (`leaveOthersFolders`).
     const { size } = statSync(join(dir, 'video.mp4'));
     if (size !== item.size)
       ctx.db.run('UPDATE trash_items SET size = ? WHERE id = ?', size, item.id);
@@ -729,6 +733,42 @@ export function createBackupService(ctx: AppContext) {
       if (!existsSync(path)) added.push(path);
     };
 
+    /** The files that were there before, kept until the restore has worked (BAK-4.11). */
+    const beforeFiles: { path: string; kept: string | null; ino: number; was: Stats }[] = [];
+    // A folder of its own: one left by a restore that was killed may have the only copy of a file.
+    const keptDir = join(ctx.paths.work, `before-restore-${randomUUID()}`);
+    const keep = (path: string) => {
+      // Not what the restore put there itself.
+      if (added.some((a) => path === a || path.startsWith(`${a}/`))) return;
+      if (beforeFiles.some((f) => f.path === path)) return;
+      const was = statSync(path, { throwIfNoEntry: false });
+      if (!was?.isFile()) return;
+      mkdirSync(keptDir, { recursive: true });
+      const kept = join(keptDir, randomUUID());
+      // Under a second name, so that the file never leaves its place: whatever replaces it takes only the first name.
+      try {
+        linkSync(path, kept);
+      } catch {
+        // a disk without links, or a file locked in Finder
+        copyFileSync(path, kept);
+        utimesSync(kept, was.atime, was.mtime);
+      }
+      beforeFiles.push({ path, kept, ino: was.ino, was });
+    };
+    /**
+     * The drive's copy has the same content, so only one is kept: a library whose folder is still complete would otherwise
+     * need its whole size again until the restore ends. The size and time aren't enough: the drive's may be damaged. Not
+     * for a video.json, which the restore writes again.
+     */
+    const dropIfSame = (path: string, src: string, was: Stats) => {
+      const file = beforeFiles.find((f) => f.path === path);
+      if (!file?.kept || !sameContent(path, file.kept)) return;
+      rmSync(file.kept);
+      file.kept = null;
+      // Otherwise it has the drive's time from now on, and gets its own back if the restore fails.
+      if (!needsCopy(was, statSync(src), fat32)) utimesSync(path, was.atime, was.mtime);
+    };
+
     /** A library of its own from now on, which goes on with the backup it came from (BAK-4.7). */
     const becomeNewLibrary = () => {
       const restored = identity();
@@ -780,7 +820,10 @@ export function createBackupService(ctx: AppContext) {
         }
         if (!isFile) continue;
         adds(join(dest, f));
+        const was = statSync(join(dest, f), { throwIfNoEntry: false });
+        keep(join(dest, f));
         const copied = copyFromDrive(s, join(dest, f), answers);
+        if (copied && was && f !== 'video.json') dropIfSame(join(dest, f), s, was);
         if (f === 'video.mp4' && existsSync(join(dest, f))) videoFiles++;
         if (copied) continue;
         // One that was already here, from before this library's database was lost, does as well.
@@ -797,161 +840,33 @@ export function createBackupService(ctx: AppContext) {
         notCopied.push({ id, file: f });
       }
     };
-    /** The file in a folder of this Mac's trash. */
-    const fileIn = (folder: number) => {
-      try {
-        const s = statSync(join(ctx.paths.trashItemDir(folder), 'video.mp4'));
-        return s.isFile() ? s : null;
-      } catch {
-        return null; // there's none, or the folder can't be opened
-      }
-    };
-    /** Folders of the trash whose file went back to its video, and nothing needs any more once the restore has worked. */
-    const usedFolders: number[] = [];
     /**
-     * Only the library's database was lost, and a video that had its file at the backup was kept as a link only after it:
-     * the file that the drive can't read is in a folder of this Mac's trash that no restored item knows (BAK-4.13).
-     * Without its size and time from the drive, when two could be it, or when it could be another video's (a link's too,
-     * whose item `matchTrashFolders` looks for later), it isn't used.
+     * Only the library's database was lost, and folders of its trash are still here. Their numbers are used again: after
+     * the backup, an item's number may have gone to another video's file. Putting the item back would give that file to its
+     * video, and purging it would delete it. So the item gets a free number, and the folder stays as it is. Its size is all
+     * the database says of the file. (A rebuild from the video.json files takes free numbers from the start.)
      */
-    const usesLeftFiles = (hadFile: (id: string) => boolean) => {
+    const leaveOthersFolders = () => {
       const items = ctx.db.all<{ id: number; size: number }>(
-        "SELECT id, size FROM trash_items WHERE kind = 'file'",
+        "SELECT id, size FROM trash_items WHERE kind = 'file' ORDER BY id",
       );
-      const own = new Set(items.filter((t) => fileIn(t.id)?.size === t.size).map((t) => t.id));
-      const free = ctx.services.trash.folders().filter((n) => !own.has(n));
-      const found = notCopied
-        .filter((f) => f.file === 'video.mp4' && hadFile(f.id))
-        .map(({ id }) => ({
-          id,
-          same: free.filter((n) => {
-            const file = fileIn(n);
-            return file !== null && sameOnDrive(id, 'video.mp4', file);
-          }),
-        }));
-      for (const { id, same } of found) {
-        const folder = same[0];
-        if (folder === undefined || same.length > 1) continue;
-        const file = fileIn(folder);
-        if (!file || ids.some((other) => other !== id && sameOnDrive(other, 'video.mp4', file)))
-          continue;
-        const path = ctx.paths.videoFile(id);
-        // The trash keeps its own until the restore has worked. `copyFolder` has listed this one as added. A file that
-        // can't be read isn't used; a copy that the Mac can't write is thrown, like the drive's (BAK-4.14). As a clone, so
-        // that it needs no room of its own.
-        const from = join(ctx.paths.trashItemDir(folder), 'video.mp4');
-        if (!copyFromDrive(from, path, () => true, constants.COPYFILE_FICLONE)) {
-          ctx.log.warn({ folder }, "restore: a file of the trash can't be read, so it isn't used");
-          continue;
+      for (const { id, size } of items) {
+        const dir = ctx.paths.trashItemDir(id);
+        if (!existsSync(dir)) continue;
+        let own = false;
+        try {
+          const file = statSync(join(dir, 'video.mp4'));
+          own = file.isFile() && file.size === size;
+        } catch {
+          // There's no file, or the folder can't be opened.
         }
-        usedFolders.push(folder);
-        notCopied.splice(
-          notCopied.findIndex((f) => f.id === id && f.file === 'video.mp4'),
-          1,
-        );
-        badOnDrive.push({ id, file: 'video.mp4', path });
+        if (own) continue;
+        const free = ctx.services.trash.freeItemId();
+        ctx.db.run('UPDATE trash_items SET id = ? WHERE id = ?', free, id);
         ctx.log.warn(
-          { file: `videos/${id}/video.mp4` },
-          "restore: the drive can't read this file; the library already had it, in its trash",
+          { folder: id, trashItem: free },
+          "restore: a folder of the trash isn't its item's, so it stays as it is and the item gets another number",
         );
-      }
-    };
-    /** Videos whose trash item got the folder of this Mac's trash that has the drive's file. */
-    const foundInTrash = new Set<string>();
-    /**
-     * Gives each item its own folder of what is left of this Mac's trash, when only the library's database was lost. The
-     * numbers are used again: after the backup, an item's number may have gone to another video's file, which putting
-     * the item back would give to its video. And a rebuild from the video.json files doesn't know the numbers at all.
-     */
-    const matchTrashFolders = () => {
-      const items = ctx.db.all<{ id: number; video_id: string; size: number; on_drive: number }>(
-        `SELECT t.id, t.video_id, t.size,
-           (v.kind = 'linked' AND v.has_file = 0 AND v.file_missing = 0) AS on_drive
-         FROM trash_items t JOIN videos v ON v.id = t.video_id
-         WHERE t.kind = 'file' ORDER BY t.trashed_at DESC, t.id DESC`,
-      );
-      const kept = (id: string) => badOnDrive.some((b) => b.id === id && b.file === 'video.mp4');
-      // Its size is all the database says of the file.
-      const astray = items.filter((item) => fileIn(item.id)?.size !== item.size);
-      const own = new Set(items.filter((item) => !astray.includes(item)).map((item) => item.id));
-      const free = ctx.services.trash
-        .folders()
-        .filter((n) => !own.has(n) && !usedFolders.includes(n));
-      // The drive's copy says which file is the video's, by its size and time, as for any backup (BAK-2.1). It has the
-      // newest one of a video kept as a link only, unless the video is missing that one (BAK-6.14). Of a video with a
-      // file, it has that file, not the one in the trash.
-      const found = new Map<number, number>();
-      const claims: number[] = [];
-      const older: { videoId: string; folder: number }[] = [];
-      for (const item of astray) {
-        const newest = items.find((other) => other.video_id === item.video_id) === item;
-        if (!newest || !item.on_drive) continue;
-        const same = free.filter((n) => {
-          const file = fileIn(n);
-          return (
-            file !== null &&
-            sameOnDrive(item.video_id, 'video.mp4', file) &&
-            // Nor when it could be the file that another video is missing (`usesLeftFiles`).
-            !notCopied.some(
-              (f) =>
-                f.file === 'video.mp4' &&
-                f.id !== item.video_id &&
-                sameOnDrive(f.id, 'video.mp4', file),
-            )
-          );
-        });
-        if (same.length !== 1) continue;
-        claims.push(same[0]!);
-        // The video's own folder has another file, which the drive couldn't replace: that one goes to the trash as the
-        // item's (`backToTrash`), and the older one gets an item of its own. One item can't have both.
-        const here = statSync(ctx.paths.videoFile(item.video_id), { throwIfNoEntry: false });
-        if (here && kept(item.video_id) && !sameOnDrive(item.video_id, 'video.mp4', here))
-          older.push({ videoId: item.video_id, folder: same[0]! });
-        else found.set(item.id, same[0]!);
-      }
-      const renumber = (from: number, to: number) =>
-        ctx.db.run('UPDATE trash_items SET id = ? WHERE id = ?', to, from);
-      // First all of them out of the way of every folder, then each to the one that is its own. Not to one that two items
-      // could have.
-      const moved: { videoId: string; id: number; mine: number }[] = [];
-      for (const item of astray.toReversed()) {
-        const mine = found.get(item.id);
-        const only = mine !== undefined && claims.filter((n) => n === mine).length === 1;
-        if (!only && !existsSync(ctx.paths.trashItemDir(item.id))) continue;
-        const id = ctx.services.trash.freeItemId();
-        renumber(item.id, id);
-        if (only) moved.push({ videoId: item.video_id, id, mine });
-      }
-      for (const { videoId, id, mine } of moved) {
-        // A deleted video's item may have that number: it has no folder.
-        renumber(mine, ctx.services.trash.freeItemId());
-        renumber(id, mine);
-        foundInTrash.add(videoId);
-      }
-      for (const { videoId, folder } of older) {
-        if (claims.filter((n) => n === folder).length > 1) continue;
-        renumber(folder, ctx.services.trash.freeItemId());
-        const later = ctx.db.get<{ title: string; reason: string; trashed_at: string }>(
-          `SELECT title, reason, trashed_at FROM trash_items WHERE video_id = ? AND kind = 'file'
-           ORDER BY trashed_at DESC, id DESC LIMIT 1`,
-          videoId,
-        )!;
-        ctx.db.run(
-          "INSERT INTO trash_items (id, kind, video_id, title, reason, size, trashed_at) VALUES (?, 'file', ?, ?, ?, ?, ?)",
-          folder,
-          videoId,
-          later.title,
-          later.reason,
-          fileIn(folder)!.size,
-          // The other one is the newest.
-          new Date(Date.parse(later.trashed_at) - 1).toISOString(),
-        );
-        // Once it is put back, the next backup writes it over the copy that the drive can't read (BAK-4.13).
-        for (const f of ['video.mp4', 'preview.mp4']) {
-          const file = join(ctx.paths.trashItemDir(folder), f);
-          if (existsSync(file) && badOnDrive.some((b) => b.id === videoId && b.file === f))
-            badOnDrive.push({ id: videoId, file: f, path: file });
-        }
       }
     };
     /**
@@ -963,7 +878,7 @@ export function createBackupService(ctx: AppContext) {
         const item = trashedFile(id);
         if (!item) continue;
         const { dir } = item;
-        // Its size is all the database says of it (`matchTrashFolders`).
+        // Its size is all the database says of it (`leaveOthersFolders`).
         const video = statSync(join(dir, 'video.mp4'), { throwIfNoEntry: false });
         if (!video?.isFile() || video.size !== item.size) continue;
         // A video that is missing its file may have a newer one in the backup than the one in its trash (BAK-6.14):
@@ -997,11 +912,14 @@ export function createBackupService(ctx: AppContext) {
       for (const id of videoIds()) {
         adds(ctx.paths.videoDir(id));
         adds(ctx.paths.sidecar(id));
+        keep(ctx.paths.sidecar(id));
         ctx.services.sidecars.write(id);
       }
     };
 
     try {
+      // Before anything can write them: a rebuild does when it restores the practice list.
+      for (const id of ids) keep(ctx.paths.sidecar(id));
       for (const id of ids) copyFolder(id);
       const lost = new Set(notCopied.filter((f) => f.file === 'video.mp4').map((f) => f.id));
       // More likely the drive than every one of its files (BAK-4.14).
@@ -1012,8 +930,7 @@ export function createBackupService(ctx: AppContext) {
           becomeNewLibrary();
           // Work that was in flight when the backup was taken can't continue: re-queue downloads.
           ctx.db.run("DELETE FROM jobs WHERE status <> 'done'");
-          usesLeftFiles((id) => ctx.services.videos.get(id)?.kind === 'local');
-          matchTrashFolders();
+          leaveOthersFolders();
           usesTrash();
           settleFiles(ids, notCopied);
           for (const v of ctx.db.all<{ id: string }>(
@@ -1031,12 +948,9 @@ export function createBackupService(ctx: AppContext) {
         // replace the good one.
         ctx.db.tx(() => {
           becomeNewLibrary();
-          usesLeftFiles(
-            (id) => ctx.services.sidecars.read(ctx.paths.videoDir(id), id)?.kind === 'local',
-          );
           rebuildFromSidecars(
             ids,
-            new Set(notCopied.filter((f) => f.file === 'video.mp4').map((f) => f.id)),
+            lost,
             // 0 when the drive never had it, or can't even say what it is.
             (id) => {
               try {
@@ -1046,8 +960,6 @@ export function createBackupService(ctx: AppContext) {
               }
             },
           );
-          matchTrashFolders();
-          usesTrash();
           settleFiles(ids, notCopied);
           // This database may be the one that deleted them for good, before the restore. Now they stay in the backup.
           for (const id of leftOut) ctx.db.run('DELETE FROM purged_videos WHERE video_id = ?', id);
@@ -1059,8 +971,35 @@ export function createBackupService(ctx: AppContext) {
         });
       }
     } catch (e) {
-      for (const path of added) rmSync(path, { recursive: true, force: true });
+      let allBack = true;
+      for (const path of added) {
+        try {
+          rmSync(path, { recursive: true, force: true });
+        } catch (err) {
+          ctx.log.error(
+            { err: errorMessage(err), path },
+            'restore: could not delete a copied file',
+          );
+        }
+      }
+      for (const { path, kept, ino, was } of beforeFiles) {
+        try {
+          // Not one that was never replaced: a file locked in Finder can't be, not even by its own copy.
+          if (kept && statSync(path, { throwIfNoEntry: false })?.ino !== ino)
+            renameSync(kept, path);
+          if (statSync(path).mtimeMs !== was.mtimeMs) utimesSync(path, was.atime, was.mtime);
+        } catch (err) {
+          allBack = false;
+          ctx.log.error({ err: errorMessage(err), path, kept }, 'restore: could not put back');
+        }
+      }
+      if (allBack) rmSync(keptDir, { recursive: true, force: true });
       throw e;
+    }
+    try {
+      rmSync(keptDir, { recursive: true, force: true });
+    } catch (err) {
+      ctx.log.warn({ err: errorMessage(err) }, 'restore: could not delete the replaced files');
     }
     // The next backup writes them again: the bad one may have the same size and time. Before any of them goes back to the
     // trash, from where it would come back with its old time.
@@ -1092,19 +1031,9 @@ export function createBackupService(ctx: AppContext) {
         );
       }
     }
-    for (const folder of usedFolders) {
-      try {
-        rmSync(ctx.paths.trashItemDir(folder), { recursive: true, force: true });
-      } catch (err) {
-        ctx.log.warn(
-          { err: errorMessage(err), folder },
-          'restore: could not delete a trash folder',
-        );
-      }
-    }
     for (const id of ids) {
       try {
-        backToTrash(id, foundInTrash.has(id));
+        backToTrash(id);
       } catch (err) {
         // The library is restored. The file stays in the video's folder, where the Trash finds it too.
         ctx.log.warn(
@@ -1113,6 +1042,8 @@ export function createBackupService(ctx: AppContext) {
         );
       }
     }
+    // Before the purge that ends the restore.
+    ctx.services.trash.restartDays();
     return {
       count: videoIds().size,
       method: inDatabase ? 'database' : 'sidecars',

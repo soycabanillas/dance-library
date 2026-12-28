@@ -24,7 +24,8 @@ answer in this chat; make a copy of what you replace first.
 1. Ask which backup (the drive's `Dance Library Backup` folder) and where the library should be.
 2. In the app: choose the drive in Settings › Backup and press "Restore this backup", or type the folder in Settings ›
    Restore. Or, with the app stopped
-   (`sh scripts/launchd/uninstall-login-item.sh`), from the main checkout:
+   (`sh scripts/launchd/uninstall-login-item.sh`), from the main checkout
+   (a desktop-app session asks the user to run these in Terminal, in `~/Developer/DanceVideos`):
    `node scripts/restore.ts --from "<backup folder>" --to "<library folder>"`, preferably into an empty folder; then
    `sh scripts/launchd/install-login-item.sh`.
 3. Check: the video count in Diagnostics, a few videos play, categories and markers are there.
@@ -44,7 +45,8 @@ answer in this chat; make a copy of what you replace first.
 ## Go back to a pre-deploy database copy
 
 Use `/dl-rollback`: it chooses the right copy, copies the current database first and asks the user. By hand only if
-the user asks: stop the app (`sh scripts/launchd/uninstall-login-item.sh`), copy the current `library.sqlite` aside,
+the user asks (a desktop-app session has them run the scripts in Terminal, as above): stop the app
+(`sh scripts/launchd/uninstall-login-item.sh`), copy the current `library.sqlite` aside,
 copy the chosen `.deploy-backups/<file>` over it, delete `library.sqlite-wal` and `-shm`, then
 `sh scripts/launchd/install-login-item.sh`.
 

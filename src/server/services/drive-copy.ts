@@ -6,6 +6,7 @@ import {
   readSync,
   renameSync,
   rmSync,
+  statSync,
   writeSync,
 } from 'node:fs';
 
@@ -45,18 +46,13 @@ function copyInParts(src: string, dest: string): boolean {
 /**
  * Copies a file from the backup drive, in two tries. False when only this file can't be read: the drive still answers
  * after each try (`answers`). Throws when it doesn't, or when the copy can't be written. The copy takes its place in one
- * step, so a file that was already there is replaced by a whole one or stays as it was. `mode` is `copyFileSync`'s.
+ * step, so a file that was already there is replaced by a whole one or stays as it was.
  */
-export function copyFromDrive(
-  src: string,
-  dest: string,
-  answers: () => boolean,
-  mode = 0,
-): boolean {
+export function copyFromDrive(src: string, dest: string, answers: () => boolean): boolean {
   const tmp = `${dest}.partial`;
   try {
     try {
-      copyFileSync(src, tmp, mode);
+      copyFileSync(src, tmp);
     } catch (e) {
       if (!answers()) throw e;
       if (!copyInParts(src, tmp)) {
@@ -68,5 +64,28 @@ export function copyFromDrive(
     return true;
   } finally {
     rmSync(tmp, { force: true });
+  }
+}
+
+/** Whether two files of the library's disk have the same content. */
+export function sameContent(a: string, b: string): boolean {
+  if (statSync(a).size !== statSync(b).size) return false;
+  const files: number[] = [];
+  try {
+    for (const path of [a, b]) files.push(openSync(path, 'r'));
+    const [one, two] = [Buffer.alloc(PART), Buffer.alloc(PART)];
+    for (;;) {
+      const [n, m] = [
+        readSync(files[0]!, one, 0, PART, null),
+        readSync(files[1]!, two, 0, PART, null),
+      ];
+      if (n !== m || !one.subarray(0, n).equals(two.subarray(0, m))) return false;
+      if (n === 0) return true;
+    }
+  } catch {
+    // It can't be read: both are kept.
+    return false;
+  } finally {
+    for (const fd of files) closeSync(fd);
   }
 }

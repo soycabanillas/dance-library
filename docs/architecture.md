@@ -111,7 +111,7 @@ doing a service's work by other means, a context under another name).
 | `loops`              | Saved A/B loops with a name.                                                                                                                                                                                                                                                                                                                                      |
 | `jobs`               | Background work: queue (`network`/`process`), type, payload, status, progress, attempts, error.                                                                                                                                                                                                                                                                   |
 | `originals`          | Inbox files moved to `Originals/` (hash, size, video, duplicate-of, removed-at). Permanent record of imported hashes (ADD-7).                                                                                                                                                                                                                                     |
-| `trash_items`        | App trash entries: a whole video, or just a file (LNK-5 "keep as link only").                                                                                                                                                                                                                                                                                     |
+| `trash_items`        | App trash entries: a whole video, or just a file (LNK-5 "keep as link only"). A file that isn't on this Mac is found by looking in its folder, not by a column (CLP-4.6).                                                                                                                                                                                         |
 | `settings`           | Key → JSON value (quality, language, inbox folder, backup drive, download spacing, the library's ID, …).                                                                                                                                                                                                                                                          |
 | `backup_runs`        | History of backups (BAK-5, diagnostics).                                                                                                                                                                                                                                                                                                                          |
 | `purged_videos`      | IDs of the videos deleted for good, filled by a trigger; a backup removes only their folders (BAK-6.4, ADR 0016). A rebuild from the `video.json` files takes the videos it leaves out off that list (BAK-4.12).                                                                                                                                                  |
@@ -134,8 +134,11 @@ doing a service's work by other means, a context under another name).
     thumb.jpg                   thumbnail (source thumbnail for linked videos)
     preview.mp4                 silent hover preview (local videos)
     frames/frame-01..12.jpg     thumbnail candidates (created on demand)
-  .trash/<trash item id>/       files moved out by "keep as link only" (LNK-5)
+  .trash/<trash item id>/       files moved out by "keep as link only" (LNK-5). After a restore, a folder that isn't its
+                                item's may stay here: it can be the only copy of a file, so nothing deletes it
   .work/<id>/                   downloads and temp files while processing
+  .work/before-restore-<uuid>/  the files a restore is replacing, until it ends (BAK-4.11). One left here is from a restore
+                                that was cut short: it can have the only copy of a file, so nothing deletes it
   logs/app.log                  structured JSON log (pino); app.1.log is the previous one
   .cache/collection-thumbs/     thumbnails of collection items (phase 2; not backed up, refetched when missing)
 ```

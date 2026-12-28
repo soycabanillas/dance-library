@@ -44,6 +44,11 @@ A backup made the drive look like the library: it removed every video folder the
   `missingFiles` in the `video.json`, for a rebuild) until they're back. For the same reason a video kept as a link
   has `trashedFile` in its `video.json` while its file is in the trash (since 1.6.3): a file next to a link's
   `video.json` may also be one the video was only missing.
+- **The file of a Trash item that isn't on this Mac leaves the backups by "Empty now", with its video when that is
+  deleted for good, or when a new file of the video replaces it** (1.8.0): such an item has no Restore button and doesn't
+  go after its 30 days, because its file may be on a drive that isn't this backup's, and I couldn't get it back in that
+  time. Before, only "Put back" kept the file, by marking the video as missing it; with an older item that mark also kept
+  a newer file I had then deleted for good.
 - **A bad copy on a drive is written again** (1.5.0, 1.7.1): when the library still has the file, a restore gives it a
   new time, so every drive's next backup takes it for changed. A file locked in Finder keeps its time, so the library
   remembers it with the backup it was restored from (`library.badCopies`, 1.7.1): that backup's next run writes the
