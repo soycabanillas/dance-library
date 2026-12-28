@@ -11,7 +11,7 @@ import {
   frameTimes,
   PREVIEW_MIN_MS,
 } from '../domain/shrink.ts';
-import { badRequest, conflict } from '../errors.ts';
+import { badRequest, conflict, errorMessage } from '../errors.ts';
 import { newVideoId } from '../paths.ts';
 import { FILE_NOT_RESTORED, type ClipPart } from '../../shared/types.ts';
 import type { SourceSite } from '../../shared/source-url.ts';
@@ -82,11 +82,27 @@ export function createProcessingService(ctx: AppContext) {
       ctx.services.trash.restartDays(v.id);
   }
 
+  /** Deletes a video's work folder. One that can't be deleted, such as a file locked in Finder, fails no job. */
+  function clearWork(id: string): void {
+    try {
+      rmSync(ctx.paths.workDir(id), { recursive: true, force: true });
+    } catch (err) {
+      ctx.log.warn({ err: errorMessage(err), videoId: id }, 'could not delete the work folder');
+    }
+  }
+
   /**
    * Ends a job that failed before 1.10.0 and is tried again, when the video has its file from a newer download (LNK-5.7).
    * An earlier try may have marked the video as an error.
    */
-  function alreadyThere(v: VideoRow): string {
+  function alreadyThere(v: VideoRow, job: JobRow): string {
+    // What it had left for another try. Another shrink may still read its input in the same folder.
+    const shrink = ctx.db.get(
+      "SELECT 1 FROM jobs WHERE video_id = ? AND type = 'transcode' AND status <> 'done' AND id <> ?",
+      v.id,
+      job.id,
+    );
+    if (!shrink) clearWork(v.id);
     if (v.status !== 'ready') videos().patch(v.id, { status: 'ready', error: null });
     return 'the video already has its file';
   }
@@ -94,15 +110,7 @@ export function createProcessingService(ctx: AppContext) {
   /** Downloads the source with yt-dlp, then queues the shrink (ADD-4). */
   async function download(job: JobRow, ctl: JobControl): Promise<string> {
     const v = videos().require(job.video_id!);
-    if (v.has_file) {
-      // What it had left for another try. The input of a shrink is in the same folder.
-      const shrink = ctx.db.get(
-        "SELECT 1 FROM jobs WHERE video_id = ? AND type = 'transcode' AND status <> 'done'",
-        v.id,
-      );
-      if (!shrink) rmSync(ctx.paths.workDir(v.id), { recursive: true, force: true });
-      return alreadyThere(v);
-    }
+    if (v.has_file) return alreadyThere(v, job);
     if (!v.source_url) throw new Error('Video has no source URL');
     videos().patch(v.id, { status: 'downloading', error: null });
     const workDir = ctx.paths.workDir(v.id);
@@ -133,7 +141,7 @@ export function createProcessingService(ctx: AppContext) {
     const v = videos().require(job.video_id!);
     if (!existsSync(p.input)) {
       // The newer download removed it. A shrink that still has its input goes on: the video's file is its own.
-      if (v.has_file && p.deleteInput) return alreadyThere(v);
+      if (v.has_file && p.deleteInput) return alreadyThere(v, job);
       throw new Error(`Input file is missing: ${p.input}`);
     }
     videos().patch(v.id, { status: 'processing', error: null });
@@ -178,7 +186,7 @@ export function createProcessingService(ctx: AppContext) {
       : autoPreviewWindow(out.durationMs);
     await makePreview(v.id, win.startMs, win.durationMs);
     videos().patch(v.id, { status: 'ready', error: null });
-    if (p.deleteInput) rmSync(ctx.paths.workDir(v.id), { recursive: true, force: true });
+    if (p.deleteInput) clearWork(v.id);
     return `${plan.width}x${plan.height}`;
   }
 
