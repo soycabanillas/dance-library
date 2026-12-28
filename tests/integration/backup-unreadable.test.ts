@@ -884,6 +884,48 @@ describe('the next backups', () => {
     expect((await restore(n, path)).notCopied).toEqual([{ id, title: 'Kept', file: 'video.mp4' }]);
   });
 
+  it('BAK-4.13: a rebuild uses the file that is still in the trash of this Mac when the drive cannot read its copy', async () => {
+    const { h, id, path, item } = await backedUpInTrash();
+    const bad = inBackup(path, id, 'video.mp4');
+    // Only the library's database was lost, and the backup's can't be used either.
+    const n = await harness();
+    const kept = join(n.ctx.paths.trashItemDir(item), 'video.mp4');
+    cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), { recursive: true });
+    for (const f of [bad, kept]) utimesSync(f, 1_750_000_000, 1_750_000_000);
+    unreadable(bad);
+    rmSync(join(root(path), 'library.sqlite'));
+    // Nothing is missing, so no file is named.
+    expect(await restore(n, path)).toEqual({ count: 2, method: 'sidecars' });
+    const items = n.ctx.services.trash.list();
+    expect(items).toMatchObject([{ kind: 'file', videoId: id }]);
+    // No trash folder that nothing points to is left.
+    expect(readdirSync(n.ctx.paths.trash)).toEqual([String(items[0]!.id)]);
+    n.ctx.services.trash.restore(items[0]!.id);
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready' });
+    await backup(n, path);
+    expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
+  });
+
+  for (const readable of [true, false])
+    it(`BAK-6.3: a trash folder that holds another video's file is not taken for the entry's (the drive ${readable ? 'can' : 'cannot'} read its copy)`, async () => {
+      const { id, path, item } = await backedUpInTrash();
+      if (!readable) unreadable(inBackup(path, id, 'video.mp4'));
+      // After that backup the trash was emptied, and its number went to another video's file.
+      const n = await harness();
+      const others = join(n.ctx.paths.trashItemDir(item), 'video.mp4');
+      mkdirSync(n.ctx.paths.trashItemDir(item), { recursive: true });
+      writeFileSync(others, 'another video');
+      await restore(n, path);
+      const [entry] = n.ctx.services.trash.list();
+      expect(existsSync(n.ctx.paths.videoFile(id))).toBe(false);
+      n.ctx.services.trash.restore(entry!.id);
+      const mine = n.ctx.paths.videoFile(id);
+      expect(existsSync(mine) ? readFileSync(mine, 'utf8') : null).toBe(
+        readable ? 'video.mp4' : null,
+      );
+      expect(readFileSync(others, 'utf8')).toBe('another video');
+    });
+
   it('BAK-6.14: a library that knew of such a file before its video.json named it writes the name at the next backup', async () => {
     const h = await harness();
     const id = local(h, 'Extra');
