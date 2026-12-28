@@ -5,6 +5,7 @@ import {
   copyFileSync,
   existsSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -14,6 +15,7 @@ import {
   statSync,
   utimesSync,
   writeFileSync,
+  type Stats,
 } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -48,7 +50,7 @@ import {
   type RestoreResult,
   type Volume,
 } from '../../shared/types.ts';
-import { copyFromDrive } from './drive-copy.ts';
+import { copyFromDrive, sameContent } from './drive-copy.ts';
 import type { PreviewPayload } from './processing.ts';
 import type { SidecarV1 } from './sidecars.ts';
 import pkg from '../../../package.json' with { type: 'json' };
@@ -574,7 +576,11 @@ export function createBackupService(ctx: AppContext) {
   function trashedFile(
     id: string,
   ): { id: number; dir: string; size: number; missing: boolean } | null {
-    const item = ctx.db.get<{ id: number; size: number; file_missing: number }>(
+    const item = ctx.db.get<{
+      id: number;
+      size: number;
+      file_missing: number;
+    }>(
       `SELECT t.id, t.size, v.file_missing FROM trash_items t JOIN videos v ON v.id = t.video_id
        WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' AND v.has_file = 0
        ORDER BY t.trashed_at DESC, t.id DESC LIMIT 1`,
@@ -727,6 +733,42 @@ export function createBackupService(ctx: AppContext) {
       if (!existsSync(path)) added.push(path);
     };
 
+    /** The files that were there before, kept until the restore has worked (BAK-4.11). */
+    const beforeFiles: { path: string; kept: string | null; ino: number; was: Stats }[] = [];
+    // A folder of its own: one left by a restore that was killed may have the only copy of a file.
+    const keptDir = join(ctx.paths.work, `before-restore-${randomUUID()}`);
+    const keep = (path: string) => {
+      // Not what the restore put there itself.
+      if (added.some((a) => path === a || path.startsWith(`${a}/`))) return;
+      if (beforeFiles.some((f) => f.path === path)) return;
+      const was = statSync(path, { throwIfNoEntry: false });
+      if (!was?.isFile()) return;
+      mkdirSync(keptDir, { recursive: true });
+      const kept = join(keptDir, randomUUID());
+      // Under a second name, so that the file never leaves its place: whatever replaces it takes only the first name.
+      try {
+        linkSync(path, kept);
+      } catch {
+        // a disk without links, or a file locked in Finder
+        copyFileSync(path, kept);
+        utimesSync(kept, was.atime, was.mtime);
+      }
+      beforeFiles.push({ path, kept, ino: was.ino, was });
+    };
+    /**
+     * The drive's copy has the same content, so only one is kept: a library whose folder is still complete would otherwise
+     * need its whole size again until the restore ends. The size and time aren't enough: the drive's may be damaged. Not
+     * for a video.json, which the restore writes again.
+     */
+    const dropIfSame = (path: string, src: string, was: Stats) => {
+      const file = beforeFiles.find((f) => f.path === path);
+      if (!file?.kept || !sameContent(path, file.kept)) return;
+      rmSync(file.kept);
+      file.kept = null;
+      // Otherwise it has the drive's time from now on, and gets its own back if the restore fails.
+      if (!needsCopy(was, statSync(src), fat32)) utimesSync(path, was.atime, was.mtime);
+    };
+
     /** A library of its own from now on, which goes on with the backup it came from (BAK-4.7). */
     const becomeNewLibrary = () => {
       const restored = identity();
@@ -778,7 +820,10 @@ export function createBackupService(ctx: AppContext) {
         }
         if (!isFile) continue;
         adds(join(dest, f));
+        const was = statSync(join(dest, f), { throwIfNoEntry: false });
+        keep(join(dest, f));
         const copied = copyFromDrive(s, join(dest, f), answers);
+        if (copied && was && f !== 'video.json') dropIfSame(join(dest, f), s, was);
         if (f === 'video.mp4' && existsSync(join(dest, f))) videoFiles++;
         if (copied) continue;
         // One that was already here, from before this library's database was lost, does as well.
@@ -867,11 +912,14 @@ export function createBackupService(ctx: AppContext) {
       for (const id of videoIds()) {
         adds(ctx.paths.videoDir(id));
         adds(ctx.paths.sidecar(id));
+        keep(ctx.paths.sidecar(id));
         ctx.services.sidecars.write(id);
       }
     };
 
     try {
+      // Before anything can write them: a rebuild does when it restores the practice list.
+      for (const id of ids) keep(ctx.paths.sidecar(id));
       for (const id of ids) copyFolder(id);
       const lost = new Set(notCopied.filter((f) => f.file === 'video.mp4').map((f) => f.id));
       // More likely the drive than every one of its files (BAK-4.14).
@@ -923,8 +971,35 @@ export function createBackupService(ctx: AppContext) {
         });
       }
     } catch (e) {
-      for (const path of added) rmSync(path, { recursive: true, force: true });
+      let allBack = true;
+      for (const path of added) {
+        try {
+          rmSync(path, { recursive: true, force: true });
+        } catch (err) {
+          ctx.log.error(
+            { err: errorMessage(err), path },
+            'restore: could not delete a copied file',
+          );
+        }
+      }
+      for (const { path, kept, ino, was } of beforeFiles) {
+        try {
+          // Not one that was never replaced: a file locked in Finder can't be, not even by its own copy.
+          if (kept && statSync(path, { throwIfNoEntry: false })?.ino !== ino)
+            renameSync(kept, path);
+          if (statSync(path).mtimeMs !== was.mtimeMs) utimesSync(path, was.atime, was.mtime);
+        } catch (err) {
+          allBack = false;
+          ctx.log.error({ err: errorMessage(err), path, kept }, 'restore: could not put back');
+        }
+      }
+      if (allBack) rmSync(keptDir, { recursive: true, force: true });
       throw e;
+    }
+    try {
+      rmSync(keptDir, { recursive: true, force: true });
+    } catch (err) {
+      ctx.log.warn({ err: errorMessage(err) }, 'restore: could not delete the replaced files');
     }
     // The next backup writes them again: the bad one may have the same size and time. Before any of them goes back to the
     // trash, from where it would come back with its old time.
@@ -967,6 +1042,8 @@ export function createBackupService(ctx: AppContext) {
         );
       }
     }
+    // Before the purge that ends the restore.
+    ctx.services.trash.restartDays();
     return {
       count: videoIds().size,
       method: inDatabase ? 'database' : 'sidecars',

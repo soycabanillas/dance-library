@@ -1,6 +1,8 @@
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import type { TrashItem, VideoPage } from '../../src/shared/types.ts';
-import { importIntoInbox, unique, waitForQueue } from './helpers.ts';
+import type { TrashItem, VideoPage, Volume } from '../../src/shared/types.ts';
+import { addLinks, importIntoInbox, unique, waitForQueue } from './helpers.ts';
 
 const setTime = (page: Page, t: number) =>
   page.getByTestId('player-video').evaluate((v: HTMLVideoElement, to) => {
@@ -104,6 +106,69 @@ test('CLP-4: delete a video, find it in the trash, restore it; empty the trash',
   await expect(page.getByTestId('trash-item')).toHaveCount(0);
   expect(((await (await request.get('/api/trash')).json()) as TrashItem[]).length).toBe(0);
   expect((await request.get(`/api/videos/${id}`)).status()).toBe(404);
+});
+
+test('CLP-4.4, CLP-4.6, CLP-4.7, CLP-4.8: a file in the trash that is not on this Mac says so, cannot be restored, and is named before emptying', async ({
+  page,
+  request,
+}) => {
+  const [id] = await addLinks(request, ['https://www.youtube.com/watch?v=trashnofile'], 'download');
+  expect((await request.post(`/api/videos/${id}/keep-link-only`)).ok()).toBe(true);
+  const listed = async () =>
+    ((await (await request.get('/api/trash')).json()) as TrashItem[]).find((t) => t.videoId === id);
+  // As a restore from a drive that never had the file leaves it (this server's temp library).
+  const [vol] = (await (await request.get('/api/backup/volumes')).json()) as Volume[];
+  const library = join(vol!.path, '..', '..', 'library');
+  rmSync(join(library, '.trash', String((await listed())!.id), 'video.mp4'));
+
+  await page.goto(`/#/video/${id}`);
+  await expect(page.getByTestId('trashed-file-missing')).toContainText('isn’t on this Mac');
+  await expect(page.getByTestId('trashed-file-missing')).toContainText(
+    'the next backup then replaces the old file',
+  );
+  await expect(page.getByTestId('download')).toBeVisible();
+
+  await page.goto('/#/trash');
+  const item = page
+    .getByTestId('trash-item')
+    .filter({ has: page.getByTestId('trash-file-missing') });
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText(
+    'it stays there until you empty the trash or the video has a file again',
+  );
+  await expect(item.getByTestId('restore')).toHaveCount(0);
+  await expect(item.getByTestId('days-left')).toHaveCount(0);
+
+  // While its video is in the trash too, the item says when it goes.
+  await request.delete(`/api/videos/${id}`);
+  await page.reload();
+  await expect(item).toContainText('it stays there until the deleted video leaves the trash');
+  await page.goto(`/#/video/${id}`);
+  await expect(page.getByTestId('trashed-file-missing')).toContainText(
+    'it stays there until the deleted video leaves the trash',
+  );
+  await page.goto('/#/trash');
+  await page
+    .getByTestId('trash-item')
+    .filter({ hasNot: page.getByTestId('trash-file-missing') })
+    .getByTestId('restore')
+    .click();
+  await expect(item).toContainText('until you empty the trash');
+
+  const asked: string[] = [];
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    void (asked.length === 1 ? d.dismiss() : d.accept());
+  });
+  await page.getByTestId('empty-trash').click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toContain('Files that aren’t on this Mac: 1. The next backups delete them');
+  await expect(item).toHaveCount(1);
+  await page.getByTestId('empty-trash').click();
+  await expect(page.getByTestId('trash-item')).toHaveCount(0);
+  await page.goto(`/#/video/${id}`);
+  await expect(page.getByTestId('video-page')).toBeVisible();
+  await expect(page.getByTestId('trashed-file-missing')).toHaveCount(0);
 });
 
 test('CLP-4: the video page keeps still while the video loads, so "Move to trash" is not missed', async ({

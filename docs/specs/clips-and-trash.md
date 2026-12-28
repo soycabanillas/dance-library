@@ -27,7 +27,25 @@
   0).
 - `CLP-4.2` **Restore** brings the item back (a video returns to the library; a file returns next to its video and
   the video becomes local again).
-- `CLP-4.3` Items older than 30 days are deleted for good automatically (checked at start and every hour).
+- `CLP-4.3` Items older than 30 days are deleted for good automatically (checked at start and every hour), except the
+  ones of CLP-4.7.
 - `CLP-4.4` "Empty now" deletes all trash items for good after confirmation.
 - `CLP-4.5` Deleting a video (single or bulk) moves it to the trash; it disappears from the grid, filters and practice
   list.
+- `CLP-4.6` **Given** a video kept as a link only whose file is no longer on this Mac (a restore couldn't read it, or that
+  drive never had it), **then** its item in the trash says so and that, if a backup has the file, it stays there until I
+  empty the trash or the video has a file again, and it has no Restore button; asking the server to restore it is
+  refused and changes nothing. The other items keep their button, also an older file of the same video that is on this
+  Mac. A deleted video always has it, and the missing file of one says that it stays in the backup until the
+  deleted video leaves the trash. The video's page says the same instead of sending me to the Trash page, and has
+  its Download button: next to it, it says that the next backup then replaces the old file.
+- `CLP-4.7` Such an item has no days left and isn't deleted after 30 days, because I couldn't get its file back in that
+  time: only "Empty now" deletes it, or deleting its video for good. Once the video has a file again (downloaded, or
+  another of its files restored), it's an item like any other, with its 30 days counted from when it was trashed. When a
+  restore brings a file back to an item whose 30 days are over, the 30 days start again, together with
+  those of the video's other files in the trash. When a restore brings back a deleted video whose 30 days are over,
+  its 30 days start again too.
+- `CLP-4.8` When the trash has such items, the question of "Empty now" says how many files aren't on this Mac, and that
+  the next backups delete them from the drives too.
+- `CLP-4.10` An item with a file that can't be deleted, for example one locked in Finder, stays in the trash whole, and
+  the others still go. If it's a deleted video, its files in the trash stay with it.

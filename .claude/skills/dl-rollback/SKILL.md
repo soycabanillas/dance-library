@@ -21,6 +21,10 @@ do it when the user asks for it, or after a failed deploy with their OK.
    couldn't read (BAK-4.15; `app.log` names them). That version's next backup, which starts by itself when the drive
    is plugged in, deletes them from the drive, and they may be the only copies. If so, the user unplugs the drive before
    the rollback and keeps it unplugged until 1.5.0 or later runs again.
+   **Going back to before 1.8.0:** ask the user to look in the Trash for items whose file isn't on this Mac (CLP-4.6). That
+   version deletes them after their 30 days, some at its first start, and marks the file as given up: every later backup
+   deletes it from the drives, also once 1.8.0 runs again. For each file they want, they first copy
+   `Dance Library Backup/videos/<ID>` from the drives to another place.
 3. **If no migration was added** since that release, run `npm run rollback`. Nothing is lost.
 4. **If a migration was added**, the script stops (exit 2) and lists what changed in the library since the deploy.
    **Ask the user**, with that list:
