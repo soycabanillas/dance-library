@@ -1,6 +1,14 @@
 // Items of the trash whose file isn't on this Mac: what the trash says of them, and what the drives keep (CLP-4.6 to
 // CLP-4.8, BAK-6.14).
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { BACKUP_DIR_NAME } from '../../src/server/domain/backup.ts';
@@ -267,8 +275,10 @@ for (const method of ['database', 'sidecars'] as const)
     await backup(n, first);
     if (method === 'sidecars') rmSync(join(first, BACKUP_DIR_NAME, 'library.sqlite'));
     const next = await harness();
-    // The purge runs at the end of the restore, in the same request.
+    // With the background running, as in the app, a restore ends with a purge.
+    next.ctx.startBackground();
     await next.api('POST', '/api/backup/restore', { from: first });
+    await next.ctx.stopBackground();
     const [item] = await trash(next);
     expect(item).toMatchObject({ videoId: id, daysLeft: 30 });
     expect(item).not.toHaveProperty('fileMissing');
@@ -298,4 +308,47 @@ it('CLP-4.7: an item whose 30 days are not over keeps its date when a restore br
   const n = await harness();
   await n.api('POST', '/api/backup/restore', { from: path });
   expect(await trash(n)).toMatchObject([{ videoId: id, trashedAt: since }]);
+});
+
+it('CLP-4.6: an older item that goes after 30 days leaves the newer one’s file in the video’s own folder, also of the same size', async () => {
+  const h = await harness();
+  const id = local(h, 'Twice');
+  const older = h.ctx.services.trash.trashFile(id);
+  has(h, id, 'video.mp4');
+  const newer = h.ctx.services.trash.trashFile(id);
+  // As a restore that couldn't move it leaves it.
+  mkdirSync(h.ctx.paths.videoDir(id), { recursive: true });
+  renameSync(join(h.ctx.paths.trashItemDir(newer), 'video.mp4'), h.ctx.paths.videoFile(id));
+  age(h, older);
+  expect(h.ctx.services.trash.purgeExpired()).toBe(1);
+  await h.api('POST', `/api/trash/${newer}/restore`);
+  expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+});
+
+it('CLP-4.7: the 30 days also start again when the file is still in the trash of this Mac', async () => {
+  const h = await harness();
+  const id = local(h, 'Twice');
+  local(h, 'Fine');
+  const path = drive(h, 'First');
+  await backup(h, path);
+  const older = h.ctx.services.trash.trashFile(id);
+  has(h, id, 'newer');
+  await backup(h, path);
+  const newer = h.ctx.services.trash.trashFile(id);
+  // The older one is over its 30 days, the newer one isn't.
+  age(h, older);
+  await backup(h, path);
+  // Only the library's database was lost.
+  const n = await harness();
+  cpSync(h.ctx.paths.trash, n.ctx.paths.trash, { recursive: true });
+  n.ctx.startBackground();
+  await n.api('POST', '/api/backup/restore', { from: path });
+  await n.ctx.stopBackground();
+  // Both have their days, and the newer one is still the newest.
+  expect((await trash(n)).map((t) => [t.id, t.daysLeft])).toEqual([
+    [newer, 30],
+    [older, 30],
+  ]);
+  await backup(n, path);
+  expect(onDrive(path, id)).toBe('newer');
 });

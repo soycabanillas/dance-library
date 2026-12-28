@@ -19,6 +19,11 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 - A restore that fails leaves the files that were already in the library's folder as they were. Until now the backup's
   copies had already replaced them (BAK-4).
 
+### Fixed
+
+- "Keep as link only" that fails, for example over a file locked in Finder, no longer leaves an item without its file in
+  the Trash (LNK-5).
+
 ## [1.7.2] - 2026-12-28
 
 ### Fixed

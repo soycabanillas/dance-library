@@ -40,6 +40,7 @@
 - `CLP-4.7` Such an item has no days left and isn't deleted after 30 days, because I couldn't get its file back in that
   time: only "Empty now" deletes it, or deleting its video for good. Once the video has a file again (downloaded, or
   another of its files restored), it's an item like any other, with its 30 days counted from when it was trashed. When a
-  restore brings a file back to an item whose 30 days are over, the 30 days start again.
+  restore brings a file back to an item whose 30 days are over, the 30 days start again, together with
+  those of the video's other files in the trash.
 - `CLP-4.8` When the trash has such items, the question of "Empty now" says how many files aren't on this Mac, and that
   the next backups delete them from the drives too.

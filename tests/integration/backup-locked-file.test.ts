@@ -239,3 +239,25 @@ it('BAK-4.11: a restore that fails over a locked file leaves that file, and no c
   expect(readdirSync(n.ctx.paths.work)).toEqual([]);
   expect(JSON.stringify(error.mock.calls)).not.toContain('could not put back');
 });
+
+for (const name of ['video.mp4', 'preview.mp4'])
+  it(`LNK-5.3, BAK-6.3: "Keep as link only" that fails over a locked ${name} leaves nothing in the trash, and works later`, async () => {
+    const h = await harness();
+    const id = local(h, 'Kept');
+    h.ctx.services.videos.patch(id, { source_url: 'https://www.youtube.com/watch?v=abcdefghijk' });
+    const path = join(h.base, 'volumes', 'Backup');
+    mkdirSync(path, { recursive: true });
+    await backup(h, path);
+    locked.file = join(h.ctx.paths.videoDir(id), name);
+    expect(() => h.ctx.services.trash.trashFile(id)).toThrow('EPERM');
+    expect(h.ctx.services.trash.list()).toEqual([]);
+    expect(readdirSync(h.ctx.paths.trash)).toEqual([]);
+    expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+    expect(await h.api('GET', `/api/videos/${id}`)).toMatchObject({ kind: 'local' });
+    locked.file = null;
+    h.ctx.services.trash.trashFile(id);
+    h.ctx.db.run("UPDATE trash_items SET trashed_at = '2000-01-01T00:00:00.000Z'");
+    expect(h.ctx.services.trash.purgeExpired()).toBe(1);
+    await backup(h, path);
+    expect(existsSync(join(path, BACKUP_DIR_NAME, 'videos', id, 'video.mp4'))).toBe(false);
+  });
