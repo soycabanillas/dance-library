@@ -264,6 +264,28 @@ describe('trash', () => {
       expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
     });
 
+  it('CLP-4.3, CLP-4.9: a video whose status says that it is processed, with no job left, does not keep its old file in the trash', async () => {
+    h = await createHarness({ clock: 'fake', startQueue: true });
+    const clock = h.clock as FakeClock;
+    await h.api('POST', '/api/add', {
+      text: 'https://www.youtube.com/watch?v=stale000001',
+      mode: 'download',
+    });
+    await h.drain();
+    const { id } = h.ctx.db.get<{ id: string }>('SELECT id FROM videos')!;
+    await h.api('POST', `/api/videos/${id}/keep-link-only`);
+    await h.api('POST', `/api/videos/${id}/download`);
+    await h.drain();
+    // As after a restore from a backup made while the pictures were being made: the job is gone.
+    h.ctx.services.videos.patch(id, { status: 'processing' });
+    const [item] = await trash();
+    expect(item).toMatchObject({ videoHasFile: true });
+    expect(item).not.toHaveProperty('videoGetsFile');
+    clock.advanceDays(30);
+    expect(h.ctx.services.trash.purgeExpired()).toBe(1);
+    expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
+  });
+
   it('CLP-4.3: items are deleted for good after 30 days, with their files', async () => {
     h = await createHarness({ clock: 'fake', startQueue: true });
     const clock = h.clock as FakeClock;

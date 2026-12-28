@@ -157,6 +157,8 @@ describe('switching between link and download', () => {
     expect(item!.videoHasFile).toBeUndefined();
     const old = join(h.ctx.paths.trashItemDir(item!.id), 'video.mp4');
     writeFileSync(old, 'the older file');
+    const { queue } = h.ctx.services;
+    queue.pauseQueue('network', true);
     await h.api('POST', `/api/videos/${id}/download`);
     // Another file is on its way: it would replace the restored one.
     for (const status of ['pending', 'downloading', 'processing'] as const) {
@@ -168,6 +170,7 @@ describe('switching between link and download', () => {
       expect(readFileSync(old, 'utf8')).toBe('the older file');
       expect(existsSync(h.ctx.paths.videoFile(id))).toBe(false);
     }
+    queue.pauseQueue('network', false);
     await h.drain();
     expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready' });
     const newer = readFileSync(h.ctx.paths.videoFile(id));
@@ -176,9 +179,11 @@ describe('switching between link and download', () => {
     ]);
     expect((await items())[0]).not.toHaveProperty('videoGetsFile');
     // The file is there a moment before its pictures are: "Keep as link only" would still break that work.
-    h.ctx.services.videos.patch(id, { status: 'processing' });
+    queue.pauseQueue('process', true);
+    const job = queue.enqueue('transcode', id);
     expect(await items()).toMatchObject([{ videoHasFile: true, videoGetsFile: true }]);
-    h.ctx.services.videos.patch(id, { status: 'ready' });
+    h.ctx.db.run('DELETE FROM jobs WHERE id = ?', job);
+    queue.pauseQueue('process', false);
     await h.api('POST', `/api/trash/${item!.id}/restore`, undefined, 409);
     expect(await items()).toHaveLength(1);
     expect(readFileSync(old, 'utf8')).toBe('the older file');

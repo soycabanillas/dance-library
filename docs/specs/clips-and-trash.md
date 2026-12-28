@@ -28,7 +28,7 @@
 - `CLP-4.2` **Restore** brings the item back (a video returns to the library; a file returns next to its video and
   the video becomes local again). When the video has a file already: CLP-4.9.
 - `CLP-4.3` Items older than 30 days are deleted for good automatically (checked at start and every hour), except the
-  ones of CLP-4.7.
+  ones of CLP-4.7 and, while its video is getting a new file, those of CLP-4.9.
 - `CLP-4.4` "Empty now" deletes all trash items for good after confirmation.
 - `CLP-4.5` Deleting a video (single or bulk) moves it to the trash; it disappears from the grid, filters and practice
   list.

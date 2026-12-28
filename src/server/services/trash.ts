@@ -101,11 +101,11 @@ export function createTrashService(ctx: AppContext) {
   }
 
   /**
-   * Whether a new file of the video is on its way, also when it's there and its pictures are still being made. A failed
-   * download that waits again after a retry leaves the video's status as it was, so its job is asked too.
+   * Whether a new file of the video is on its way, also when it's there and its pictures are still being made. Its jobs
+   * say it, not the video's status: that one stays as it was when a failed download waits again after a retry, and may stay
+   * 'processing' after a restore, which drops the jobs.
    */
   function getsFile(v: VideoRow): boolean {
-    if (['pending', 'downloading', 'processing'].includes(v.status)) return true;
     return !!ctx.db.get(
       "SELECT 1 FROM jobs WHERE video_id = ? AND type IN ('download','transcode') AND status IN ('queued','running','paused')",
       v.id,
