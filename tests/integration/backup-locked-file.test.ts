@@ -388,3 +388,26 @@ it('CLP-4.10: what an emptying cut short had moved goes back to an item still in
   expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
   expect(readdirSync(h.ctx.paths.work)).toEqual([]);
 });
+
+for (const how of ['after 30 days', 'with "Empty now"'] as const)
+  it(`CLP-4.10, BAK-6.3: the file of a deleted video that can’t be deleted stays with it, here and in the backup (${how})`, async () => {
+    const h = await harness();
+    const id = local(h, 'Kept');
+    h.ctx.services.videos.patch(id, { source_url: 'https://www.youtube.com/watch?v=abcdefghijk' });
+    const path = join(h.base, 'volumes', 'Backup');
+    mkdirSync(path, { recursive: true });
+    await backup(h, path);
+    const { trash } = h.ctx.services;
+    const file = trash.trashFile(id);
+    const video = trash.trashVideo(id, 'deleted');
+    h.ctx.db.run("UPDATE trash_items SET trashed_at = '2000-01-01T00:00:00.000Z'");
+    locked.file = h.ctx.paths.thumb(id);
+    expect(how === 'after 30 days' ? trash.purgeExpired() : trash.emptyNow()).toBe(0);
+    expect(trash.list().map((t) => t.id)).toEqual(expect.arrayContaining([file, video]));
+    await backup(h, path);
+    expect(existsSync(join(path, BACKUP_DIR_NAME, 'videos', id, 'video.mp4'))).toBe(true);
+    locked.file = null;
+    trash.restore(video);
+    trash.restore(file);
+    expect(await h.api('GET', `/api/videos/${id}`)).toMatchObject({ kind: 'local' });
+  });

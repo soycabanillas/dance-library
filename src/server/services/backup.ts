@@ -758,22 +758,16 @@ export function createBackupService(ctx: AppContext) {
       else beforeFiles.push({ path, kept, ino: was.ino, was });
     };
     /**
-     * The drive's copy was the same file (BAK-2.1), or has the same content, so only one is kept: a library whose folder
-     * is still complete would otherwise need its whole size again until the restore ends.
+     * The drive's copy has the same content, so only one is kept: a library whose folder is still complete would otherwise
+     * need its whole size again until the restore ends. The size and time aren't enough: the drive's may be damaged.
      */
     const dropIfSame = (path: string, src: string, was: Stats) => {
-      const i = beforeFiles.findIndex((f) => f.path === path);
-      const file = beforeFiles[i];
-      if (!file?.kept) return;
-      if (!needsCopy(was, statSync(src), fat32)) {
-        utimesSync(path, was.atime, was.mtime);
-        rmSync(file.kept);
-        beforeFiles.splice(i, 1);
-      } else if (sameContent(path, file.kept)) {
-        // It keeps the drive's time, and gets its own back if the restore fails.
-        rmSync(file.kept);
-        file.kept = null;
-      }
+      const file = beforeFiles.find((f) => f.path === path);
+      if (!file?.kept || !sameContent(path, file.kept)) return;
+      rmSync(file.kept);
+      file.kept = null;
+      // Otherwise it has the drive's time from now on, and gets its own back if the restore fails.
+      if (!needsCopy(was, statSync(src), fat32)) utimesSync(path, was.atime, was.mtime);
     };
 
     /** A library of its own from now on, which goes on with the backup it came from (BAK-4.7). */
@@ -989,12 +983,10 @@ export function createBackupService(ctx: AppContext) {
       }
       for (const { path, kept, ino, was } of beforeFiles) {
         try {
-          if (kept) {
-            // Never replaced: a file locked in Finder can't be, not even by its own copy.
-            if (statSync(path, { throwIfNoEntry: false })?.ino === ino) continue;
+          // Not one that was never replaced: a file locked in Finder can't be, not even by its own copy.
+          if (kept && statSync(path, { throwIfNoEntry: false })?.ino !== ino)
             renameSync(kept, path);
-          }
-          utimesSync(path, was.atime, was.mtime);
+          if (statSync(path).mtimeMs !== was.mtimeMs) utimesSync(path, was.atime, was.mtime);
         } catch (err) {
           allBack = false;
           ctx.log.error({ err: errorMessage(err), path, kept }, 'restore: could not put back');

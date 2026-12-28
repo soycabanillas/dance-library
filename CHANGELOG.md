@@ -12,7 +12,8 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
   missing its file. The video's page says it too, with its Download button (CLP-4).
 - Such an item doesn't leave the Trash after 30 days, because the only copy of the file may be on a backup drive. If a
   drive has it, it stays there until you press "Empty now", which first says how many files that is, or until
-  the video has a file again: the next backup then replaces the old one (CLP-4, BAK-6).
+  the video has a file again: the next backup then replaces the old one. If you deleted the video too, the file stays
+  there until the video leaves the Trash (CLP-4, BAK-6).
 - When a restore brings a file back to an item in the Trash whose 30 days are over, they start again. Until now the app
   deleted the file at once, and the next backup deleted it from the drive (CLP-4).
 - An older item without its file no longer keeps a newer file of the same video in the backups after you delete that one

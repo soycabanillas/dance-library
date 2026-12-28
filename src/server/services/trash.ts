@@ -205,16 +205,25 @@ export function createTrashService(ctx: AppContext) {
     );
   }
 
-  /** One that can't be deleted, such as a file locked in Finder, stays in the trash and doesn't keep the others there. */
+  /**
+   * One that can't be deleted, such as a file locked in Finder, stays in the trash and doesn't keep the others there. But
+   * the files of a deleted video that stays do stay with it: the backups would lose them too (CLP-4.10). So the videos go
+   * first.
+   */
   function purgeAll(items: TrashRow[]): number {
     let count = 0;
-    for (const item of items) {
+    const stay = new Set<string>();
+    for (const item of [...items].sort(
+      (a, b) => Number(b.kind === 'video') - Number(a.kind === 'video'),
+    )) {
+      if (item.kind === 'file' && stay.has(item.video_id)) continue;
       // It may have gone with its video.
       if (!ctx.db.get('SELECT 1 FROM trash_items WHERE id = ?', item.id)) continue;
       try {
         purgeItem(item);
         count++;
       } catch (err) {
+        stay.add(item.video_id);
         ctx.log.error({ err: errorMessage(err), trashItem: item.id }, 'trash: could not delete');
       }
     }
@@ -464,10 +473,7 @@ export function createTrashService(ctx: AppContext) {
 
     emptyNow(): number {
       settleAside();
-      const all = ctx.db.all<TrashRow>(
-        "SELECT * FROM trash_items ORDER BY kind = 'video' DESC, id",
-      );
-      return purgeAll(all);
+      return purgeAll(ctx.db.all<TrashRow>('SELECT * FROM trash_items ORDER BY id'));
     },
   };
   return service;

@@ -961,6 +961,46 @@ describe('the next backups', () => {
       expect(readdirSync(n.ctx.paths.work)).toEqual([]);
     });
 
+  it('BAK-4.11: a file whose copy on the drive is damaged, with the same size and time, comes back when the restore fails', async () => {
+    const h = await harness();
+    const id = local(h, 'Here');
+    const path = drive(h);
+    await backup(h, path);
+    const n = await harness();
+    mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+    writeFileSync(n.ctx.paths.videoFile(id), 'video.mp4');
+    writeFileSync(inBackup(path, id, 'video.mp4'), 'damaged!!');
+    for (const f of [n.ctx.paths.videoFile(id), inBackup(path, id, 'video.mp4')])
+      utimesSync(f, 1_750_000_000, 1_750_000_000);
+    const write = vi.spyOn(n.ctx.services.sidecars, 'write').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('disk full');
+    write.mockRestore();
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+    expect(statSync(n.ctx.paths.videoFile(id)).mtimeMs).toBe(1_750_000_000_000);
+    expect(readdirSync(n.ctx.paths.work)).toEqual([]);
+  });
+
+  it('BAK-4.11: a video.json the restore had not written again yet gets its time back when it fails', async () => {
+    const h = await harness();
+    const id = local(h, 'Here');
+    const path = drive(h);
+    await backup(h, path);
+    rmSync(join(root(path), 'library.sqlite'));
+    const n = await harness();
+    const mine = join(n.ctx.paths.videoDir(id), 'video.json');
+    cpSync(join(root(path), 'videos', id), n.ctx.paths.videoDir(id), { recursive: true });
+    utimesSync(mine, 1_750_000_000, 1_750_000_000);
+    const write = vi.spyOn(n.ctx.services.sidecars, 'write').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('disk full');
+    write.mockRestore();
+    expect(statSync(mine).mtimeMs).toBe(1_750_000_000_000);
+    expect(readdirSync(n.ctx.paths.work)).toEqual([]);
+  });
+
   it('BAK-6.3: a restore over a trash that is still on this Mac leaves no copy behind once it is purged', async () => {
     const { h, id, path, item } = await backedUpInTrash();
     const n = await harness();
