@@ -354,17 +354,20 @@ and, after a refresh that failed, the kept terms it holds: the check refuses tho
 doesn't answer (a Tailscale that is stopped or signed out counts as not answering) it keeps the terms its part of the
 list had, adds what did answer, and ends with an error: run it again once both answer. While one of them is off for good
 (Tailscale signed out), every refresh ends so and only adds: take the names that are gone out by hand, between the
-list's BEGIN and END lines. Every line is read as written and with its addresses decoded, as a browser reads them
-(`%C3%B3` is ó, and so is `%F3` in an older address; a `+` after a `?` is a space), so a name in an address pasted from
-the browser is found too. The names of files and folders are checked as well, with any signs or none between the words
-of a term (`lindy-friends`): of new and renamed files in the commit hook, of every tracked file in CI. In a name every
-accent and mark goes, in any script, as it always did (`ΜΑΡΙΑ` for `Μαρία`), so there a term is also found with other
-marks or none; that looser reading needs a term of at least 3 letters or digits. A path that holds a finding is reported
-only as its length (`…(21)`). A term of your private list can also be an ordinary name (a collection called like one of
-the app's parts), so the hook refuses it in a new name only when no name in the last commit, or in a commit being
-merged, picked, reverted or rebased, holds it yet (after `cherry-pick -n` or `merge --squash` git doesn't say which
-commit that is, so its names count as new). The others, and all those in the whole tree, are only noted, as numbers, for
-a person to check: a real one is a leak to rename. `--history` lists every one.
+list's BEGIN and END lines. After merging a change to how the check compares terms, run `npm run privacy:refresh` once:
+a term that was already in the list can now match a line of the repository, and the check refuses it until a refresh
+that both answer takes the term out (or you do, by hand). Every line is read as written and with its addresses decoded,
+as a browser reads them (`%C3%B3` is ó, and so is `%F3` in an older address; a `+` after a `?` is a space), so a name in
+an address pasted from the browser is found too. The names of files and folders are checked as well, with any signs or
+none between the words of a term (`lindy-friends`): of new and renamed files in the commit hook, of every tracked file
+in CI. In a name every accent and mark goes, in any script (`ΜΑΡΙΑ` for `Μαρία`), and letters such as `ø` and `ß` are
+read as `o` and `ss`, as in a text, so there a term is also found with other marks or none; that looser reading needs a
+term of at least 3 letters or digits. A path that holds a finding is reported only as its length (`…(21)`). A term of
+your private list can also be an ordinary name (a collection called like one of the app's parts), so the hook refuses it
+in a new name only when no name in the last commit, or in a commit being merged, picked, reverted or rebased, holds it
+yet (after `cherry-pick -n` or `merge --squash` git doesn't say which commit that is, so its names count as new). The
+others, and all those in the whole tree, are only noted, as numbers, for a person to check: a real one is a leak to
+rename. `--history` lists every one.
 
 **Private Claude pages** (artifacts) are another copy outside the Mac: the guide `docs/working-with-claude.md`, and
 the spec gate's mockups (`docs/mockups.md`). They follow the same rules. Before a page is created or updated, its
