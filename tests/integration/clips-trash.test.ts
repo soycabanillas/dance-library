@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FakeClock } from '../../src/server/adapters/fakes/index.ts';
 import { findTool, run } from '../../src/server/adapters/process.ts';
 import { loadConfig } from '../../src/server/config.ts';
@@ -219,6 +219,50 @@ describe('trash', () => {
     expect((await detail(id)).deletedAt).toBeNull();
     expect((await h.api<VideoPage>('GET', '/api/videos')).total).toBe(1);
   });
+
+  for (const end of ['its download fails', 'its shrink fails', 'it arrives'] as const)
+    it(`CLP-4.9: a file is not deleted after its 30 days while its video waits for another one (${end})`, async () => {
+      h = await createHarness({ clock: 'fake', startQueue: true });
+      const clock = h.clock as FakeClock;
+      const url = 'https://www.youtube.com/watch?v=waits000001';
+      await h.api('POST', '/api/add', { text: url, mode: 'download' });
+      await h.drain();
+      const { id } = h.ctx.db.get<{ id: string }>('SELECT id FROM videos')!;
+      await h.api('POST', `/api/videos/${id}/keep-link-only`);
+      const { queue } = h.ctx.services;
+      const waits = end === 'its shrink fails' ? 'process' : 'network';
+      queue.pauseQueue(waits, true);
+      await h.api('POST', `/api/videos/${id}/download`);
+      if (waits === 'process')
+        await vi.waitFor(
+          () =>
+            expect(
+              h.ctx.db.get("SELECT 1 FROM jobs WHERE type = 'transcode' AND status = 'queued'"),
+            ).toBeTruthy(),
+          5000,
+        );
+      clock.advanceDays(31);
+      expect(h.ctx.services.trash.purgeExpired()).toBe(0);
+      const [item] = await trash();
+      expect(item).toMatchObject({ videoId: id, daysLeft: 0, videoGetsFile: true });
+      expect(h.ctx.db.all('SELECT * FROM purged_files')).toEqual([]);
+      if (end === 'its download fails') h.downloader.failNextDownload(url);
+      if (end === 'its shrink fails') rmSync(h.ctx.paths.workDir(id), { recursive: true });
+      queue.pauseQueue(waits, false);
+      await h.drain();
+      if (end === 'it arrives') {
+        // The days counted as usual.
+        expect(h.ctx.services.trash.purgeExpired()).toBe(1);
+        expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
+        return;
+      }
+      expect(h.ctx.services.trash.purgeExpired()).toBe(0);
+      const [after] = await trash();
+      expect(after).toMatchObject({ id: item!.id, daysLeft: 30 });
+      expect(after).not.toHaveProperty('videoHasFile');
+      await h.api('POST', `/api/trash/${item!.id}/restore`);
+      expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
+    });
 
   it('CLP-4.3: items are deleted for good after 30 days, with their files', async () => {
     h = await createHarness({ clock: 'fake', startQueue: true });

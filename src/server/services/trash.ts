@@ -95,12 +95,17 @@ export function createTrashService(ctx: AppContext) {
     }
   }
 
-  /**
-   * Restoring another file would lose one of the two: the one the video has, or this one when the other arrives (CLP-4.9).
-   * A failed download that waits again after a retry leaves the video's status as it was, so its job is asked too.
-   */
+  /** Restoring another file would lose one of the two: the one the video has, or this one when the other arrives (CLP-4.9). */
   function hasOrGetsFile(v: VideoRow): boolean {
-    if (v.has_file || ['pending', 'downloading', 'processing'].includes(v.status)) return true;
+    return Boolean(v.has_file) || getsFile(v);
+  }
+
+  /**
+   * Whether a new file of the video is on its way, also when it's there and its pictures are still being made. A failed
+   * download that waits again after a retry leaves the video's status as it was, so its job is asked too.
+   */
+  function getsFile(v: VideoRow): boolean {
+    if (['pending', 'downloading', 'processing'].includes(v.status)) return true;
     return !!ctx.db.get(
       "SELECT 1 FROM jobs WHERE video_id = ? AND type IN ('download','transcode') AND status IN ('queued','running','paused')",
       v.id,
@@ -269,14 +274,18 @@ export function createTrashService(ctx: AppContext) {
     /**
      * After a restore: a deleted video, or a file that came back to its item, would go again at once when its 30 days are
      * over (CLP-4.7). All the files of a video start again together, so that the newest one stays the newest.
+     * `filesOf`: only the files of this video, whose download failed after their 30 days (CLP-4.9).
      */
-    restartDays(): void {
+    restartDays(filesOf?: string): void {
       const n = now();
       const items = ctx.db.all<TrashRow>(
         'SELECT * FROM trash_items ORDER BY trashed_at DESC, id DESC',
       );
       const over = items.filter(
-        (t) => isExpired(t.trashed_at, n) && !service.fileState(t).fileMissing,
+        (t) =>
+          (filesOf === undefined || (t.video_id === filesOf && t.kind === 'file')) &&
+          isExpired(t.trashed_at, n) &&
+          !service.fileState(t).fileMissing,
       );
       const restart = (t: TrashRow, at: string) =>
         ctx.db.run('UPDATE trash_items SET trashed_at = ? WHERE id = ?', at, t.id);
@@ -407,7 +416,7 @@ export function createTrashService(ctx: AppContext) {
             thumbUrl: v ? mediaUrls(v).thumbUrl : null,
             ...state,
             ...(taken ? { videoHasFile: true as const } : {}),
-            ...(taken && !v.has_file ? { videoGetsFile: true as const } : {}),
+            ...(taken && getsFile(v) ? { videoGetsFile: true as const } : {}),
           };
         });
     },
@@ -463,12 +472,17 @@ export function createTrashService(ctx: AppContext) {
       for (const path of givenUpCopy(videoId)) rmSync(path, { force: true });
     },
 
-    /** Deletes items older than 30 days for good, except those that only "Empty now" deletes (CLP-4.7). Returns how many. */
+    /**
+     * Deletes items older than 30 days for good, except those that only "Empty now" deletes (CLP-4.7) and the files of a
+     * video whose new one is still on its way: it may never arrive (CLP-4.9). Returns how many.
+     */
     purgeExpired(): number {
       const n = now();
-      const expired = ctx.db
-        .all<TrashRow>('SELECT * FROM trash_items ORDER BY id')
-        .filter((r) => isExpired(r.trashed_at, n) && !service.fileState(r).untilEmptied);
+      const expired = ctx.db.all<TrashRow>('SELECT * FROM trash_items ORDER BY id').filter((r) => {
+        if (!isExpired(r.trashed_at, n) || service.fileState(r).untilEmptied) return false;
+        const v = r.kind === 'file' ? ctx.services.videos.get(r.video_id) : undefined;
+        return !(v && getsFile(v));
+      });
       return purgeAll(expired);
     },
 

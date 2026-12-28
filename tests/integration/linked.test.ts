@@ -175,6 +175,10 @@ describe('switching between link and download', () => {
       { id: item!.id, videoHasFile: true, daysLeft: item!.daysLeft },
     ]);
     expect((await items())[0]).not.toHaveProperty('videoGetsFile');
+    // The file is there a moment before its pictures are: "Keep as link only" would still break that work.
+    h.ctx.services.videos.patch(id, { status: 'processing' });
+    expect(await items()).toMatchObject([{ videoHasFile: true, videoGetsFile: true }]);
+    h.ctx.services.videos.patch(id, { status: 'ready' });
     await h.api('POST', `/api/trash/${item!.id}/restore`, undefined, 409);
     expect(await items()).toHaveLength(1);
     expect(readFileSync(old, 'utf8')).toBe('the older file');
