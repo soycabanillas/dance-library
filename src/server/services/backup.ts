@@ -50,7 +50,7 @@ import {
   type RestoreResult,
   type Volume,
 } from '../../shared/types.ts';
-import { copyFromDrive } from './drive-copy.ts';
+import { copyFromDrive, sameContent } from './drive-copy.ts';
 import type { PreviewPayload } from './processing.ts';
 import type { SidecarV1 } from './sidecars.ts';
 import pkg from '../../../package.json' with { type: 'json' };
@@ -734,13 +734,14 @@ export function createBackupService(ctx: AppContext) {
     };
 
     /** The files that were there before, kept until the restore has worked (BAK-4.11). */
-    const beforeFiles: { path: string; kept: string; ino: number }[] = [];
+    const beforeFiles: { path: string; kept: string | null; ino: number; was: Stats }[] = [];
     // A folder of its own: one left by a restore that was killed may have the only copy of a file.
     const keptDir = join(ctx.paths.work, `before-restore-${randomUUID()}`);
     const keep = (path: string) => {
       // Not what the restore put there itself.
       if (added.some((a) => path === a || path.startsWith(`${a}/`))) return;
-      if (beforeFiles.some((f) => f.path === path)) return;
+      const known = beforeFiles.find((f) => f.path === path);
+      if (known?.kept) return;
       const was = statSync(path, { throwIfNoEntry: false });
       if (!was?.isFile()) return;
       mkdirSync(keptDir, { recursive: true });
@@ -753,18 +754,26 @@ export function createBackupService(ctx: AppContext) {
         copyFileSync(path, kept);
         utimesSync(kept, was.atime, was.mtime);
       }
-      beforeFiles.push({ path, kept, ino: was.ino });
+      if (known) Object.assign(known, { kept, ino: was.ino });
+      else beforeFiles.push({ path, kept, ino: was.ino, was });
     };
     /**
-     * The drive's copy was the same file (BAK-2.1), so only one is kept: a library whose folder is still complete would
-     * otherwise need its whole size again until the restore ends.
+     * The drive's copy was the same file (BAK-2.1), or has the same content, so only one is kept: a library whose folder
+     * is still complete would otherwise need its whole size again until the restore ends.
      */
     const dropIfSame = (path: string, src: string, was: Stats) => {
       const i = beforeFiles.findIndex((f) => f.path === path);
-      if (i < 0 || needsCopy(was, statSync(src), fat32)) return;
-      utimesSync(path, was.atime, was.mtime);
-      rmSync(beforeFiles[i]!.kept);
-      beforeFiles.splice(i, 1);
+      const file = beforeFiles[i];
+      if (!file?.kept) return;
+      if (!needsCopy(was, statSync(src), fat32)) {
+        utimesSync(path, was.atime, was.mtime);
+        rmSync(file.kept);
+        beforeFiles.splice(i, 1);
+      } else if (sameContent(path, file.kept)) {
+        // It keeps the drive's time, and gets its own back if the restore fails.
+        rmSync(file.kept);
+        file.kept = null;
+      }
     };
 
     /** A library of its own from now on, which goes on with the backup it came from (BAK-4.7). */
@@ -978,11 +987,14 @@ export function createBackupService(ctx: AppContext) {
           );
         }
       }
-      for (const { path, kept, ino } of beforeFiles) {
+      for (const { path, kept, ino, was } of beforeFiles) {
         try {
-          // Never replaced: a file locked in Finder can't be, not even by its own copy.
-          if (statSync(path, { throwIfNoEntry: false })?.ino === ino) continue;
-          renameSync(kept, path);
+          if (kept) {
+            // Never replaced: a file locked in Finder can't be, not even by its own copy.
+            if (statSync(path, { throwIfNoEntry: false })?.ino === ino) continue;
+            renameSync(kept, path);
+          }
+          utimesSync(path, was.atime, was.mtime);
         } catch (err) {
           allBack = false;
           ctx.log.error({ err: errorMessage(err), path, kept }, 'restore: could not put back');

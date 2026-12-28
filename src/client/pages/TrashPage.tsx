@@ -53,7 +53,9 @@ export function TrashPage() {
                     style={{ fontSize: '0.85rem' }}
                     data-testid="trash-file-missing"
                   >
-                    {t('trash.fileMissing')} {item.untilEmptied && t('trash.untilEmptied')}
+                    {t('trash.fileMissing')}{' '}
+                    {item.untilEmptied &&
+                      t(item.withDeletedVideo ? 'trash.untilVideoGone' : 'trash.untilEmptied')}
                   </div>
                 )}
               </span>

@@ -924,6 +924,43 @@ describe('the next backups', () => {
     expect(statSync(n.ctx.paths.videoFile(id)).mtimeMs).toBe(1_750_000_000_000);
   });
 
+  for (const method of ['database', 'sidecars'] as const)
+    it(`BAK-4.11: files that differ from the backup's only by their time need no second copy meanwhile, and get their time back (${method})`, async () => {
+      const h = await harness();
+      const id = local(h, 'Here');
+      const path = drive(h);
+      await backup(h, path);
+      if (method === 'sidecars') rmSync(join(root(path), 'library.sqlite'));
+      const n = await harness();
+      const names = ['video.mp4', 'thumb.jpg', 'preview.mp4', 'video.json'];
+      const mine = (f: string) => join(n.ctx.paths.videoDir(id), f);
+      cpSync(join(root(path), 'videos', id), n.ctx.paths.videoDir(id), { recursive: true });
+      const json = readFileSync(mine('video.json'), 'utf8');
+      // Same size as the drive's, other content: this one is kept.
+      writeFileSync(mine('thumb.jpg'), 'THUMB.JPG');
+      for (const f of names) utimesSync(mine(f), 1_750_000_000, 1_750_000_000);
+      const kept: number[] = [];
+      const write = n.ctx.services.sidecars.write.bind(n.ctx.services.sidecars);
+      const spy = vi.spyOn(n.ctx.services.sidecars, 'write').mockImplementation((v) => {
+        const dir = readdirSync(n.ctx.paths.work).find((d) => d.startsWith('before-restore-'));
+        kept.push(dir ? readdirSync(join(n.ctx.paths.work, dir)).length : 0);
+        write(v);
+        throw new Error('disk full');
+      });
+      await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('disk full');
+      spy.mockRestore();
+      // The thumbnail, and the video.json just before the app writes it.
+      expect(kept).toEqual([2]);
+      expect(names.map((f) => readFileSync(mine(f), 'utf8'))).toEqual([
+        'video.mp4',
+        'THUMB.JPG',
+        'preview.mp4',
+        json,
+      ]);
+      for (const f of names) expect(statSync(mine(f)).mtimeMs).toBe(1_750_000_000_000);
+      expect(readdirSync(n.ctx.paths.work)).toEqual([]);
+    });
+
   it('BAK-6.3: a restore over a trash that is still on this Mac leaves no copy behind once it is purged', async () => {
     const { h, id, path, item } = await backedUpInTrash();
     const n = await harness();

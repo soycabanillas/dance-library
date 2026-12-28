@@ -139,6 +139,22 @@ test('CLP-4.4, CLP-4.6, CLP-4.7, CLP-4.8: a file in the trash that is not on thi
   await expect(item.getByTestId('restore')).toHaveCount(0);
   await expect(item.getByTestId('days-left')).toHaveCount(0);
 
+  // While its video is in the trash too, the item says when it goes.
+  await request.delete(`/api/videos/${id}`);
+  await page.reload();
+  await expect(item).toContainText('it stays there until the deleted video leaves the trash');
+  await page.goto(`/#/video/${id}`);
+  await expect(page.getByTestId('trashed-file-missing')).toContainText(
+    'it stays there until the deleted video leaves the trash',
+  );
+  await page.goto('/#/trash');
+  await page
+    .getByTestId('trash-item')
+    .filter({ hasNot: page.getByTestId('trash-file-missing') })
+    .getByTestId('restore')
+    .click();
+  await expect(item).toContainText('until you empty the trash');
+
   const asked: string[] = [];
   page.on('dialog', (d) => {
     asked.push(d.message());

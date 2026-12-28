@@ -196,6 +196,8 @@ export interface TrashItem {
   fileMissing?: true;
   /** Then the item has no days left, and the backups keep the file until the trash is emptied (CLP-4.7). */
   untilEmptied?: true;
+  /** Its video is in the trash too: the item, and the file in the backups, go with that one (CLP-4.6). */
+  withDeletedVideo?: true;
 }
 
 export interface Settings {

@@ -272,7 +272,7 @@ for (const name of ['video.mp4', 'preview.mp4'])
   });
 
 for (const how of ['after 30 days', 'with "Empty now"'] as const)
-  it(`CLP-4.3, CLP-4.4: a locked file stays in the trash and doesn’t keep the other items there (${how})`, async () => {
+  it(`CLP-4.3, CLP-4.4, CLP-4.10: a locked file stays in the trash and doesn’t keep the other items there (${how})`, async () => {
     const h = await harness();
     const source_url = 'https://www.youtube.com/watch?v=abcdefghijk';
     const [stuck, other] = ['Locked', 'Other'].map((title) => {
@@ -300,7 +300,7 @@ for (const how of ['after 30 days', 'with "Empty now"'] as const)
     expect(existsSync(file)).toBe(false);
   });
 
-it('CLP-4.2, CLP-4.4: a deleted video whose file is locked stays in the trash whole, and Restore brings it back', async () => {
+it('CLP-4.2, CLP-4.4, CLP-4.10: a deleted video whose file is locked stays in the trash whole, and Restore brings it back', async () => {
   const h = await harness();
   const [stuck, other] = [local(h, 'Locked'), local(h, 'Other')];
   const { trash } = h.ctx.services;
@@ -322,4 +322,69 @@ it('CLP-4.2, CLP-4.4: a deleted video whose file is locked stays in the trash wh
   expect(trash.emptyNow()).toBe(1);
   expect(trash.list()).toEqual([]);
   expect(existsSync(h.ctx.paths.videoDir(stuck))).toBe(false);
+});
+
+for (const name of ['video.mp4', 'preview.mp4', 'thumb.jpg', 'video.json'])
+  it(`CLP-4.2, CLP-4.10: a deleted video with its ${name} locked stays in the trash with every file, and goes once it is unlocked`, async () => {
+    const h = await harness();
+    const id = local(h, 'Locked');
+    const { trash } = h.ctx.services;
+    const dir = h.ctx.paths.videoDir(id);
+    const item = trash.trashVideo(id, 'deleted');
+    const files = readdirSync(dir).sort();
+    expect(files).toEqual(expect.arrayContaining(['video.mp4', 'preview.mp4', 'thumb.jpg']));
+    writeFileSync(join(dir, name), name);
+    if (!files.includes(name)) files.push(name);
+    locked.file = join(dir, name);
+    expect(trash.emptyNow()).toBe(0);
+    expect(readdirSync(dir).sort()).toEqual(files.sort());
+    expect(readdirSync(h.ctx.paths.work)).toEqual([]);
+    // Restoring writes the video.json.
+    locked.file = null;
+    trash.restore(item);
+    expect(await h.api('GET', `/api/videos/${id}`)).toMatchObject({ kind: 'local' });
+    trash.trashVideo(id, 'deleted');
+    expect(trash.emptyNow()).toBe(1);
+    expect(existsSync(dir)).toBe(false);
+    expect(readdirSync(h.ctx.paths.work)).toEqual([]);
+  });
+
+for (const name of ['video.mp4', 'preview.mp4'])
+  it(`CLP-4.3, CLP-4.10: a file kept as a link with its ${name} locked stays whole after 30 days, and goes once it is unlocked`, async () => {
+    const h = await harness();
+    const id = local(h, 'Kept');
+    h.ctx.services.videos.patch(id, { source_url: 'https://www.youtube.com/watch?v=abcdefghijk' });
+    const { trash } = h.ctx.services;
+    const dir = h.ctx.paths.trashItemDir(trash.trashFile(id));
+    const thumb = h.ctx.paths.thumb(id);
+    h.ctx.db.run("UPDATE trash_items SET trashed_at = '2000-01-01T00:00:00.000Z'");
+    locked.file = join(dir, name);
+    expect(trash.purgeExpired()).toBe(0);
+    expect(readdirSync(dir).sort()).toEqual(['preview.mp4', 'video.mp4']);
+    expect(trash.list()[0]).not.toHaveProperty('fileMissing');
+    // The same when its video is deleted too: that one stays whole as well.
+    trash.trashVideo(id, 'deleted');
+    expect(trash.emptyNow()).toBe(0);
+    expect(existsSync(thumb)).toBe(true);
+    expect(readdirSync(dir).sort()).toEqual(['preview.mp4', 'video.mp4']);
+    locked.file = null;
+    expect(trash.emptyNow()).toBeGreaterThan(0);
+    expect(trash.list()).toEqual([]);
+    expect(existsSync(dir)).toBe(false);
+    expect(existsSync(thumb)).toBe(false);
+  });
+
+it('CLP-4.10: what an emptying cut short had moved goes back to an item still in the trash, and is deleted when the item is gone', async () => {
+  const h = await harness();
+  const id = local(h, 'Cut short');
+  const { trash } = h.ctx.services;
+  const item = trash.trashVideo(id, 'deleted');
+  const aside = (n: number) => join(h.ctx.paths.work, `purge-${n}`);
+  mkdirSync(join(aside(item), 'videos', id), { recursive: true });
+  renameSync(h.ctx.paths.videoFile(id), join(aside(item), 'videos', id, 'video.mp4'));
+  mkdirSync(join(aside(999), 'videos'), { recursive: true });
+  writeFileSync(join(aside(999), 'videos', 'x'), 'x');
+  expect(trash.purgeExpired()).toBe(0);
+  expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
+  expect(readdirSync(h.ctx.paths.work)).toEqual([]);
 });

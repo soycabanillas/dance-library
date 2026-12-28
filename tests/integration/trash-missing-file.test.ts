@@ -126,6 +126,21 @@ it('CLP-4.7, BAK-6.14: such an item stays after 30 days, and its file in the bac
   expect(onDrive(hasIt, id)).toBeNull();
 });
 
+it('CLP-4.6, CLP-4.7: the item of a deleted video says that its file stays in the backup until the video leaves the trash', async () => {
+  const { n, id, item, hasIt } = await withoutFile();
+  const video = n.ctx.services.trash.trashVideo(id, 'deleted');
+  const listed = async () => (await trash(n)).find((t) => t.id === item);
+  expect(await listed()).toMatchObject({ untilEmptied: true, withDeletedVideo: true });
+  // Its own 30 days don't count, only the video's.
+  age(n, item);
+  expect(n.ctx.services.trash.purgeExpired()).toBe(0);
+  await backup(n, hasIt);
+  expect(onDrive(hasIt, id)).toBe('video.mp4');
+  await n.api('POST', `/api/trash/${video}/restore`);
+  expect(await listed()).toMatchObject({ untilEmptied: true });
+  expect(await listed()).not.toHaveProperty('withDeletedVideo');
+});
+
 it('CLP-4.7: such an item goes with its video when that is deleted for good', async () => {
   const { n, id, hasIt } = await withoutFile();
   const video = n.ctx.services.trash.trashVideo(id, 'deleted');

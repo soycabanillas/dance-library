@@ -24,8 +24,8 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
 - "Keep as link only" that fails, for example over a file locked in Finder, no longer leaves an item without its file in
   the Trash (LNK-5).
-- An item that can't be deleted, for example because its file is locked in Finder, no longer keeps the others in the
-  Trash. It stays there until you unlock the file (CLP-4).
+- An item with a file that can't be deleted, for example one locked in Finder, no longer keeps the others in the Trash.
+  It stays there whole until you unlock the file (CLP-4).
 
 ## [1.7.2] - 2026-12-28
 

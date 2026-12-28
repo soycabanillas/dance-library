@@ -792,7 +792,8 @@ function Actions({
       {video.hasTrashedFile && !video.videoUrl && <p className="muted">{t('video.restoreFile')}</p>}
       {video.trashedFileMissing && (
         <p className="muted" data-testid="trashed-file-missing">
-          {t('video.trashedFileMissing')}
+          {t('video.trashedFileMissing')}{' '}
+          {t(video.deletedAt ? 'trash.untilVideoGone' : 'trash.untilEmptied')}
           {/* A clip's link is the whole original. */}
           {canDownload && !video.parentId && ` ${t('video.trashedFileDownload')}`}
         </p>
