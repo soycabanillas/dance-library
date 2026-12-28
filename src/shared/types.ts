@@ -190,6 +190,8 @@ export interface TrashItem {
   trashedAt: string;
   daysLeft: number;
   thumbUrl: string | null;
+  /** Its video has another file, or is getting one: it can't be restored until that one is out of the way (CLP-4.9). */
+  videoHasFile?: true;
 }
 
 export interface Settings {

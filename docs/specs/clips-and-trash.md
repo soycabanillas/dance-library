@@ -26,8 +26,12 @@
 - `CLP-4.1` The trash lists each item with its title, reason and days left (30 − whole days since trashed, minimum
   0).
 - `CLP-4.2` **Restore** brings the item back (a video returns to the library; a file returns next to its video and
-  the video becomes local again).
+  the video becomes local again). When the video has a file already: CLP-4.9.
 - `CLP-4.3` Items older than 30 days are deleted for good automatically (checked at start and every hour).
 - `CLP-4.4` "Empty now" deletes all trash items for good after confirmation.
 - `CLP-4.5` Deleting a video (single or bulk) moves it to the trash; it disappears from the grid, filters and practice
   list.
+- `CLP-4.9` A file in the trash whose video has another file, or is getting one (it waits, downloads or is being
+  processed), can't be restored: its item has no Restore button and says why, and that "Keep as link only" on the
+  video comes first. A phone that still shows the button changes nothing with it: the item, its file and the video's
+  file stay as they are. The item's days left count as usual. Once the video is a link only again, it has the button.

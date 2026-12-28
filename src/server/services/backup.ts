@@ -836,22 +836,12 @@ export function createBackupService(ctx: AppContext) {
         if (!file || ids.some((other) => other !== id && sameOnDrive(other, 'video.mp4', file)))
           continue;
         const path = ctx.paths.videoFile(id);
-        const partial = `${path}.partial`;
-        // The trash keeps its own until the restore has worked. `copyFolder` has listed this one as added. Whole or not
-        // at all: a cut-off copy would pass for the video's own file in the next restore.
-        try {
-          copyFileSync(
-            join(ctx.paths.trashItemDir(folder), 'video.mp4'),
-            partial,
-            constants.COPYFILE_FICLONE,
-          );
-          renameSync(partial, path);
-        } catch (err) {
-          rmSync(partial, { force: true });
-          ctx.log.warn(
-            { err: errorMessage(err), folder },
-            'restore: could not copy a file of the trash',
-          );
+        // The trash keeps its own until the restore has worked. `copyFolder` has listed this one as added. A file that
+        // can't be read isn't used; a copy that the Mac can't write is thrown, like the drive's (BAK-4.14). As a clone, so
+        // that it needs no room of its own.
+        const from = join(ctx.paths.trashItemDir(folder), 'video.mp4');
+        if (!copyFromDrive(from, path, () => true, constants.COPYFILE_FICLONE)) {
+          ctx.log.warn({ folder }, "restore: a file of the trash can't be read, so it isn't used");
           continue;
         }
         usedFolders.push(folder);
@@ -956,6 +946,12 @@ export function createBackupService(ctx: AppContext) {
           // The other one is the newest.
           new Date(Date.parse(later.trashed_at) - 1).toISOString(),
         );
+        // Once it is put back, the next backup writes it over the copy that the drive can't read (BAK-4.13).
+        for (const f of ['video.mp4', 'preview.mp4']) {
+          const file = join(ctx.paths.trashItemDir(folder), f);
+          if (existsSync(file) && badOnDrive.some((b) => b.id === videoId && b.file === f))
+            badOnDrive.push({ id: videoId, file: f, path: file });
+        }
       }
     };
     /**

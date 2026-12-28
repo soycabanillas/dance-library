@@ -246,6 +246,8 @@ export const es: Record<MessageKey, string> = {
   'trash.reason.deleted': 'Eliminado',
   'trash.reason.clipped': 'Cortado en clips',
   'trash.reason.link-only': 'Se dejó solo el enlace (archivo de vídeo)',
+  'trash.videoHasFile':
+    'El vídeo tiene otro archivo, o está a punto de tenerlo. Para restaurar este, elige antes «Dejar solo el enlace» en el vídeo.',
   'trash.help': 'Los elementos se eliminan para siempre a los 30 días.',
 
   'cats.title': 'Categorías',

@@ -44,15 +44,27 @@ export function TrashPage() {
                 <div className="muted" style={{ fontSize: '0.85rem' }}>
                   {t(reasonKey(item.reason))} · {formatBytes(item.size)}
                 </div>
+                {item.videoHasFile && (
+                  <div
+                    className="muted"
+                    style={{ fontSize: '0.85rem' }}
+                    data-testid="trash-video-has-file"
+                  >
+                    {t('trash.videoHasFile')}
+                  </div>
+                )}
               </span>
               <span data-testid="days-left">{t('trash.daysLeft', { days: item.daysLeft })}</span>
-              <button
-                type="button"
-                onClick={() => void api.restore(item.id).then(reload)}
-                data-testid="restore"
-              >
-                {t('trash.restore')}
-              </button>
+              {!item.videoHasFile && (
+                <button
+                  type="button"
+                  // Refused when the video got a file since the page loaded: the list then says so.
+                  onClick={() => void api.restore(item.id).then(reload, reload)}
+                  data-testid="restore"
+                >
+                  {t('trash.restore')}
+                </button>
+              )}
             </li>
           ))}
         </ul>

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { TrashItem, VideoPage } from '../../src/shared/types.ts';
-import { importIntoInbox, unique, waitForQueue } from './helpers.ts';
+import { addLinks, importIntoInbox, unique, waitForQueue } from './helpers.ts';
 
 const setTime = (page: Page, t: number) =>
   page.getByTestId('player-video').evaluate((v: HTMLVideoElement, to) => {
@@ -104,6 +104,31 @@ test('CLP-4: delete a video, find it in the trash, restore it; empty the trash',
   await expect(page.getByTestId('trash-item')).toHaveCount(0);
   expect(((await (await request.get('/api/trash')).json()) as TrashItem[]).length).toBe(0);
   expect((await request.get(`/api/videos/${id}`)).status()).toBe(404);
+});
+
+test('CLP-4.9: a file in the trash whose video has another file says why it cannot be restored', async ({
+  page,
+  request,
+}) => {
+  const [id] = await addLinks(request, ['https://www.youtube.com/watch?v=trashsecond'], 'download');
+  expect((await request.post(`/api/videos/${id}/keep-link-only`)).ok()).toBe(true);
+  expect((await request.post(`/api/videos/${id}/download`)).ok()).toBe(true);
+  await waitForQueue(request);
+  await page.goto('/#/trash');
+  const item = page
+    .getByTestId('trash-item')
+    .filter({ has: page.getByTestId('trash-video-has-file') });
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText('first choose “Keep as link only” on the video');
+  await expect(item.getByTestId('days-left')).toBeVisible();
+  await expect(item.getByTestId('restore')).toHaveCount(0);
+  // Kept as a link only again, both can be restored.
+  expect((await request.post(`/api/videos/${id}/keep-link-only`)).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByTestId('trash-item')).toHaveCount(2);
+  await expect(item).toHaveCount(0);
+  await expect(page.getByTestId('restore')).toHaveCount(2);
+  await request.delete('/api/trash');
 });
 
 test('CLP-4: the video page keeps still while the video loads, so "Move to trash" is not missed', async ({

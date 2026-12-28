@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sourceUrlAt } from '../../src/shared/source-url.ts';
@@ -147,6 +147,47 @@ describe('switching between link and download', () => {
     const back = await detail(id);
     expect(back).toMatchObject({ kind: 'local', status: 'ready', hasTrashedFile: false });
     expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
+  });
+
+  it('CLP-4.9: a file in the trash whose video was downloaded again is never restored over it, nor deleted', async () => {
+    const id = await addOne('https://www.youtube.com/watch?v=chapter0016', 'download');
+    await h.api('POST', `/api/videos/${id}/keep-link-only`);
+    const items = () => h.api<TrashItem[]>('GET', '/api/trash');
+    const [item] = await items();
+    expect(item!.videoHasFile).toBeUndefined();
+    const old = join(h.ctx.paths.trashItemDir(item!.id), 'video.mp4');
+    writeFileSync(old, 'the older file');
+    await h.api('POST', `/api/videos/${id}/download`);
+    // Another file is on its way: it would replace the restored one.
+    for (const status of ['pending', 'downloading', 'processing'] as const) {
+      h.ctx.services.videos.patch(id, { status });
+      expect(await items()).toMatchObject([{ id: item!.id, videoHasFile: true }]);
+      await h.api('POST', `/api/trash/${item!.id}/restore`, undefined, 409);
+      expect(readFileSync(old, 'utf8')).toBe('the older file');
+      expect(existsSync(h.ctx.paths.videoFile(id))).toBe(false);
+    }
+    await h.drain();
+    expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready' });
+    const newer = readFileSync(h.ctx.paths.videoFile(id));
+    expect(await items()).toMatchObject([
+      { id: item!.id, videoHasFile: true, daysLeft: item!.daysLeft },
+    ]);
+    await h.api('POST', `/api/trash/${item!.id}/restore`, undefined, 409);
+    expect(await items()).toHaveLength(1);
+    expect(readFileSync(old, 'utf8')).toBe('the older file');
+    expect(readFileSync(h.ctx.paths.videoFile(id)).equals(newer)).toBe(true);
+    // As a link only again, the older file can be restored, and the newer one stays in the trash.
+    await h.api('POST', `/api/videos/${id}/keep-link-only`);
+    const both = await items();
+    expect(both.map((t) => t.videoHasFile)).toEqual([undefined, undefined]);
+    await h.api('POST', `/api/trash/${item!.id}/restore`);
+    expect(readFileSync(h.ctx.paths.videoFile(id), 'utf8')).toBe('the older file');
+    const [left, ...none] = await items();
+    expect(none).toEqual([]);
+    expect(left).toMatchObject({ videoId: id, videoHasFile: true });
+    expect(readFileSync(join(h.ctx.paths.trashItemDir(left!.id), 'video.mp4')).equals(newer)).toBe(
+      true,
+    );
   });
 
   it('LNK-5.3: Keep as link only moves the preview to the trash too', async () => {

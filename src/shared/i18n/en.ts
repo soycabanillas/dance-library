@@ -241,6 +241,8 @@ export const en = {
   'trash.reason.deleted': 'Deleted',
   'trash.reason.clipped': 'Cut into clips',
   'trash.reason.link-only': 'Kept as link only (video file)',
+  'trash.videoHasFile':
+    'The video has another file, or is getting one. To restore this one, first choose “Keep as link only” on the video.',
   'trash.help': 'Items are deleted for good after 30 days.',
 
   'cats.title': 'Categories',

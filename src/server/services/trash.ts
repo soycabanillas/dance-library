@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from
 import { join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { daysLeft, isExpired } from '../domain/trash.ts';
-import { badRequest, notFound } from '../errors.ts';
+import { badRequest, conflict, notFound } from '../errors.ts';
 import { FILE_NOT_RESTORED, type TrashItem } from '../../shared/types.ts';
 import { mediaUrls, type VideoRow } from './video-rows.ts';
 
@@ -15,6 +15,14 @@ interface TrashRow {
   reason: string;
   size: number;
   trashed_at: string;
+}
+
+/** Restoring another file would delete one of the two: the one it has, or this one when the other arrives (CLP-4.9). */
+function hasOrGetsFile(v: VideoRow | undefined): boolean {
+  return (
+    v !== undefined &&
+    (Boolean(v.has_file) || ['pending', 'downloading', 'processing'].includes(v.status))
+  );
 }
 
 export function createTrashService(ctx: AppContext) {
@@ -154,6 +162,7 @@ export function createTrashService(ctx: AppContext) {
             trashedAt: r.trashed_at,
             daysLeft: daysLeft(r.trashed_at, n),
             thumbUrl: v ? mediaUrls(v).thumbUrl : null,
+            ...(r.kind === 'file' && hasOrGetsFile(v) ? { videoHasFile: true as const } : {}),
           };
         });
     },
@@ -167,6 +176,10 @@ export function createTrashService(ctx: AppContext) {
         return;
       }
       const v = ctx.services.videos.get(item.video_id);
+      if (hasOrGetsFile(v))
+        throw conflict(
+          'The video has another file, or is getting one: keep it as a link only first',
+        );
       const dir = ctx.paths.trashItemDir(item.id);
       if (v && !v.has_file) moveAll(dir, ctx.paths.videoDir(item.video_id));
       // Restores before 1.5.0 put it in the video's own folder.

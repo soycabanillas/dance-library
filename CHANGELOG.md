@@ -3,7 +3,13 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
-## [1.7.2] - 2026-12-28
+## [1.8.0] - 2026-12-28
+
+### Changed
+
+- Restoring a file from the Trash never deletes another one. When its video has another file, or is getting one, the
+  item has no Restore button and says to choose "Keep as link only" on the video first. Until now Restore deleted the
+  file in the Trash for good, without a word (CLP-4).
 
 ### Fixed
 

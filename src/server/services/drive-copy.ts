@@ -45,13 +45,18 @@ function copyInParts(src: string, dest: string): boolean {
 /**
  * Copies a file from the backup drive, in two tries. False when only this file can't be read: the drive still answers
  * after each try (`answers`). Throws when it doesn't, or when the copy can't be written. The copy takes its place in one
- * step, so a file that was already there is replaced by a whole one or stays as it was.
+ * step, so a file that was already there is replaced by a whole one or stays as it was. `mode` is `copyFileSync`'s.
  */
-export function copyFromDrive(src: string, dest: string, answers: () => boolean): boolean {
+export function copyFromDrive(
+  src: string,
+  dest: string,
+  answers: () => boolean,
+  mode = 0,
+): boolean {
   const tmp = `${dest}.partial`;
   try {
     try {
-      copyFileSync(src, tmp);
+      copyFileSync(src, tmp, mode);
     } catch (e) {
       if (!answers()) throw e;
       if (!copyInParts(src, tmp)) {

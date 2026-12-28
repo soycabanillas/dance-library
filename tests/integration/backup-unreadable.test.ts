@@ -1042,7 +1042,7 @@ describe('the next backups', () => {
     n.ctx.services.trash.restore(entry!.id);
     expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('downloaded later');
     expect(readFileSync(original, 'utf8')).toBe('video.mp4');
-    // The original can be put back too, once the later one is in the trash again.
+    // The original can be put back too, once the later one is in the trash again: then it's the drive's copy.
     n.ctx.services.trash.trashFile(id);
     n.ctx.services.trash.restore(item);
     expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
@@ -1116,7 +1116,23 @@ describe('the next backups', () => {
       expect(readFileSync(bad, 'utf8')).toBe('downloaded again');
     });
 
-  it('BAK-4.13, BAK-4.14: a file in the trash of this Mac that cannot be read does not stop the restore', async () => {
+  it('BAK-4.13: the older of two files goes over the copy the drive cannot read, once it is put back', async () => {
+    const { id, path, item } = await backedUpInTrash();
+    const bad = inBackup(path, id, 'video.mp4');
+    utimesSync(bad, 1_750_000_000, 1_750_000_000);
+    unreadable(bad);
+    rmSync(join(root(path), 'library.sqlite'));
+    const n = await harness();
+    inTrashFolder(n, item, 'video.mp4', 1_750_000_000);
+    mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+    writeFileSync(n.ctx.paths.videoFile(id), 'downloaded later');
+    await restore(n, path);
+    n.ctx.services.trash.restore(item);
+    await backup(n, path);
+    expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
+  });
+
+  it('BAK-4.13: a file in the trash of this Mac that cannot be read does not stop the restore', async () => {
     const h = await harness();
     const id = local(h, 'Here');
     local(h, 'Fine');
