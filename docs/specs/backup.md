@@ -9,8 +9,7 @@
   itself.
 - `BAK-1.3` While it stays plugged in, a new backup starts when the last one is older than 24 hours.
 - `BAK-1.4` "Back up now" starts a backup right away (refused if the drive is missing or a backup is running).
-- Note: when the drive already holds a backup, BAK-6.6 to BAK-6.10 decide first whether any backup may start. After a
-  restore, BAK-4.21 can make one wait.
+- Note: when the drive already holds a backup, BAK-6.6 to BAK-6.10 decide first whether any backup may start.
 
 ### BAK-2 — Incremental
 
@@ -50,7 +49,8 @@
   backup there runs normally and writes the new ID (unless that backup is newer by then, BAK-6.12). The library that
   made that backup (the old Mac) is then refused there (BAK-6.7), also when the restore used the `video.json` files.
 - `BAK-4.8` A restore doesn't bring back the backup drive: the one chosen in this library before restoring stays
-  chosen; if there was none, none is, and no backup starts until I choose one.
+  chosen; if there was none, none is, and no backup starts until I choose one. Not after a restore that couldn't read an
+  older file (BAK-4.21).
 - `BAK-4.9` Backups made by earlier versions, without a library ID, still restore; and a backup with one keeps
   `formatVersion` 1, so the previous release can restore it.
 - `BAK-4.10` A video folder that the backup's database doesn't know (BAK-6.4) isn't restored, and stays in the backup.
@@ -104,8 +104,7 @@
   after it, **when** only the library's database was lost and I restore from the backup's database, **then** the newer
   file is the video's and plays, and the older one stays in the trash (CLP-4.9). The next backup copies the newer one,
   like any changed file. When the drive can't read the older one and it isn't on this Mac either, the restore says so,
-  apart from the files of BAK-4.15, and that the next backup replaces it on the drive. After such a restore, no backup to
-  that drive starts by itself for 24 hours, also when I plug it in again; "Back up now" still works.
+  apart from the files of BAK-4.15, and that the next backup replaces it on the drive. After such a restore no backup drive is chosen, so no backup starts until I choose one.
 
 ### BAK-5 — Last backup and warning
 

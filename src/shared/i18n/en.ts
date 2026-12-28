@@ -337,7 +337,7 @@ export const en = {
     'If a video lost its file and has a link, open its page and download it again. Missing thumbnails and previews are made again from the video.',
   'settings.olderNotCopied': "The drive couldn't read an older file of these videos.",
   'settings.olderNotCopiedHelp':
-    'They have a newer one, which replaces it on the drive at the next backup. Automatic backups to this drive wait 24 hours. If you want to try to save the older one, copy it from the drive before then.',
+    "They have a newer one, which replaces it on the drive at the next backup. That's why no backup drive is chosen now. If you want to try to save the older one, copy it from the drive first. Then choose your backup drive again.",
 
   'header.backupWarning': 'No backup in 7 days',
 

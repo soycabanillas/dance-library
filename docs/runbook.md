@@ -301,7 +301,7 @@ Skill: `/dl-restore-library`. Claude asks before replacing anything, and copies 
   file shows "Error": if it has a link, download it again from its page. If it came from the Inbox or a phone, put its
   original in the Inbox or upload it again: it goes back into that video. On the Inbox page, an original whose file is
   still in `Originals/` has the button "Use this file". The file stays in the backup, and a later restore tries it
-  again. Except the older file of a video that has a newer one: Settings lists it apart, and the next backup replaces it. Backups to that drive then wait 24 hours, so that you can copy it from there first; "Back up now" doesn't wait. If the drive was unplugged, or fails to read a `video.json` that is needed, the restore fails and the library
+  again. Except the older file of a video that has a newer one: Settings lists it apart, and the next backup replaces it. So no backup drive is chosen after such a restore: copy that file from the drive first if you want it, then choose the drive again. If the drive was unplugged, or fails to read a `video.json` that is needed, the restore fails and the library
   stays empty: try again.
 - **Undo a deploy's database changes:** `/dl-rollback` uses the copy made before the deploy.
 - **A new Mac:** Homebrew tools, `gh repo clone`, `sh scripts/setup-clone.sh`, `npm ci`, **restore the library first**,
