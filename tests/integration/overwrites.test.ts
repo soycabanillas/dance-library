@@ -308,10 +308,7 @@ describe('a restore after only the library’s database was lost', () => {
     for (const f of ['video.mp4', 'preview.mp4']) chmodSync(inBackup(path, id, f), 0o000);
     const said = await restore(n, path);
     // Apart from the files that stay in the backup: the next one replaces these.
-    expect(said.olderNotCopied).toMatchObject([
-      { id, file: 'video.mp4' },
-      { id, file: 'preview.mp4' },
-    ]);
+    expect(said.olderNotCopied).toMatchObject([{ id, file: 'video.mp4' }]);
     expect(said).not.toHaveProperty('notCopied');
     expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
     expect(mine(n, id)).toBe('the newer');
@@ -332,23 +329,42 @@ describe('a restore after only the library’s database was lost', () => {
     expect(inTrash(n, item)).toBe('older');
   });
 
-  for (const unreadable of [true, false])
-    it(`BAK-4.21, BAK-4.8: after a restore, ${unreadable ? 'no backup starts until I choose a drive when it could not read the older file' : 'the drive stays chosen when it could read the older file'}`, async () => {
-      const { n, id, path } = await downloadedAfter({ trashHere: false });
+  const backupStatus = (h: Harness) => h.api<BackupStatus>('GET', '/api/backup');
+
+  it('BAK-4.21, BAK-4.8: after a restore that could not read the older file, no backup starts until I choose a drive, and Settings says it until then', async () => {
+    const { n, id, path } = await downloadedAfter({ trashHere: false });
+    await n.api('PUT', '/api/backup/target', { path });
+    chmodSync(inBackup(path, id), 0o000);
+    const { olderNotCopied } = await restore(n, path);
+    const notice = [{ id, title: 'older', file: 'video.mp4' }];
+    expect(olderNotCopied).toEqual(notice);
+    const tick = () => n.ctx.services.backup.tick();
+    // Any page that asks later gets it too.
+    expect(await backupStatus(n)).toMatchObject({ backupPath: null, olderNotCopied: notice });
+    expect(await tick()).toBe(false);
+    await n.api('POST', '/api/backup/run', undefined, 400);
+    await n.api('PUT', '/api/backup/target', { path: null });
+    await n.api('PUT', '/api/backup/target', { path: join(path, 'not there') }, 400);
+    expect(await backupStatus(n)).toMatchObject({ backupPath: null, olderNotCopied: notice });
+    expect(statSync(inBackup(path, id)).mode & 0o777).toBe(0);
+    await n.api('PUT', '/api/backup/target', { path });
+    expect(await backupStatus(n)).not.toHaveProperty('olderNotCopied');
+    expect(await tick()).toBe(true);
+    expect(read(inBackup(path, id))).toBe('the newer');
+  });
+
+  for (const unread of ['nothing', 'its preview'])
+    it(`BAK-4.21, BAK-4.8: the drive stays chosen after a restore that could read the older file (it could not read ${unread})`, async () => {
+      const { n, id, item, path } = await downloadedAfter({ trashHere: false });
       await n.api('PUT', '/api/backup/target', { path });
-      if (unreadable) chmodSync(inBackup(path, id), 0o000);
-      expect(!!(await restore(n, path)).olderNotCopied).toBe(unreadable);
-      const chosen = async () => (await n.api<BackupStatus>('GET', '/api/backup')).backupPath;
-      expect(await chosen()).toBe(unreadable ? null : path);
-      const tick = () => n.ctx.services.backup.tick();
-      if (unreadable) {
-        expect(await tick()).toBe(false);
-        await n.api('POST', '/api/backup/run', undefined, 400);
-        expect(statSync(inBackup(path, id)).mode & 0o777).toBe(0);
-        await n.api('PUT', '/api/backup/target', { path });
-      }
-      expect(await tick()).toBe(true);
-      expect(read(inBackup(path, id))).toBe('the newer');
+      if (unread === 'its preview') chmodSync(inBackup(path, id, 'preview.mp4'), 0o000);
+      const said = await restore(n, path);
+      expect(said).toEqual({ count: 2, method: 'database' });
+      expect(inTrash(n, item)).toBe('older');
+      const status = await backupStatus(n);
+      expect(status.backupPath).toBe(path);
+      expect(status).not.toHaveProperty('olderNotCopied');
+      expect(await n.ctx.services.backup.tick()).toBe(true);
     });
 
   it('BAK-4.21: so does it with a backup of a version that did not know about missing files (before 1.5.0)', async () => {

@@ -302,6 +302,8 @@ export interface BackupStatus {
   } | null;
   warning: boolean;
   refused: BackupRefusal | null;
+  /** The restore's `olderNotCopied`, until a drive is chosen again: that is why none is (BAK-4.21). */
+  olderNotCopied?: NotCopiedFile[];
 }
 
 export interface Volume {

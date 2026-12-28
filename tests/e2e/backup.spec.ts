@@ -330,27 +330,27 @@ test('BAK-4.15, BAK-4.16, BAK-4.12: Settings names the files that the drive coul
   }
 });
 
-test('BAK-4.21: after a restore, Settings says which older files the drive could not read, apart from the others', async ({
+test('BAK-4.21: Settings says which older files a restore could not read, also when I come back to it', async ({
   page,
 }) => {
-  // The restore itself is tested in tests/integration/overwrites.test.ts.
-  await page.route('**/api/backup/restore', (r) =>
-    r.fulfill({
-      json: {
-        count: 1,
-        method: 'database',
-        olderNotCopied: [{ id: 'newer1', title: 'Downloaded again', file: 'video.mp4' }],
-      },
-    }),
-  );
-  await page.goto('/#/settings');
-  await page.getByTestId('restore-from').fill('/a/backup');
-  await page.getByTestId('restore-run').click();
+  // The restore itself, and that the notice ends with choosing a drive: tests/integration/overwrites.test.ts.
+  await page.route('**/api/backup', async (r) => {
+    const status = (await (await r.fetch()).json()) as BackupStatus;
+    const olderNotCopied = [{ id: 'newer1', title: 'Downloaded again', file: 'video.mp4' }];
+    await r.fulfill({ json: { ...status, backupPath: null, olderNotCopied } });
+  });
   const older = page.getByTestId('restore-older-not-copied');
-  await expect(older).toContainText("The drive couldn't read an older file of these videos.");
-  await expect(older.getByRole('listitem')).toHaveText('Downloaded again: videos/newer1/video.mp4');
-  await expect(older).toContainText('replaces it on the drive at the next backup');
-  await expect(older).toContainText('no backup drive is chosen now');
-  await expect(older).toContainText('copy it from the drive first');
-  await expect(page.getByTestId('restore-not-copied')).toHaveCount(0);
+  for (let visit = 0; visit < 2; visit++) {
+    await page.goto('/#/settings');
+    await expect(older).toContainText("The drive couldn't read an older file of these videos.");
+    await expect(older.getByRole('listitem')).toHaveText(
+      'Downloaded again: videos/newer1/video.mp4',
+    );
+    await expect(older).toContainText('replaces it on the drive at the next backup');
+    await expect(older).toContainText('no backup drive is chosen now');
+    await expect(older).toContainText('copy it from the drive first');
+    await expect(page.getByTestId('restore-not-copied')).toHaveCount(0);
+    await page.goto('/#/');
+    await expect(older).toHaveCount(0);
+  }
 });

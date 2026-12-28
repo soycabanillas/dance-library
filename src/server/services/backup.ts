@@ -721,7 +721,8 @@ export function createBackupService(ctx: AppContext) {
 
   /** The restore itself. When it fails, the library is as empty as before, without the files it had copied (BAK-4.11). */
   function restoreFrom(root: string, manifest: ManifestInfo, fat32: boolean): RestoreResult {
-    // The drive chosen here stays chosen, whatever the restored settings say (BAK-4.8).
+    // The drive chosen here stays chosen, whatever the restored settings say (BAK-4.8), unless the restore can't read an
+    // older file (BAK-4.21).
     const chosen = target();
     const before = identity();
     const videosDir = join(root, 'videos');
@@ -809,6 +810,7 @@ export function createBackupService(ctx: AppContext) {
         ),
       });
       settings().set('backupPath', chosen);
+      settings().set('library.olderNotCopied', []);
     };
     const manifestFile = join(root, 'backup-manifest.json');
     const said = readFileSync(manifestFile, 'utf8');
@@ -840,6 +842,8 @@ export function createBackupService(ctx: AppContext) {
       }
     /** The older files that the drive can't read. Their videos aren't missing a file, but the restore says it (BAK-4.21). */
     const olderNotCopied: Omit<NotCopiedFile, 'title'>[] = [];
+    const named = (files: Omit<NotCopiedFile, 'title'>[]) =>
+      files.map((f) => ({ ...f, title: ctx.services.videos.require(f.id).title }));
     /** The older file of those goes to its item, if it isn't there. */
     const olderToTrash = () => {
       for (const id of newer) {
@@ -852,7 +856,8 @@ export function createBackupService(ctx: AppContext) {
           if (!existsSync(src)) continue;
           // Then its item has no file on this Mac, and says so (CLP-4.6), or a new preview is made when it's put back.
           if (copyFromDrive(src, join(item.dir, f), answers)) continue;
-          olderNotCopied.push({ id, file: f });
+          // A new preview is made when the older file is put back, so losing it is no reason to stop the backups.
+          if (f === 'video.mp4') olderNotCopied.push({ id, file: f });
           ctx.log.warn(
             { file: `videos/${id}/${f}`, trashItem: item.id },
             "restore: the drive can't read this file of the trash; the video has a newer one",
@@ -1048,7 +1053,10 @@ export function createBackupService(ctx: AppContext) {
           leaveOthersFolders();
           olderToTrash();
           // The next backup replaces them on the drive, so none starts until I choose a drive again (BAK-4.21).
-          if (olderNotCopied.length > 0) settings().set('backupPath', null);
+          if (olderNotCopied.length > 0) {
+            settings().set('backupPath', null);
+            settings().set('library.olderNotCopied', named(olderNotCopied));
+          }
           useNewer();
           findTrashFolders();
           usesTrash();
@@ -1170,8 +1178,6 @@ export function createBackupService(ctx: AppContext) {
     }
     // Before the purge that ends the restore.
     ctx.services.trash.restartDays();
-    const named = (files: Omit<NotCopiedFile, 'title'>[]) =>
-      files.map((f) => ({ ...f, title: ctx.services.videos.require(f.id).title }));
     return {
       count: videoIds().size,
       method: inDatabase ? 'database' : 'sidecars',
@@ -1248,6 +1254,7 @@ export function createBackupService(ctx: AppContext) {
         ctx.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM videos WHERE deleted_at IS NULL')?.n ??
         0;
       const driveConnected = !!path && existsSync(path);
+      const olderNotCopied = settings().get('library.olderNotCopied');
       return {
         backupPath: path,
         driveConnected,
@@ -1267,6 +1274,7 @@ export function createBackupService(ctx: AppContext) {
           : null,
         warning: backupWarning(ok?.finished_at ?? null, videoCount, now()),
         refused: path && driveConnected && !running ? refusalOrNull(path) : null,
+        ...(olderNotCopied.length > 0 ? { olderNotCopied } : {}),
       };
     },
 
@@ -1280,6 +1288,7 @@ export function createBackupService(ctx: AppContext) {
         if (!existsSync(path)) throw badRequest('That folder or drive does not exist');
       }
       settings().set('backupPath', path);
+      if (path !== null) settings().set('library.olderNotCopied', []);
       wasConnected = false;
     },
 

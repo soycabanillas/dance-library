@@ -104,7 +104,7 @@
   after it, **when** only the library's database was lost and I restore from the backup's database, **then** the newer
   file is the video's and plays, and the older one stays in the trash (CLP-4.9). The next backup copies the newer one,
   like any changed file. When the drive can't read the older one and it isn't on this Mac either, the restore says so,
-  apart from the files of BAK-4.15, and that the next backup replaces it on the drive. After such a restore no backup drive is chosen, so no backup starts until I choose one.
+  apart from the files of BAK-4.15, and that the next backup replaces it on the drive. After such a restore no backup drive is chosen, so no backup starts until I choose one. Settings shows this until I choose a backup drive, also after I leave the page. A preview of it that can't be read doesn't count: the app makes a new one.
 
 ### BAK-5 — Last backup and warning
 
