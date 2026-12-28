@@ -16,7 +16,8 @@ environment does that for you, so a new session is one click.
   `~/Developer/DanceVideos`, turn on **Worktree**, **Create environment**.
 - **From the phone:** turn on **Remote Control** for the session (or by default in Settings › Code, "Use Remote
   Control from your phone and other devices"). In the Claude app, tap **Code** and pick the session: you can read,
-  answer Claude's questions and say "merge" from there. The Mac must be on, with Claude Desktop open.
+  answer Claude's questions and say "merge" from there. The Mac must be on, with Claude Desktop open. The deploy that
+  follows is a command you type on the Mac, so the new version waits until you're there.
 - **Notes:** the **Notes** button above the prompt box (or `/notes`) opens a notes pane for the session. Write an idea
   down while Claude works, then press **To prompt** to put it in the message box when you're ready; nothing in it
   is sent to Claude until you send it. `/notes some idea` saves one without opening the pane. The notes belong to the
@@ -160,9 +161,12 @@ GitHub refuses it if a commit was pushed after the check.
 
 ### After "merge"
 
-Claude merges, deploys, tags the version, checks the app's health and closes the issue, then tells you the version
-now running. Phones pick it up the next time you open the app (Diagnostics, in the menu, shows the version on each
-device). If something is wrong, `/dl-rollback`.
+Claude merges, then asks you to run `npm run deploy` in Terminal, in `~/Developer/DanceVideos` (a session of the desktop
+app can't run it there itself). It updates the app, checks its health, tags the version and closes the issue; a change
+without a new version is only pulled, and its issue stays open until the next release. Tell Claude when it ends (if it
+stops, paste everything from the first `✗`): it checks the result and tells you the version now running. Phones pick it up
+the next time you open the app (Diagnostics, in the menu, shows the version on each device). If something is wrong,
+`/dl-rollback`.
 
 ## 5. Reviewing a PR from the phone
 
@@ -221,7 +225,7 @@ Keep `max` effort for something a `high` attempt couldn't solve.
 
 - **Never skip a skill.** "Just change this quickly" without one skips the branch, the tests and the review.
 - **Never say "merge" without looking** at the PR: the checks, the review comments, what's left.
-- **Never merge on GitHub yourself:** Claude's deploy does the merge, the version tag and the health check.
+- **Never merge on GitHub yourself:** Claude merges only the commit that was reviewed, and the deploy follows from there.
 - **Never put personal data** in issues, prompts or screenshots: collection names, usernames, links to your saved
   posts, Tailscale names, emails.
 - **Never ask Claude to bypass a check:** no `--no-verify`, no force-push, no editing `main`, no deleting tests.

@@ -1,6 +1,6 @@
 ---
 name: dl-rollback
-description: Roll the Dance Library app running on this Mac back to the previous release (or a named older tag) when a new release misbehaves. Runs npm run rollback in the main checkout, asks the user before restoring or keeping the database when a migration was added, checks health and reports. Never changes main; the fix comes later as a new patch release. Use when the user says the new version is broken and wants to go back, or after a failed deploy.
+description: Roll the Dance Library app running on this Mac back to the previous release (or a named older tag) when a new release misbehaves. Has npm run rollback run in the main checkout (a desktop-app session asks the user to run it in Terminal), asks the user before restoring or keeping the database when a migration was added, checks health and reports. Never changes main; the fix comes later as a new patch release. Use when the user says the new version is broken and wants to go back, or after a failed deploy.
 ---
 
 # Roll back
@@ -12,8 +12,10 @@ do it when the user asks for it, or after a failed deploy with their OK.
 
 ## Steps
 
-1. Work in the main checkout (`~/Developer/DanceVideos`), as for `/dl-deploy`: a worktree session leaves its
-   worktree first (ExitWorktree, keep), or the user runs the commands in Terminal.
+1. Work in the main checkout (`~/Developer/DanceVideos`), as for `/dl-deploy`. A session of the Claude desktop app
+   can't leave its worktree: the user runs each `npm run rollback` command below in Terminal there and pastes what it
+   prints, and the session checks `curl -s http://localhost:4747/api/version` afterwards. A session that can leave its
+   worktree (ExitWorktree, keep) runs them itself.
 2. See the plan: `npm run rollback -- --dry-run` (or `--to v1.2.0` for an older release).
    **Going back to before 1.5.0:** ask the user first whether a restore ever listed files that the backup drive
    couldn't read (BAK-4.15; `app.log` names them). That version's next backup, which starts by itself when the drive

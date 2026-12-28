@@ -13,7 +13,8 @@ project skills in `.claude/skills/`; `docs/runbook.md` is the same procedures wr
   - **Merge gate:** Claude builds and tests on a branch, opens a pull request (PR) and waits. Nothing is merged or
     deployed until you say **"merge"** in the chat.
 - **Claude** does the rest: branch, tests, code, PR, CI, an independent review of the PR by fresh reviewers
-  (`/dl-review`, § 6), and after your "merge": merge, deploy, tag, health check and closing the issue.
+  (`/dl-review`, § 6), and after your "merge": merge, deploy, tag, health check and closing the
+  issue. From the Claude desktop app, you run the deploy's one command in Terminal (§ 8).
 
 ## 2. Kinds of change
 
@@ -278,13 +279,14 @@ still fails is a question about the approach and not about one more fix, and wha
 ## 8. Deploy and rollback
 
 The running app is the login item `com.dancelibrary.app`, serving the main checkout on port 4747. Both scripts run
-only in the main checkout: a Claude session working in a worktree leaves it first (or asks you to run the command in
-Terminal).
+only in the main checkout. A session of the Claude desktop app can't leave its worktree, so it asks you to run the
+command in Terminal, in `~/Developer/DanceVideos`, and checks the result afterwards; a session that can leave its
+worktree runs it itself.
 
 - **Deploy** (`npm run deploy`, in the main checkout, after the merge):
   1. **Preflight:** on `main`, nothing uncommitted, equal to `origin/main`, CI green for that commit, the version
      not yet tagged and present in `CHANGELOG.md`. A merge that changes nothing the app runs (§ 2, note 2) ends here:
-     the checkout is up to date, nothing restarts, nothing is tagged.
+     the checkout is up to date, nothing restarts, nothing is tagged, and its issues stay open until the next release.
   2. **Database copy:** `sqlite3 .backup` of `library.sqlite` into `<library>/.deploy-backups/`, named with the old
      and new versions and the time. The last 5 are kept.
   3. `npm ci` if `package-lock.json` changed since the running release.

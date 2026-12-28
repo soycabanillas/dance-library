@@ -10,7 +10,9 @@ Runbook: docs/runbook.md › Clean up. Nothing here touches the app, the library
 ## Steps
 
 1. Run from the main checkout (`~/Developer/DanceVideos`), not from inside a worktree: a session isolated in a
-   worktree can't look at the others. Claude Desktop's own worktree clean-up is fine too.
+   worktree can't look at the others. A session of the Claude desktop app can't leave its worktree: it asks the user
+   to run the commands that touch other worktrees (`git -C <path> status`, `git worktree remove`) in Terminal, in
+   `~/Developer/DanceVideos`. Claude Desktop's own worktree clean-up is fine too.
 2. Gather:
    - `git worktree list` and, for each, `git -C <path> status --porcelain` (uncommitted work) and its branch;
    - PRs:
