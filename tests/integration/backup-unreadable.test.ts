@@ -979,6 +979,93 @@ describe('the next backups', () => {
         expect(readFileSync(n.ctx.paths.videoFile(v.id), 'utf8')).toBe(v.content);
     });
 
+  /** Puts a file in a folder of the trash of this Mac, as another item of the lost database left it. */
+  function inTrashFolder(h: Harness, n: number, content: string, time?: number): string {
+    const file = join(h.ctx.paths.trashItemDir(n), 'video.mp4');
+    mkdirSync(h.ctx.paths.trashItemDir(n), { recursive: true });
+    writeFileSync(file, content);
+    if (time) utimesSync(file, time, time);
+    return file;
+  }
+
+  for (const taken of ['the older one’s folder', 'both folders'] as const)
+    it(`BAK-6.3: of two files of a video in the trash, the newest stays the newest when ${taken} went to another video`, async () => {
+      const h = await harness();
+      const id = local(h, 'Twice', { source_url: URL });
+      local(h, 'Fine');
+      const older = h.ctx.services.trash.trashFile(id);
+      h.ctx.db.run("UPDATE trash_items SET trashed_at = '2026-01-01T00:00:00.000Z'");
+      downloadAgain(h, id);
+      h.ctx.services.videos.patch(id, { file_size: 'downloaded again'.length });
+      const path = drive(h);
+      await backup(h, path);
+      const newer = h.ctx.services.trash.trashFile(id);
+      const since = h.ctx.services.trash.list()[0]!.trashedAt;
+      await backup(h, path);
+      const n = await harness();
+      inTrashFolder(n, older, 'another video');
+      if (taken === 'both folders') inTrashFolder(n, newer, 'and another');
+      await restore(n, path);
+      const list = n.ctx.services.trash.list();
+      expect(list.map((t) => t.size)).toEqual(['downloaded again'.length, 9]);
+      const has = (item: number) => existsSync(join(n.ctx.paths.trashItemDir(item), 'video.mp4'));
+      expect(list.map((t) => has(t.id))).toEqual([true, false]);
+      expect(JSON.parse(readFileSync(n.ctx.paths.sidecar(id), 'utf8'))).toMatchObject({
+        trashedFile: { trashedAt: since },
+      });
+      n.ctx.services.trash.restore(list[0]!.id);
+      expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('downloaded again');
+    });
+
+  it('BAK-4.13: a file downloaded after the backup never goes over the one in the trash, when the drive cannot read its copy', async () => {
+    const { id, path, item } = await backedUpInTrash();
+    const bad = inBackup(path, id, 'video.mp4');
+    utimesSync(bad, 1_750_000_000, 1_750_000_000);
+    unreadable(bad);
+    rmSync(join(root(path), 'library.sqlite'));
+    const n = await harness();
+    const original = inTrashFolder(n, item, 'video.mp4', 1_750_000_000);
+    mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+    writeFileSync(n.ctx.paths.videoFile(id), 'downloaded later');
+    await restore(n, path);
+    expect(readFileSync(original, 'utf8')).toBe('video.mp4');
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('downloaded later');
+  });
+
+  it('BAK-6.3: an older item is not given the file its video had at the backup', async () => {
+    const h = await harness();
+    const id = local(h, 'Again', { source_url: URL });
+    local(h, 'Fine');
+    const older = h.ctx.services.trash.trashFile(id);
+    downloadAgain(h, id);
+    const path = drive(h);
+    await backup(h, path);
+    const bad = inBackup(path, id, 'video.mp4');
+    utimesSync(bad, 1_750_000_000, 1_750_000_000);
+    unreadable(bad);
+    // After that backup the trash was emptied, and the video kept as a link only again.
+    const n = await harness();
+    const current = inTrashFolder(n, 7, 'downloaded again', 1_750_000_000);
+    await restore(n, path);
+    expect(n.ctx.services.trash.list().map((t) => t.id)).toEqual([older]);
+    n.ctx.services.trash.emptyNow();
+    expect(readFileSync(current, 'utf8')).toBe('downloaded again');
+  });
+
+  it('BAK-4.13: a folder left in the trash that cannot be opened does not stop the restore', async () => {
+    const { id, path } = await backedUpInTrash();
+    const n = await harness();
+    inTrashFolder(n, 7, 'left');
+    const repair = unreadable(n.ctx.paths.trashItemDir(7));
+    try {
+      expect(await restore(n, path)).toEqual({ count: 2, method: 'database' });
+      expect(n.ctx.services.trash.list()).toMatchObject([{ videoId: id }]);
+    } finally {
+      repair();
+      chmodSync(n.ctx.paths.trashItemDir(7), 0o755);
+    }
+  });
+
   it('LNK-5.3: a file kept as link only never goes over one left in a trash folder that no item has', async () => {
     const h = await harness();
     const id = local(h, 'Kept', { source_url: URL });

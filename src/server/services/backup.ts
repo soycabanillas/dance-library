@@ -574,7 +574,8 @@ export function createBackupService(ctx: AppContext) {
   function trashedFile(id: string): { dir: string; size: number; missing: boolean } | null {
     const item = ctx.db.get<{ id: number; size: number; file_missing: number }>(
       `SELECT t.id, t.size, v.file_missing FROM trash_items t JOIN videos v ON v.id = t.video_id
-       WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' AND v.has_file = 0 ORDER BY t.id DESC LIMIT 1`,
+       WHERE t.video_id = ? AND t.kind = 'file' AND v.kind = 'linked' AND v.has_file = 0
+       ORDER BY t.trashed_at DESC, t.id DESC LIMIT 1`,
       id,
     );
     return item
@@ -791,26 +792,31 @@ export function createBackupService(ctx: AppContext) {
      * the item back would give to its video. And a rebuild from the video.json files doesn't know the numbers at all.
      */
     const matchTrashFolders = () => {
-      const items = ctx.db.all<{ id: number; video_id: string; size: number; missing: number }>(
-        `SELECT t.id, t.video_id, t.size, v.file_missing AS missing FROM trash_items t
-         JOIN videos v ON v.id = t.video_id WHERE t.kind = 'file' ORDER BY t.id DESC`,
+      const items = ctx.db.all<{ id: number; video_id: string; size: number; on_drive: number }>(
+        `SELECT t.id, t.video_id, t.size,
+           (v.kind = 'linked' AND v.has_file = 0 AND v.file_missing = 0) AS on_drive
+         FROM trash_items t JOIN videos v ON v.id = t.video_id
+         WHERE t.kind = 'file' ORDER BY t.trashed_at DESC, t.id DESC`,
       );
       const fileIn = (item: number) => {
-        const s = statSync(join(ctx.paths.trashItemDir(item), 'video.mp4'), {
-          throwIfNoEntry: false,
-        });
-        return s?.isFile() ? s : null;
+        try {
+          const s = statSync(join(ctx.paths.trashItemDir(item), 'video.mp4'));
+          return s.isFile() ? s : null;
+        } catch {
+          return null; // there's none, or the folder can't be opened
+        }
       };
       // Its size is all the database says of the file.
       const astray = items.filter((item) => fileIn(item.id)?.size !== item.size);
       const own = new Set(items.filter((item) => !astray.includes(item)).map((item) => item.id));
       const free = ctx.services.trash.folders().filter((n) => !own.has(n));
       // The drive's copy says which file is the video's, by its size and time, as for any backup (BAK-2.1). It has the
-      // newest one, unless the video is missing that one (BAK-6.14).
+      // newest one of a video kept as a link only, unless the video is missing that one (BAK-6.14). Of a video with a
+      // file, it has that file, not the one in the trash.
       const found = new Map<number, number>();
       for (const item of astray) {
         const newest = items.find((other) => other.video_id === item.video_id) === item;
-        if (!newest || item.missing) continue;
+        if (!newest || !item.on_drive) continue;
         const same = free.filter((n) => {
           const file = fileIn(n);
           return file !== null && sameOnDrive(item.video_id, 'video.mp4', file);
@@ -823,7 +829,7 @@ export function createBackupService(ctx: AppContext) {
       // could have.
       const claims = [...found.values()];
       const moved: { videoId: string; id: number; mine: number }[] = [];
-      for (const item of astray) {
+      for (const item of astray.toReversed()) {
         const mine = found.get(item.id);
         const only = mine !== undefined && claims.filter((n) => n === mine).length === 1;
         if (!only && !existsSync(ctx.paths.trashItemDir(item.id))) continue;
@@ -974,7 +980,9 @@ export function createBackupService(ctx: AppContext) {
     }
     for (const id of ids) {
       try {
-        backToTrash(id, foundInTrash.has(id));
+        // Not when the file in the video's folder is one that was here before: the drive couldn't read its own.
+        const copied = !badOnDrive.some((b) => b.id === id && b.path === ctx.paths.videoFile(id));
+        backToTrash(id, copied && foundInTrash.has(id));
       } catch (err) {
         // The library is restored. The file stays in the video's folder, where the Trash finds it too.
         ctx.log.warn(
