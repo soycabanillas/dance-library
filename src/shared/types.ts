@@ -198,6 +198,8 @@ export interface TrashItem {
   untilEmptied?: true;
   /** Its video is in the trash too: the item, and the file in the backups, go with that one (CLP-4.6). */
   withDeletedVideo?: true;
+  /** Its video has another file, or is getting one: it can't be restored until that one is out of the way (CLP-4.9). */
+  videoHasFile?: true;
 }
 
 export interface Settings {

@@ -119,7 +119,7 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **CLP-1** A clip editor where you mark **one or more parts** on the timeline, preview each one, and adjust it to the exact frame.
 - **CLP-2** Each part becomes a new video. It keeps the original's categories, tags, song, notes and source, and gets the title "Original title – part N" (editable). Markers inside a part move with it.
 - **CLP-3** The original goes to the **app's trash**. If it was in the practice list, its clips take its place there.
-- **CLP-4** _(changed in 1.8.0)_ The trash shows how many days are left for each item. You can restore items, and they're deleted for good after **30 days** (or when you press "Empty now"). Normal deletes also go to the trash. An item whose file is no longer on this Mac says so and can't be restored; it stays, and so does the file in the backup, until you press "Empty now" or the video has a file again; for a deleted video, until that video leaves the trash.
+- **CLP-4** _(changed in 1.8.0, 1.9.0)_ The trash shows how many days are left for each item. You can restore items, and they're deleted for good after **30 days** (or when you press "Empty now"). Restoring never deletes a file: one whose video has another file stays in the trash, which says so. Normal deletes also go to the trash. An item whose file is no longer on this Mac says so and can't be restored; it stays, and so does the file in the backup, until you press "Empty now" or the video has a file again; for a deleted video, until that video leaves the trash.
 
 ### 3.9 Backup and restore
 
@@ -282,6 +282,8 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **CLP-4** _(1.9.0)_: restoring the file of a video that I had downloaded again deleted that file for good, without a
+  word. Now it stays in the trash, which says why it can't be restored yet.
 - **CLP-4, BAK-4, BAK-6** _(1.8.0)_: an item in the trash whose file isn't on this Mac says so and has no Restore button.
   Until now Restore took the item away and only marked the video as missing its file, and an older item without its file
   could keep in the backup a newer one that I then deleted for good. Such an item no longer leaves the trash after 30

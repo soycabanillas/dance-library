@@ -171,6 +171,31 @@ test('CLP-4.4, CLP-4.6, CLP-4.7, CLP-4.8: a file in the trash that is not on thi
   await expect(page.getByTestId('trashed-file-missing')).toHaveCount(0);
 });
 
+test('CLP-4.9: a file in the trash whose video has another file says why it cannot be restored', async ({
+  page,
+  request,
+}) => {
+  const [id] = await addLinks(request, ['https://www.youtube.com/watch?v=trashsecond'], 'download');
+  expect((await request.post(`/api/videos/${id}/keep-link-only`)).ok()).toBe(true);
+  expect((await request.post(`/api/videos/${id}/download`)).ok()).toBe(true);
+  await waitForQueue(request);
+  await page.goto('/#/trash');
+  const item = page
+    .getByTestId('trash-item')
+    .filter({ has: page.getByTestId('trash-video-has-file') });
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText('first choose “Keep as link only” on the video');
+  await expect(item.getByTestId('days-left')).toBeVisible();
+  await expect(item.getByTestId('restore')).toHaveCount(0);
+  // Kept as a link only again, both can be restored.
+  expect((await request.post(`/api/videos/${id}/keep-link-only`)).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByTestId('trash-item')).toHaveCount(2);
+  await expect(item).toHaveCount(0);
+  await expect(page.getByTestId('restore')).toHaveCount(2);
+  expect((await request.post('/api/trash/empty')).ok()).toBe(true);
+});
+
 test('CLP-4: the video page keeps still while the video loads, so "Move to trash" is not missed', async ({
   page,
   request,
