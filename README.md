@@ -144,8 +144,8 @@ only.
 The running version is in Diagnostics (on the Mac and on each phone) and at
 <http://localhost:4747/api/version>; `CHANGELOG.md` says what changed in each one. Changes are made with Claude in
 Claude Desktop, following [docs/process.md](docs/process.md): you approve the spec of a feature, then say "merge" on
-its pull request, and Claude deploys it (`npm run deploy`: a database copy, the restart, health checks and a version
-tag). [docs/runbook.md](docs/runbook.md) lists every procedure, from a new feature to a rollback or a new Mac.
+its pull request; Claude merges it and has you run the deploy in Terminal (`npm run deploy`: a database copy, the
+restart, health checks and a version tag). [docs/runbook.md](docs/runbook.md) lists every procedure, from a new feature to a rollback or a new Mac.
 
 ## Commands
 

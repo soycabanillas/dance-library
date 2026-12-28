@@ -134,9 +134,12 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
 1. Claude checks the PR is ready (`npm run check:pr`: CI green, the review covers its last commit, what's left
    is in an issue, the merge would close no issue), then squash-merges exactly that commit
    (`sh scripts/gh.sh pr merge … --match-head-commit`); Claude Code asks you to allow it.
-2. In the main checkout (`~/Developer/DanceVideos`), `npm run deploy`:
+2. Claude asks you to run `npm run deploy` in Terminal, in `~/Developer/DanceVideos` (a session of the desktop app can't
+   leave its worktree; one that can runs it itself). Tell Claude when it ends, or paste the line that starts with `✗`.
+   It does this:
    - **preflight:** on `main`, up to date with GitHub, CI green, the version not released yet, its changelog entry
-     present (a merge that changes only docs, tests or skills stops here: nothing to restart);
+     present (a merge that changes only docs, tests or skills stops here: nothing to restart, and its
+     issue stays open until the next release);
    - **database copy** into `<library>/.deploy-backups/` (the last 5 are kept);
    - `npm ci` if the dependencies changed, then the login item is rebuilt and restarted;
    - **health checks:** the app answers, shows the new version and commit, the phone files load, no errors in the
@@ -146,24 +149,22 @@ Skill: `/dl-deploy`. Only after you say "merge" for that PR.
    changed, or an earlier update failed), Claude checks the page for personal data and updates it. A problem there,
    such as an HTML comment in the guide or a link the page refuses (to a document that isn't there, or that the
    privacy check wouldn't let through), is reported and never undoes the deploy.
-4. What you see: Claude reports the version now running, and the guide page's link when it was updated. On the
+4. What you see: Claude checks and reports the version now running, and the guide page's link when it was updated. On the
    phones, the new version arrives the next time you open the app; Diagnostics (in the menu) shows the version on each
    device.
 5. If a health check fails, nothing is tagged and Claude offers to roll back. If the preflight fails (CI red, a
    change not on GitHub), Claude fixes the cause; it never skips a check.
 
-If Claude's session can't leave its worktree to run the deploy, it asks you to run `npm run deploy` in Terminal in
-`~/Developer/DanceVideos`.
-
 ### Roll back
 
-Skill: `/dl-rollback`. The new version misbehaves and you want the previous one back.
+Skill: `/dl-rollback`. The new version misbehaves and you want the previous one back. As for the deploy, a session of
+the desktop app asks you to run the commands in Terminal, in `~/Developer/DanceVideos`, and to paste what they print.
 
 1. `npm run rollback -- --dry-run` shows the plan: from which version to which, and whether a database change
    (migration) came with the new version.
 2. Before going back to a version before 1.5.0: if a restore listed files that the backup drive couldn't read, unplug that
    drive now and keep it unplugged until 1.5.0 or later runs again. The older version's next backup would delete them.
-3. No migration: Claude rolls back at once (`npm run rollback`). Nothing is lost.
+3. No migration: `npm run rollback` goes back at once. Nothing is lost.
 4. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
    before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current
    database keeps them.

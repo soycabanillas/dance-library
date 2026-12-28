@@ -160,9 +160,11 @@ GitHub refuses it if a commit was pushed after the check.
 
 ### After "merge"
 
-Claude merges, deploys, tags the version, checks the app's health and closes the issue, then tells you the version
-now running. Phones pick it up the next time you open the app (Diagnostics, in the menu, shows the version on each
-device). If something is wrong, `/dl-rollback`.
+Claude merges, then asks you to run `npm run deploy` in Terminal, in `~/Developer/DanceVideos` (a session of the desktop
+app can't run it there itself). It updates the app, checks its health, tags the version and closes the issue; a change
+without a new version is only pulled, and its issue stays open until the next release. Tell Claude when it ends: it
+checks the result and tells you the version now running. Phones pick it up the next time you open the app (Diagnostics,
+in the menu, shows the version on each device). If something is wrong, `/dl-rollback`.
 
 ## 5. Reviewing a PR from the phone
 
@@ -221,7 +223,7 @@ Keep `max` effort for something a `high` attempt couldn't solve.
 
 - **Never skip a skill.** "Just change this quickly" without one skips the branch, the tests and the review.
 - **Never say "merge" without looking** at the PR: the checks, the review comments, what's left.
-- **Never merge on GitHub yourself:** Claude's deploy does the merge, the version tag and the health check.
+- **Never merge on GitHub yourself:** Claude merges only the commit that was reviewed, and the deploy follows from there.
 - **Never put personal data** in issues, prompts or screenshots: collection names, usernames, links to your saved
   posts, Tailscale names, emails.
 - **Never ask Claude to bypass a check:** no `--no-verify`, no force-push, no editing `main`, no deleting tests.

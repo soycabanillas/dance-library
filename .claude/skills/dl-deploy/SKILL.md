@@ -1,6 +1,6 @@
 ---
 name: dl-deploy
-description: Merge an approved Dance Library PR and deploy it to the app running on this Mac, only after the user said "merge" in the chat for that PR. Squash-merges with gh, then in the main checkout runs npm run deploy (preflight, database copy, install and restart, health checks, version tag, closing the issue) and reports the new version. Use right after the user says "merge", or when they ask to deploy what is on main.
+description: Merge an approved Dance Library PR and deploy it to the app running on this Mac, only after the user said "merge" in the chat for that PR. Squash-merges with gh, has npm run deploy run in the main checkout (preflight, database copy, install and restart, health checks, version tag, closing the issue; a desktop-app session asks the user to run it in Terminal), checks the result and reports the new version. Use right after the user says "merge", or when they ask to deploy what is on main.
 ---
 
 # Deploy
@@ -24,15 +24,26 @@ library (`~/Movies/Dance Library`), and only through the scripts below.
 
 ## 2. Deploy from the main checkout
 
-- The deploy runs in the **main checkout** (`~/Developer/DanceVideos`), which the login item serves. A session
-  working in a worktree first leaves it (ExitWorktree, keeping the worktree) so its commands run there. If the
-  session can't leave it, ask the user to run the two commands below in Terminal in `~/Developer/DanceVideos`.
-- Only if `scripts/deploy.ts` isn't there yet (before the first 1.1.0 deploy): `git pull --ff-only`.
+The deploy runs in the **main checkout** (`~/Developer/DanceVideos`), which the login item serves; the script refuses
+to run in a worktree.
 
-```bash
-npm run deploy -- --dry-run
-npm run deploy
-```
+**A session of the Claude desktop app (the usual case)** can't leave its worktree, so the user runs the deploy:
+
+1. Ask the user to run `npm run deploy` in Terminal, in `~/Developer/DanceVideos`, and say what to expect:
+   - **with a new version:** it waits for CI if it's still running, restarts the app, checks its health and ends with
+     "Deployed vX.Y.Z";
+   - **without one:** it only pulls, and ends with "no restart, no tag".
+
+   If it stops with a line that starts with `✗`, they paste it here. Then stop until they say it ran.
+2. Check from the worktree, after `git fetch origin`:
+   - `git merge-base --is-ancestor <the merge's commit> main` succeeds: the main checkout pulled it (every worktree
+     shares its `main`; `sh scripts/gh.sh pr view <N> --json mergeCommit` names the commit);
+   - with a new version: `curl -s http://localhost:4747/api/version` shows that version and commit,
+     `git ls-remote --tags origin vX.Y.Z` lists the tag, and `sh scripts/gh.sh issue view <N> --json state` says
+     `CLOSED` for each issue the PR names after `Issue:`.
+
+**A session that can leave its worktree** (ExitWorktree, keeping it) runs `npm run deploy -- --dry-run` and then
+`npm run deploy` in the main checkout itself.
 
 What `npm run deploy` does (it stops at the first problem, before changing anything it can't undo):
 
@@ -47,12 +58,18 @@ What `npm run deploy` does (it stops at the first problem, before changing anyth
    the app log since the restart.
 6. **Tag** `vX.Y.Z` with the changelog section, push the tag, close the issues named `Issue: #N`.
 
+**A merge without a new version closes no issue:** the script ends before step 6. Its `Issue: #N` issues stay open
+until the next release, whose deploy closes the issues of every merge since the previous tag. Leave them open and tell
+the user.
+
 ## 3. The guide's private page
 
-After every merge, also one whose deploy ended at the preflight, check the page from the main checkout and update it
-when it's stale: the guide, `scripts/render-guide.ts`, `scripts/lib/markdown.ts` or `scripts/lib/repo-links.ts`
+After every merge, also one whose deploy ended at the preflight, check the page and update it when it's stale: the guide, `scripts/render-guide.ts`, `scripts/lib/markdown.ts` or `scripts/lib/repo-links.ts`
 changed since it was made, or an earlier update failed. This never blocks or undoes a deploy: if any step fails, or Claude's page tools
 (`claude-artifacts`) aren't available, say so in the report and go on.
+
+All of it works from a worktree, whose files must be the merged ones: with nothing uncommitted, `git fetch origin` and
+`git switch --detach origin/main`. The page's record is shared by every worktree.
 
 1. `node scripts/render-guide.ts --out <scratchpad>/working-with-claude.html`; it prints the source hash, the
    recorded page (`slug`) and `stale`. With `"stale":false`, stop here: the page is up to date. If it stops on an
@@ -68,9 +85,10 @@ changed since it was made, or an earlier update failed. This never blocks or und
 
 ## 4. Report
 
-- Success: tell the user the version and commit now running, the issue closed, and that phones pick it up the next
-  time they open the app (Diagnostics, in the menu, shows the version on each device). Offer `/dl-cleanup` for the
-  finished worktree.
+- Success, with a new version: tell the user the version and commit now running, the issue closed, and that
+  phones pick it up the next time they open the app (Diagnostics, in the menu, shows the version on each device).
+  Offer `/dl-cleanup` for the finished worktree.
+- Success, without one: the main checkout is up to date, the app didn't restart, and which issues stay open.
 - **Health checks failed:** nothing was tagged. Show the user what failed and offer `/dl-rollback`; it asks before
   touching the database.
 - **Preflight failed** (CI red, uncommitted files, behind or ahead of GitHub): fix the cause. Never force-push, never
