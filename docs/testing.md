@@ -54,8 +54,8 @@
 - **Service worker in E2E:** the built app registers `/sw.js` (OFF-1). Requests a service worker handles can't be
   intercepted with `page.route`, so `serviceWorkers: 'block'` is the default; `offline.spec.ts` sets `'allow'` and
   goes offline with `context.setOffline(true)` (the page and the worker both lose the network).
-  For a Mac that answers slowly, or a download that stops halfway, it opens the app through a small proxy in front
-  of the test server (`tests/e2e/slow-mac.ts`).
+  For a Mac that answers slowly, a download that stops halfway, or a Mac whose app isn't running, it opens the app
+  through a small proxy in front of the test server (`tests/e2e/slow-mac.ts`).
 - **The phone's offline code in unit tests:** `tests/unit/phone` runs `src/client/offline` and, in its `sw` folder, the
   service worker in Node, with stand-ins for Cache Storage, `localStorage` and `fetch` (`browser.ts`). Each of the two
   folders has its own `tsconfig.json`, because the page's DOM types and the worker's can't be mixed, and the root one

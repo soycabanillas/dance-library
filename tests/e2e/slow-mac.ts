@@ -1,5 +1,6 @@
-// A Mac that answers slowly: a small proxy in front of the test server. Playwright's `page.route` never sees the
-// requests a service worker makes, so the tests of slow answers and of a download under way open the app through this.
+// A Mac that answers slowly, or whose app isn't running: a small proxy in front of the test server. Playwright's
+// `page.route` never sees the requests a service worker makes, so the tests of slow answers, of a download under way
+// and of a stopped app open the app through this.
 import { createServer, request as ask } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
