@@ -3,6 +3,19 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.15.0] - 2026-12-29
+
+### Changed
+
+- A restore no longer replaces a video that you downloaded again after the backup, also when the backup's database is
+  damaged and the app uses the `video.json` files instead. The newer file stays the video's, and the older one goes to
+  the Trash (BAK-4).
+- After a restore from the backup's database, an item in the Trash only gets its own file, by its size. Another file of
+  the same video gets an item of its own, with 30 days. Until now the older item could take the newer file and stop
+  waiting for its own, and 30 days later a backup could delete that one from its drive, the only copy (BAK-4).
+- After restoring a backup made before 1.7.2, a video can show twice in the Trash, once with its file and once without.
+  No file is lost.
+
 ## [1.14.4] - 2026-12-29
 
 ### Fixed

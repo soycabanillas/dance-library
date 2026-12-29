@@ -1,6 +1,7 @@
 # 0017 — Whose file it is in the Trash, after a restore
 
-- **Status:** proposed · 2026-12-29 (BAK-4, CLP-4; issues #139, #142 and #144)
+- **Status:** accepted · 2026-12-29 (BAK-4, CLP-4; issues #139, #142 and #144). The sizes are built in 1.15.0; the list on
+  the Trash page comes in its own release (#142).
 
 ## Context
 
@@ -15,7 +16,7 @@ When the database is lost and a backup is restored, only a file's size and time 
 - **The app doesn't guess, and shows what it doesn't know.** A folder without an item is listed on the Trash page, and the
   user adds the file to the library or deletes it. The list is read from the disk each time and nothing about it is stored,
   so it can't go out of date: not after a rollback, nor with an older database.
-- **When a size doesn't match, both are kept.** A restored file of another size than its item's gets an item of its own.
+- **When a size doesn't match, both are kept.** A restored file goes to the item with its size, or gets an item of its own.
   It doesn't matter then if it was the size that was wrong, as in a backup made before 1.7.2: the video shows twice and
   nothing is lost.
 - **These files never go by themselves,** because each may be an only copy.

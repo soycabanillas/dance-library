@@ -407,13 +407,26 @@ export function createBackupService(ctx: AppContext) {
     }
   }
 
+  /** Since when the file of a video kept as a link only was in the trash, by its video.json; null when it wasn't. */
+  function trashedSince(sc: SidecarV1): string | null {
+    const since: unknown = sc.trashedFile?.trashedAt;
+    return sc.kind === 'linked' &&
+      sc.file === null &&
+      sc.fileMissing !== true &&
+      typeof since === 'string'
+      ? since
+      : null;
+  }
+
   /**
    * Fills the database from the video.json files of these videos, already in the library's folder (BAK-4.2). `lost`: the
-   * ones whose video.mp4 couldn't be copied. `sizeInBackup`: of a video.mp4 that didn't reach the library's folder.
+   * ones whose video.mp4 couldn't be copied. `newer`: the ones whose folder has a file downloaded after the backup, not the
+   * backup's (BAK-4.21). `sizeInBackup`: of a video.mp4 that didn't reach the library's folder.
    */
   function rebuildFromSidecars(
     ids: string[],
     lost: ReadonlySet<string>,
+    newer: ReadonlySet<string>,
     sizeInBackup: (id: string) => number,
   ): void {
     const db = ctx.db;
@@ -456,17 +469,13 @@ export function createBackupService(ctx: AppContext) {
       const dir = ctx.paths.videoDir(id);
       const sc: SidecarV1 | null = ctx.services.sidecars.read(dir, id);
       if (!sc) throw new Error(`The copy of videos/${id}/video.json can't be read`);
-      const inFolder = existsSync(join(dir, 'video.mp4'));
+      const inFolder = !newer.has(id) && existsSync(join(dir, 'video.mp4'));
       // Kept as a link only, and its video.json says that the file was in the trash when the backup was made (BAK-6.3).
       // A file next to a link's video.json isn't enough: the video may only have been missing it (BAK-4.18). The entry
       // is made without the file too, when the drive can't read it or never had it: emptying it is what gives the file
       // up, on this drive and on the others, and without it the file would stay in the backups for good.
-      const since: unknown = sc.trashedFile?.trashedAt;
-      const trashed =
-        sc.kind === 'linked' &&
-        sc.file === null &&
-        sc.fileMissing !== true &&
-        typeof since === 'string';
+      const since = trashedSince(sc);
+      const trashed = since !== null;
       const hasFile = inFolder && !trashed;
       alsoMissing.push(...missingIn(sc));
       const missing =
@@ -558,9 +567,7 @@ export function createBackupService(ctx: AppContext) {
             sc.id,
             sc.title,
             inFolder ? statSync(join(dir, 'video.mp4')).size : sizeInBackup(id),
-            typeof since === 'string' && !Number.isNaN(Date.parse(since))
-              ? since
-              : now().toISOString(),
+            Number.isNaN(Date.parse(since)) ? now().toISOString() : since,
           );
         }
       });
@@ -599,10 +606,11 @@ export function createBackupService(ctx: AppContext) {
   /**
    * The file of a video kept as a link only was in the trash when the backup was made, and goes back there: from the
    * video's own folder it would never leave the library nor its backups (BAK-6.3). Only once the restore has succeeded: the
-   * file may be one that was here before, which a restore that fails leaves alone (BAK-4.13).
+   * file may be one that was here before, which a restore that fails leaves alone (BAK-4.13). `item`: the one it belongs to,
+   * the newest one if not given.
    */
-  function backToTrash(id: string): void {
-    if (trashedFile(id)) ctx.services.trash.takeFromVideoFolder(id);
+  function backToTrash(id: string, item?: number): void {
+    if (trashedFile(id)) ctx.services.trash.takeFromVideoFolder(id, item);
   }
 
   /**
@@ -826,6 +834,14 @@ export function createBackupService(ctx: AppContext) {
      * that the backup's database has of the older one says it.
      */
     const newer = new Set<string>();
+    /** 0 when the drive never had the file, or can't even say what it is. */
+    const sizeOnDrive = (id: string): number => {
+      try {
+        return statSync(join(videosDir, id, 'video.mp4')).size;
+      } catch {
+        return 0;
+      }
+    };
     if (inDatabase)
       for (const [id, { item, size }] of trashedInDatabase(dbFile)) {
         const mine = ctx.paths.videoFile(id);
@@ -840,6 +856,18 @@ export function createBackupService(ctx: AppContext) {
           file.size === size;
         if (!same) newer.add(id);
       }
+    else
+      for (const id of ids) {
+        const mine = ctx.paths.videoFile(id);
+        const file = statSync(mine, { throwIfNoEntry: false });
+        const sc = file?.isFile() ? ctx.services.sidecars.read(join(videosDir, id), id) : null;
+        if (!sc || trashedSince(sc) === null) continue;
+        // A video.json doesn't say the older one's size. Without a copy on the drive, nothing tells which one this is.
+        const size = sizeOnDrive(id);
+        const same =
+          compare(mine, join(videosDir, id, 'video.mp4')) ?? (!size || file!.size === size);
+        if (!same) newer.add(id);
+      }
     /** The older files that the drive can't read. Their videos aren't missing a file, but the restore says it (BAK-4.21). */
     const olderNotCopied: Omit<NotCopiedFile, 'title'>[] = [];
     const named = (files: Omit<NotCopiedFile, 'title'>[]) =>
@@ -847,21 +875,32 @@ export function createBackupService(ctx: AppContext) {
     /** The older file of those goes to its item, if it isn't there. */
     const olderToTrash = () => {
       for (const id of newer) {
-        const item = trashedFile(id);
-        if (!item || existsSync(join(item.dir, 'video.mp4'))) continue;
-        adds(item.dir);
-        mkdirSync(item.dir, { recursive: true });
+        const newest = trashedFile(id);
+        if (!newest) continue;
+        const size = sizeOnDrive(id);
+        const item = size
+          ? ctx.services.trash.itemForFile(id, size)
+          : { id: newest.id, created: false };
+        const dir = ctx.paths.trashItemDir(item.id);
+        if (existsSync(join(dir, 'video.mp4'))) continue;
+        const hadFolder = existsSync(dir);
+        adds(dir);
+        mkdirSync(dir, { recursive: true });
         for (const f of ['video.mp4', 'preview.mp4']) {
           const src = join(videosDir, id, f);
           if (!existsSync(src)) continue;
-          // Then its item has no file on this Mac, and says so (CLP-4.6), or a new preview is made when it's put back.
-          if (copyFromDrive(src, join(item.dir, f), answers)) continue;
-          // A new preview is made when the older file is put back, so losing it is no reason to stop the backups.
-          if (f === 'video.mp4') olderNotCopied.push({ id, file: f });
+          if (copyFromDrive(src, join(dir, f), answers)) continue;
           ctx.log.warn(
             { file: `videos/${id}/${f}`, trashItem: item.id },
             "restore: the drive can't read this file of the trash; the video has a newer one",
           );
+          // A new preview is made when the older file is put back, so losing it is no reason to stop the backups.
+          if (f !== 'video.mp4') continue;
+          // Its item has no file on this Mac, and says so (CLP-4.6), unless `findTrashFolders` finds it.
+          olderNotCopied.push({ id, file: f });
+          if (!hadFolder) rmSync(dir, { recursive: true, force: true });
+          if (item.created) ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
+          break;
         }
       }
     };
@@ -953,7 +992,7 @@ export function createBackupService(ctx: AppContext) {
      */
     const findTrashFolders = () => {
       const unread = ids.filter((id) =>
-        notCopied.some((n) => n.id === id && n.file === 'video.mp4'),
+        [...notCopied, ...olderNotCopied].some((n) => n.id === id && n.file === 'video.mp4'),
       );
       const taken = new Set(
         ctx.db
@@ -987,6 +1026,8 @@ export function createBackupService(ctx: AppContext) {
           found.file.size,
           item.id,
         );
+        const older = olderNotCopied.findIndex((n) => n.id === id);
+        if (older >= 0) olderNotCopied.splice(older, 1);
       }
     };
     /**
@@ -1020,6 +1061,21 @@ export function createBackupService(ctx: AppContext) {
         }
       }
     };
+    /** By video, the item that the drive's file belongs to (BAK-4.22). It goes there once the restore has succeeded. */
+    const itemOf = new Map<string, number>();
+    const findItems = () => {
+      for (const id of ids) {
+        const file = statSync(ctx.paths.videoFile(id), { throwIfNoEntry: false });
+        if (file?.isFile() && trashedFile(id))
+          itemOf.set(id, ctx.services.trash.itemForFile(id, file.size).id);
+      }
+    };
+    /** The next backup replaces the older files on the drive, so none starts until I choose a drive again (BAK-4.21). */
+    const keepOlderOnDrive = () => {
+      if (olderNotCopied.length === 0) return;
+      settings().set('backupPath', null);
+      settings().set('library.olderNotCopied', named(olderNotCopied));
+    };
     /** Whether the drive's copy of a file is this one, as far as a backup can tell (BAK-2.1, BAK-2.4). */
     const sameOnDrive = (id: string, f: string, mine: { size: number; mtimeMs: number }) => {
       try {
@@ -1052,15 +1108,12 @@ export function createBackupService(ctx: AppContext) {
           ctx.db.run("DELETE FROM jobs WHERE status <> 'done'");
           leaveOthersFolders();
           olderToTrash();
-          // The next backup replaces them on the drive, so none starts until I choose a drive again (BAK-4.21).
-          if (olderNotCopied.length > 0) {
-            settings().set('backupPath', null);
-            settings().set('library.olderNotCopied', named(olderNotCopied));
-          }
-          useNewer();
           findTrashFolders();
+          keepOlderOnDrive();
+          useNewer();
           usesTrash();
           settleFiles(ids, notCopied, newer);
+          findItems();
           for (const v of ctx.db.all<{ id: string }>(
             "SELECT id FROM videos WHERE status IN ('pending', 'downloading') AND source_url IS NOT NULL",
           )) {
@@ -1076,21 +1129,13 @@ export function createBackupService(ctx: AppContext) {
         // replace the good one.
         ctx.db.tx(() => {
           becomeNewLibrary();
-          rebuildFromSidecars(
-            ids,
-            lost,
-            // 0 when the drive never had it, or can't even say what it is.
-            (id) => {
-              try {
-                return statSync(join(videosDir, id, 'video.mp4')).size;
-              } catch {
-                return 0;
-              }
-            },
-          );
+          rebuildFromSidecars(ids, lost, newer, sizeOnDrive);
+          olderToTrash();
           findTrashFolders();
+          keepOlderOnDrive();
+          useNewer();
           usesTrash();
-          settleFiles(ids, notCopied);
+          settleFiles(ids, notCopied, newer);
           // This database may be the one that deleted them for good, before the restore. Now they stay in the backup.
           for (const id of leftOut) ctx.db.run('DELETE FROM purged_videos WHERE video_id = ?', id);
           // Or that gave up a file which this backup still has (BAK-6.14). Only the two files that giving up removes.
@@ -1167,7 +1212,7 @@ export function createBackupService(ctx: AppContext) {
     }
     for (const id of ids) {
       try {
-        backToTrash(id);
+        backToTrash(id, itemOf.get(id));
       } catch (err) {
         // The library is restored. The file stays in the video's folder, where the Trash finds it too.
         ctx.log.warn(

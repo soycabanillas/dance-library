@@ -195,8 +195,7 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | ADD-7.1   | Later: #29: the words "Already in library" on the Inbox page (the API's flag is tested)                                                                         |
 | ADD-7.2   | Later: #29: the words "Already in library" in the Add result (the API's result is tested)                                                                       |
 | ADD-8.1   | Bug #27: a video added with a teacher or a collection's pre-fill (COL-7, COL-8) gets category values                                                            |
-| BAK-4.21  | In progress (claude/restore-trash-139-142-144-aa9709): the restore from the `video.json` files                                                                  |
-| BAK-4.22  | In progress (claude/restore-trash-139-142-144-aa9709): built in 1.15.0                                                                                          |
+| BAK-4.13  | Bug #139: a file put in the trash after the backup isn't used when the drive can't read it                                                                      |
 | BAK-5.1   | Bug #45: the header shows only the 7-day warning, not when the last backup ran                                                                                  |
 | BAK-6.3   | Bug #84: a file purged while 1.4.0 runs after a rollback stays on the other drives                                                                              |
 | BRW-1.1   | Later: #29: what the card draws (the API's fields are tested)                                                                                                   |
@@ -205,9 +204,6 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | CLP-1.1   | Bug #36: a frame-exact start or end is rounded to 0.1 s when its field loses focus; Later: #40: the editor's controls (cutting is tested)                       |
 | CLP-2.1   | Bug #35: a cut that stops part-way and runs again makes its finished parts twice                                                                                |
 | CLP-3.2   | Bug #35: the clips don't take a practice place set while the cut runs                                                                                           |
-| CLP-4.12  | In progress (claude/restore-trash-139-142-144-aa9709): built in 1.16.0                                                                                          |
-| CLP-4.13  | In progress (claude/restore-trash-139-142-144-aa9709): built in 1.16.0                                                                                          |
-| CLP-4.14  | In progress (claude/restore-trash-139-142-144-aa9709): built in 1.16.0                                                                                          |
 | COL-1.1   | Later: #53: the browser and profile fields in Settings (the setting and its default are tested)                                                                 |
 | COL-1.5   | By hand: `DL_LIVE_ACCOUNTS=1 npm run test:live` reads your real Chrome sign-in (other tests never read a browser)                                               |
 | COL-1.6   | By hand: the same live test shows the macOS prompt (tests never open the Keychain)                                                                              |
@@ -248,7 +244,6 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | LNK-2.1   | Bug #27: loops can be added only on a video with a player, so not on a linked one (the API is tested)                                                           |
 | LNK-3.1   | Later: #29: the new tab (that the source opens is tested)                                                                                                       |
 | LNK-4.1   | Later: #29: "Open original" on the video's page (the kept source link is tested)                                                                                |
-| LNK-5.8   | In progress (claude/restore-trash-139-142-144-aa9709): built in 1.17.0                                                                                          |
 | LNK-6.1   | Bug #27: the code also folds Facebook's extractors into `facebook:` and writes the extractor in lower case                                                      |
 | LNK-6.2   | Bug #23: a duplicate found only after resolving shows on the Queue page, untranslated and by ID                                                                 |
 | MAC-1.2   | By hand: after a real Mac restart, `npm run health` shows the login item running and the app answering                                                          |

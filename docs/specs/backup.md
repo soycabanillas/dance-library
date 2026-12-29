@@ -74,7 +74,7 @@
   still in the library's folder, because only the library's database was lost, is used instead and never removed; the
   app's log names the drive's bad copy, and the next backup writes it again. So is one in the trash of this Mac, when an
   item of the backup's trash has it: the app knows it by its size, or, when the item's number doesn't say which file it
-  is, by its size and time, and only when one file and one video fit. One that no item has is CLP-4.12's.
+  is, by its size and time, and only when one file and one video fit.
 - `BAK-4.14` It only counts as a file that can't be read if the drive still answers right after it: the backup's
   `backup-manifest.json` can be read and says the same as before. If it doesn't (the drive was unplugged), if the Mac
   can't write the copy (its disk is full), or if not one `video.mp4` of the backup can be copied, the restore fails and
@@ -113,7 +113,8 @@
   same video, of another size), **when** I restore from the backup's database, **then** the drive's file gets an item of
   its own in the trash, with 30 days from the restore, and the first item keeps its size and doesn't get that file. If
   its own file isn't on this Mac, it goes on waiting for it (CLP-4.7), and the next backups leave that file on the drive
-  that has it. An item whose size isn't known gets the drive's file.
+  that has it. An item whose size isn't known gets the drive's file. If another
+  item of that video has the size of the drive's file, and no file on this Mac, that item gets it.
 - Note: a backup made before 1.7.2 can have a wrong size for an item. The restore then shows the same video twice in the
   trash, once with its file and once without. No file is lost.
 

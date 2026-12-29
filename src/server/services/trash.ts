@@ -248,6 +248,32 @@ export function createTrashService(ctx: AppContext) {
     },
 
     /**
+     * The item that a file of a backup belongs to, for a video with its file in the trash (BAK-4.22): one with its size, or
+     * the newest one when that one's size isn't known. Another file of the video gets an item of its own, from now on.
+     */
+    itemForFile(videoId: string, size: number): { id: number; created: boolean } {
+      const items = ctx.db.all<TrashRow>(
+        "SELECT * FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY trashed_at DESC, id DESC",
+        videoId,
+      );
+      const hasFile = (t: TrashRow) => existsSync(join(ctx.paths.trashItemDir(t.id), 'video.mp4'));
+      const [newest] = items;
+      const own =
+        items.find((t) => t.size === size && (t === newest || !hasFile(t))) ??
+        (newest?.size === 0 ? newest : undefined);
+      if (own) return { id: own.id, created: false };
+      const id = ctx.db.run(
+        "INSERT INTO trash_items (id, kind, video_id, title, reason, size, trashed_at) VALUES (?, 'file', ?, ?, 'link-only', ?, ?)",
+        service.freeItemId(),
+        videoId,
+        ctx.services.videos.require(videoId).title,
+        size,
+        now().toISOString(),
+      ).lastInsertRowid;
+      return { id, created: true };
+    },
+
+    /**
      * Whether the file of an item is still on this Mac (CLP-4.6): a restore may have brought the item back without it.
      * `untilEmptied`: emptying the trash is what gives the file up in the backups, so the item doesn't go by itself
      * (CLP-4.7). Not when the video has a file, nor when it's missing a newer one, which the backups keep (BAK-6.14).
@@ -473,15 +499,17 @@ export function createTrashService(ctx: AppContext) {
     /**
      * Before a video without a file gets one: the newest item's own file may lie in the video's folder (`inVideoFolder`),
      * where the new one would be written over it, and goes to its place in the trash. Throws when it can't be moved
-     * (CLP-4.11). Whatever the video's status: a shrink asks before it writes its file.
+     * (CLP-4.11). Whatever the video's status: a shrink asks before it writes its file. `itemId`: the item it goes to, when
+     * a restore knows that it isn't the newest one's (BAK-4.22).
      */
-    takeFromVideoFolder(videoId: string): void {
+    takeFromVideoFolder(videoId: string, itemId?: number): void {
       const v = ctx.services.videos.get(videoId);
       const file = ctx.paths.videoFile(videoId);
       if (!v || v.has_file || !existsSync(file)) return;
       const item = ctx.db.get<TrashRow>(
-        "SELECT * FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY trashed_at DESC, id DESC LIMIT 1",
+        "SELECT * FROM trash_items WHERE video_id = ? AND kind = 'file' AND id = COALESCE(?, id) ORDER BY trashed_at DESC, id DESC LIMIT 1",
         videoId,
+        itemId ?? null,
       );
       if (!item) return;
       const dir = ctx.paths.trashItemDir(item.id);
