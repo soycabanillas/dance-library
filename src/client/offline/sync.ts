@@ -225,10 +225,12 @@ export class OfflineSync {
       let bytes = 0;
       if (item.thumbUrl) bytes += await store(cache, item.thumbUrl);
       if (item.previewUrl) bytes += await store(cache, item.previewUrl);
-      const { detail, json } = await detailOf(item.id);
+      await detailOf(item.id);
       bytes += await store(cache, item.videoUrl, (n) =>
         this.set({ current: { id: item.id, title: item.title, received: n, size: item.size } }),
       );
+      // Asked again: they may have changed during a long download.
+      const { detail, json } = await detailOf(item.id);
       bytes += await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
       // Written last: from now on the copy counts.
       await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
@@ -244,23 +246,19 @@ export class OfflineSync {
     }
   }
 
-  /** Same file: new details, and a new thumbnail or preview if they changed. */
+  /**
+   * Same file: new details, and a new thumbnail or preview if they changed. The old files go last, once the copy no
+   * longer names them, so a refresh that fails leaves a whole copy (OFF-4.7). The new ones it had stored stay for the
+   * next try: another tab's copy may already name them.
+   */
   private async refresh(cache: Cache, item: OfflineItem, copy: OfflineCopy): Promise<void> {
     const before = new Set(copyUrls(copy));
-    const added = [item.thumbUrl, item.previewUrl].filter(
-      (u): u is string => !!u && !before.has(u),
-    );
-    try {
-      let bytes = copy.bytes;
-      for (const url of added) bytes += await store(cache, url);
-      const { detail, json } = await detailOf(item.id);
-      await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
-      await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
-    } catch (e) {
-      // The copy still names its old files, so they stay and the new ones go.
-      await deleteUrls(added);
-      throw e;
-    }
+    let bytes = copy.bytes;
+    for (const url of [item.thumbUrl, item.previewUrl])
+      if (url && !before.has(url)) bytes += await store(cache, url);
+    const { detail, json } = await detailOf(item.id);
+    await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
+    await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
     const now = new Set(copyUrls(item));
     await deleteUrls([...before].filter((u) => !now.has(u)));
   }

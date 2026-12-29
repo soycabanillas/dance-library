@@ -242,10 +242,12 @@ describe('offline: the sync of this device', () => {
       '/media/a/preview.mp4?v=1',
       '/api/videos/a',
       '/media/a/video.mp4?v=1000',
+      '/api/videos/a',
       '/media/b/thumb.jpg?v=1',
       '/media/b/preview.mp4?v=1',
       '/api/videos/b',
       '/media/b/video.mp4?v=1000',
+      '/api/videos/b',
     ]);
     // b starts once a is done.
     expect(seen.find((s) => s.current?.id === 'b')).toMatchObject({ done: 1, total: 2 });
@@ -463,8 +465,8 @@ describe('offline: the sync of this device', () => {
       return mac.answer(path);
     });
     await sync.run();
-    expect(await Promise.all(counted)).toEqual([[], [], [], [], []]);
-    expect(mac.asked.at(-1)).toBe('/media/a/video.mp4?v=1000');
+    expect(await Promise.all(counted)).toEqual([[], [], [], [], [], []]);
+    expect(mac.asked.at(-1)).toBe('/api/videos/a');
     expect(await copies()).toEqual(['a']);
     expect(stored()).toEqual(allOf('a'));
 
@@ -515,6 +517,7 @@ describe('offline: the sync of this device', () => {
       '/media/a/preview.mp4?v=1',
       '/api/videos/a',
       '/media/a/video.mp4?v=1000',
+      '/api/videos/a',
       // The second: the copy is there, so only its details are asked for.
       '/api/offline',
       '/api/videos/a',
@@ -645,7 +648,7 @@ describe('offline: the sync of this device', () => {
     connection.reportAnswer(new Response());
   });
 
-  it('OFF-4.7, OFF-4.18: a refresh that fails or loses the Mac leaves the copy as it was, with every file', async () => {
+  it("OFF-4.7, OFF-4.18: a refresh that fails, or gets its details from the phone's own copy, leaves the copy with every file it names", async () => {
     const thumbUrl = '/media/a/thumb.jpg?v=2';
     const previewUrl = '/media/a/preview.mp4?v=2';
     /** What the phone gets for the details, or for the new preview: an error, or its own copy's details. */
@@ -662,7 +665,7 @@ describe('offline: the sync of this device', () => {
       stubFetch((path) => Promise.resolve(path === broken ? answer() : mac.answer(path)));
       await sync.run();
       expect(sync.status.error, broken).toBe('some');
-      expect(stored(), broken).toEqual(allOf('a'));
+      expect(stored(), broken).toEqual(expect.arrayContaining(allOf('a')));
       expect(await listCopies(), broken).toEqual(before);
     }
     // At the next sync that works, the new ones take the place of the old ones.
@@ -692,5 +695,37 @@ describe('offline: the sync of this device', () => {
       expect(stored(), small).toEqual([]);
       expect(sync.status.error, small).toBe('some');
     }
+  });
+
+  it('OFF-4.7: a refresh that fails in one tab takes no file from the copy another tab has just refreshed', async () => {
+    mac.items = [item('a')];
+    await sync.run();
+    const thumbUrl = '/media/a/thumb.jpg?v=2';
+    mac.items = [item('a', { thumbUrl })];
+    // The other tab does its whole sync while this one waits for the details, which then fail.
+    let waiting = false;
+    stubFetch(async (path) => {
+      if (path !== '/api/videos/a' || waiting) return mac.answer(path);
+      waiting = true;
+      await new OfflineSync().run();
+      return Response.json({ error: 'internal' }, { status: 500 });
+    });
+    await sync.run();
+    expect(sync.status.error).toBe('some');
+    expect((await listCopies()).map((c) => c.thumbUrl)).toEqual([thumbUrl]);
+    expect(stored()).toContain(thumbUrl);
+  });
+
+  it('OFF-4.7: a change made while the video downloads is in the copy', async () => {
+    mac.items = [item('a')];
+    stubFetch((path) => {
+      const res = mac.answer(path);
+      if (path === '/media/a/video.mp4?v=1000') mac.items = [item('a', { title: 'Renamed' })];
+      return Promise.resolve(res);
+    });
+    await sync.run();
+    const cache = await caches.open(OFFLINE_CACHE);
+    expect(await (await cache.match('/api/videos/a'))?.json()).toMatchObject({ title: 'Renamed' });
+    expect((await listCopies()).map((c) => c.card.title)).toEqual(['Renamed']);
   });
 });
