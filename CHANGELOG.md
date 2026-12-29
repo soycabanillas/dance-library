@@ -3,6 +3,15 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.14.2] - 2026-12-29
+
+### Fixed
+
+- Closing the app while an offline copy was downloading could leave its picture and preview on the phone for good. The
+  phone now deletes such files the next time it updates its copies, once they are a day old (OFF-4).
+- With the app open in two tabs, a download that failed in one could delete the files of a copy that the other had just
+  finished. The video was in the list and didn't play (OFF-4).
+
 ## [1.14.1] - 2026-12-29
 
 ### Fixed

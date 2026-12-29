@@ -508,6 +508,60 @@ test("OFF-3.16: with the Mac's app not running, the stored app opens with the ba
   }
 });
 
+test('OFF-4.8: a sync deletes an old file that no copy names, and every file it stores says when it came', async ({
+  page,
+  request,
+}) => {
+  try {
+    await reset(request, 0);
+    const id = await importIntoInbox(request, unique('Dated '), 1);
+    await markOnTheMac(request, [id]);
+    await keepCopiesHere(page);
+    await expect(copies(page)).toHaveCount(1, { timeout: 30_000 });
+
+    // What a download cut off two days ago left.
+    const left = '/media/cutoff/thumb.jpg?v=1';
+    await page.evaluate(
+      async ([name, url]) => {
+        const date = new Date(Date.now() - 48 * 3600_000).toUTCString();
+        const cache = await caches.open(name!);
+        await cache.put(url!, new Response('old', { headers: { date } }));
+      },
+      [OFFLINE_CACHE, left],
+    );
+    /** Every stored path, with whether its date can be read. */
+    const stored = () =>
+      page.evaluate(async (name) => {
+        const cache = await caches.open(name);
+        const all: Record<string, boolean> = {};
+        for (const req of await cache.keys()) {
+          const res = await cache.match(req);
+          if (!res) continue; // deleted by the sync just now
+          const at = Date.parse(res.headers.get('date') ?? '');
+          all[new URL(req.url).pathname] = Math.abs(Date.now() - at) < 72 * 3600_000;
+        }
+        return all;
+      }, OFFLINE_CACHE);
+    expect(Object.keys(await stored())).toContain('/media/cutoff/thumb.jpg');
+    await page.getByTestId('offline-sync-now').click();
+    await expect
+      .poll(async () => Object.keys(await stored()))
+      .not.toContain('/media/cutoff/thumb.jpg');
+    const kept = await stored();
+    expect(Object.keys(kept)).toEqual(
+      expect.arrayContaining([
+        `/media/${id}/video.mp4`,
+        `/media/${id}/thumb.jpg`,
+        `/api/videos/${id}`,
+      ]),
+    );
+    expect(Object.values(kept)).not.toContain(false);
+    await expect(copies(page)).toHaveCount(1);
+  } finally {
+    await reset(request, 10);
+  }
+});
+
 test('OFF-3.5: without a connection the app opens in the language last used', async ({
   page,
   request,

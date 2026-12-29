@@ -490,6 +490,7 @@ describe('offline: the sync of this device', () => {
     /** Refreshes a's copy, and removes it when the sync gets to `when`. */
     const removeAt = async (when: 'its details are asked for' | 'its entry is written') => {
       caches = stubCaches();
+      stubFetch((path) => Promise.resolve(mac.answer(path)));
       mac.items = [item('a')];
       await sync.run();
       const [copy] = await listCopies();
@@ -572,6 +573,157 @@ describe('offline: the sync of this device', () => {
         expect(sync.status.error, which).toBeNull();
         expect(stored(), which).toEqual(allOf('a'));
       }
+  });
+
+  it('OFF-4.8: files left by a download that closing the app cut off go at a sync a day later, and no copy loses any', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      mac.items = [item('kept'), item('cut')];
+      let reached!: () => void;
+      const cutOff = new Promise<void>((r) => (reached = r));
+      const { videoUrl } = item('cut');
+      // No answer says when it was sent: the service worker leaves it out for a file that is already stored.
+      const online = (path: string) => Promise.resolve(mac.answer(path));
+      // The app closes while the file arrives: nothing after it runs.
+      stubFetch((path) => {
+        if (path !== videoUrl) return online(path);
+        reached();
+        return new Promise(() => undefined);
+      });
+      void sync.run();
+      await cutOff;
+      const left = ['/media/cut/preview.mp4?v=1', '/media/cut/thumb.jpg?v=1'];
+      expect(stored()).toEqual([...allOf('kept'), ...left].sort());
+
+      // Opened again, the video is no longer wanted. The files are recent: another tab may be downloading it.
+      stubFetch(online);
+      mac.items = [item('kept')];
+      mac.unwanted = ['cut'];
+      await new OfflineSync().run();
+      expect(stored()).toEqual([...allOf('kept'), ...left].sort());
+
+      vi.setSystemTime(Date.now() + 25 * 3600_000);
+      await new OfflineSync().run();
+      expect(stored()).toEqual(allOf('kept'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('OFF-4.7, OFF-4.8: a download that fails in one tab takes nothing from the copy another tab made or is making', async () => {
+    const { videoUrl, thumbUrl } = item('a');
+    mac.items = [item('a')];
+    const other = new OfflineSync();
+    /** This tab's download fails at the file, once `meanwhile` has run in the other tab. */
+    const failAfter = (meanwhile: () => Promise<unknown>) => {
+      let first = true;
+      stubFetch(async (path) => {
+        if (path !== videoUrl || !first) return mac.answer(path);
+        first = false;
+        await meanwhile();
+        return new Response('no', { status: 500 });
+      });
+    };
+    // The other tab has finished the copy.
+    failAfter(() => other.run());
+    await sync.run();
+    expect(sync.status.error).toBe('some');
+    expect(stored()).toEqual(allOf('a'));
+
+    // The other tab is still downloading the file when this one fails and deletes the picture and the preview.
+    caches = stubCaches();
+    let failed!: () => void;
+    const thisOneFailed = new Promise<void>((r) => (failed = r));
+    let asked = 0;
+    stubFetch(async (path) => {
+      if (path !== videoUrl) return mac.answer(path);
+      if (++asked === 1) return new Response('no', { status: 500 });
+      await thisOneFailed;
+      return mac.answer(path);
+    });
+    const both = [sync.run().then(failed), other.run()];
+    await Promise.all(both);
+    expect(asked).toBe(2);
+    expect(stored()).toContain(thumbUrl);
+    expect(stored()).toEqual(allOf('a'));
+
+    // The other tab has just stored the file, and asks for the details again, when this one fails and deletes it.
+    caches = stubCaches();
+    let fail!: () => void;
+    const otherHasTheFile = new Promise<void>((r) => (fail = r));
+    let files = 0;
+    stubFetch(async (path) => {
+      if (path === videoUrl && ++files === 1) {
+        await otherHasTheFile;
+        return new Response('no', { status: 500 });
+      }
+      if (path === '/api/videos/a' && stored().includes(videoUrl)) {
+        fail();
+        await thisOne;
+      }
+      return mac.answer(path);
+    });
+    const thisOne = sync.run();
+    await vi.waitFor(() => expect(files).toBe(1));
+    await other.run();
+    // Not a copy without its video: it's tried again.
+    expect(await copies()).toEqual([]);
+    expect(other.status.error).toBe('some');
+    await other.run();
+    expect(stored()).toEqual(allOf('a'));
+  });
+
+  it('OFF-4.7: a refresh whose copy was removed takes no video from another tab that is downloading it again', async () => {
+    const { videoUrl } = item('a');
+    mac.items = [item('a')];
+    await sync.run();
+    const [copy] = await listCopies();
+    const other = new OfflineSync();
+    let answerThis!: () => void;
+    let answerOther!: () => void;
+    const thisWaits = new Promise<void>((r) => (answerThis = r));
+    const otherWaits = new Promise<void>((r) => (answerOther = r));
+    /** Requests for the details: this tab's refresh, then the other tab's two, the second once it has the video. */
+    let asked = 0;
+    stubFetch(async (path) => {
+      if (path === '/api/videos/a') {
+        const n = ++asked;
+        if (n === 1) await thisWaits;
+        if (n === 3) await otherWaits;
+      }
+      return mac.answer(path);
+    });
+    const refresh = sync.run();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    await removeCopy(copy!);
+    const download = other.run();
+    await vi.waitFor(() => expect(asked).toBe(3));
+    answerThis();
+    await refresh;
+    expect(stored()).toContain(videoUrl);
+    answerOther();
+    await download;
+    // The refresh took the pictures: it isn't a copy without them, and the next sync makes it whole.
+    expect(await copies()).toEqual([]);
+    expect(other.status.error).toBe('some');
+    await other.run();
+    expect(stored()).toEqual(allOf('a'));
+  });
+
+  it('OFF-4.4, OFF-4.8: a copy removed while the picture of its new file is fetched leaves nothing when that download fails', async () => {
+    mac.items = [item('a')];
+    await sync.run();
+    const [copy] = await listCopies();
+    const next = { videoUrl: '/media/a/video.mp4?v=600', thumbUrl: '/media/a/thumb.jpg?v=2' };
+    mac.items = [item('a', next)];
+    mac.broken.set(next.videoUrl, 'error');
+    stubFetch(async (path) => {
+      if (path === next.thumbUrl) await removeCopy(copy!);
+      return mac.answer(path);
+    });
+    await sync.run();
+    expect(sync.status.error).toBe('some');
+    expect(stored()).toEqual([]);
   });
 
   it('OFF-4.9: when the phone is full the sync stops, and keeps the copies it had finished', async () => {
