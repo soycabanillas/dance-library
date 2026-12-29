@@ -114,7 +114,8 @@
   its own in the trash, with 30 days from the restore, and the first item keeps its size and doesn't get that file. If
   its own file isn't on this Mac, it goes on waiting for it (CLP-4.7), and the next backups leave that file on the drive
   that has it. An item whose size isn't known gets the drive's file. If another
-  item of that video has the size of the drive's file, and no file on this Mac, that item gets it.
+  item of that video has the size of the drive's file, and no file on this Mac, that item gets it. A
+  file that its item already has here isn't added again.
 - Note: a backup made before 1.7.2 can have a wrong size for an item. The restore then shows the same video twice in the
   trash, once with its file and once without. No file is lost.
 

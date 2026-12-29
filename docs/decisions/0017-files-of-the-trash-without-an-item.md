@@ -18,7 +18,8 @@ When the database is lost and a backup is restored, only a file's size and time 
   so it can't go out of date: not after a rollback, nor with an older database.
 - **When a size doesn't match, both are kept.** A restored file goes to the item with its size, or gets an item of its own.
   It doesn't matter then if it was the size that was wrong, as in a backup made before 1.7.2: the video shows twice and
-  nothing is lost.
+  nothing is lost. The same rule says whose file lies in a video's own folder, and whose folder of the trash was found. A
+  file that its item already has isn't added again.
 - **These files never go by themselves,** because each may be an only copy.
 
 ## Alternatives
