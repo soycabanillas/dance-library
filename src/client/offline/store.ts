@@ -58,7 +58,11 @@ export function inTurn<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export function removeCopy(c: OfflineCopy): Promise<void> {
-  return inTurn(() => deleteUrls(copyUrls(c)));
+  return inTurn(async () => {
+    // Read again: a sync may have given the copy a new thumbnail or preview since `c` was read.
+    const now = (await listCopies()).find((o) => o.id === c.id);
+    await deleteUrls([...copyUrls(c), ...(now ? copyUrls(now) : [])]);
+  });
 }
 
 export async function removeAllCopies(): Promise<void> {
