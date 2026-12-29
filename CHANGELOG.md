@@ -3,6 +3,13 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.14.0] - 2026-12-29
+
+### Changed
+
+- When the Mac is on but its app isn't running, the phone now opens the stored app with your offline videos, as it does
+  without a connection. Until now it could show an empty page instead (OFF-3).
+
 ## [1.13.0] - 2026-12-29
 
 ### Changed

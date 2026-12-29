@@ -36,7 +36,7 @@ import type {
   VideoQuery,
   Volume,
 } from '../shared/types.ts';
-import type { OfflineList } from '../shared/offline.ts';
+import { appNotRunning, type OfflineList } from '../shared/offline.ts';
 import { reportAnswer, reportNoAnswer, watchRequest } from './offline/connection.ts';
 import { TransferError, type UploadTransport } from './upload/queue.ts';
 
@@ -59,6 +59,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
         body: body !== undefined ? JSON.stringify(body) : null,
       }),
     );
+    if (appNotRunning(res)) throw new Error("The Mac's app isn't running");
   } catch {
     reportNoAnswer();
     throw new ApiError(0, 'Needs a connection to the Mac');

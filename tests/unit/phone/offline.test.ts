@@ -93,6 +93,13 @@ describe('offline: whether the Mac answers', () => {
     expect(connection.isOffline()).toBe(true);
   });
 
+  it("OFF-3.16: a page with no service worker goes offline when the phone address answers that the Mac's app isn't running", async () => {
+    const { api } = await import('../../../src/client/api.ts');
+    stubFetch(() => Promise.resolve(new Response(null, { status: 502 })));
+    await expect(api.practice()).rejects.toThrow('Needs a connection to the Mac');
+    expect(connection.isOffline()).toBe(true);
+  });
+
   it('OFF-3.3: offline, the app asks the Mac again every 15 seconds, and at once when the network comes back', async () => {
     mac = 'fails';
     connection.reportNoAnswer();

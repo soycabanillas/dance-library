@@ -41,7 +41,8 @@ minute at 720p, so the top 10 of the practice list is a few hundred MB.
   its copy; the other reads get `503 {error: 'offline'}`. Both carry the header `X-DL-Offline: 1`, so the page knows
   it's offline. Other requests go to the network untouched (slow ones on the Mac, like Diagnostics, keep working),
   and the page itself checks `/api/health` when any request takes longer than 6 seconds. Requests that change data
-  are never answered from storage. The page keeps the last settings in `localStorage`, so it opens offline in your
+  are never answered from storage. An answer 502 counts as no answer, in the worker and in the page (OFF-3.16, since
+  1.14.0): the app never sends one, it's what `tailscale serve` answers while the app isn't running. The page keeps the last settings in `localStorage`, so it opens offline in your
   language.
 - **Marks live on the Mac** (`videos.keep_offline`), so both phones and the Mac agree. Whether a device keeps copies
   at all is a per-device switch in `localStorage`: on for the phone address, off on `localhost`, so the Mac's browser

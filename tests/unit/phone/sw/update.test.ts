@@ -1,6 +1,10 @@
-// The service worker when the Mac's app is updated (OFF-1), against a fake Mac and an in-memory Cache Storage.
+// The service worker when the Mac's app is updated (OFF-1) or stopped (OFF-3), against a fake Mac and an in-memory Cache Storage.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OFFLINE_CACHE, SHELL_CACHE_PREFIX } from '../../../../src/shared/offline.ts';
+import {
+  OFFLINE_CACHE,
+  OFFLINE_HEADER,
+  SHELL_CACHE_PREFIX,
+} from '../../../../src/shared/offline.ts';
 import { PHONE_ORIGIN, stubCaches, stubFetch } from '../browser.ts';
 
 /** Loads the worker as built for `version`, and returns a way to send it events. */
@@ -37,7 +41,7 @@ async function startWorker(version: string) {
   return { send, open, skipWaiting, claim };
 }
 
-describe("the service worker when the Mac's app is updated", () => {
+describe("the service worker when the Mac's app is updated or stopped", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -82,5 +86,28 @@ describe("the service worker when the Mac's app is updated", () => {
     expect(await (await after.send('fetch', { request: script }))?.text()).toBe(
       'new /assets/index-new.js',
     );
+  });
+
+  it("OFF-3.16: when the phone address answers that the Mac's app isn't running, the stored app opens and reads count as offline", async () => {
+    const caches = stubCaches();
+    let running = true;
+    stubFetch((path) =>
+      Promise.resolve(running ? new Response(`app ${path}`) : new Response(null, { status: 502 })),
+    );
+    const worker = await startWorker('v');
+    await worker.send('install');
+    const copies = await caches.open(OFFLINE_CACHE);
+    await copies.put('/api/videos/v1', new Response('details of v1'));
+
+    running = false;
+    expect(await worker.open()).toBe('app /index.html');
+    const read = (path: string) =>
+      worker.send('fetch', { request: new Request(PHONE_ORIGIN + path) });
+    const list = await read('/api/videos');
+    expect(list?.status).toBe(503);
+    expect(list?.headers.has(OFFLINE_HEADER)).toBe(true);
+    const details = await read('/api/videos/v1');
+    expect(details?.headers.has(OFFLINE_HEADER)).toBe(true);
+    expect(await details?.text()).toBe('details of v1');
   });
 });

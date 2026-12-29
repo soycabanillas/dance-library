@@ -1,6 +1,6 @@
 // Home screen and offline (OFF-1 … OFF-5) in Chrome, WebKit, iPhone and Pixel emulation, with the service worker on.
 // "Offline" is Playwright's setOffline(true): the page and the worker can't reach the Mac. Only OFF-3.1's slow Mac
-// is offline with the network on (slow-mac.ts).
+// and OFF-3.16's stopped app are offline with the network on (slow-mac.ts).
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { OFFLINE_CACHE, type OfflineList } from '../../src/shared/offline.ts';
 import type { VideoDetail } from '../../src/shared/types.ts';
@@ -481,6 +481,30 @@ test('OFF-3.1: a Mac that takes longer than 6 seconds to answer counts as offlin
     expect(Date.now() - from).toBeGreaterThan(5500);
   } finally {
     await mac.close();
+  }
+});
+
+test("OFF-3.16: with the Mac's app not running, the stored app opens with the banner and the offline videos", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const mac = await slowMac(baseURL!);
+  try {
+    await reset(request, 0);
+    const id = await importIntoInbox(request, unique('Stopped '), 1);
+    await markOnTheMac(request, [id]);
+    await keepCopiesHere(page, mac.url);
+    await expect(copies(page)).toHaveCount(1, { timeout: 30_000 });
+
+    mac.stopApp();
+    await page.goto(`${mac.url}/#/`);
+    await page.reload();
+    await expect(page.getByTestId('offline-banner')).toBeVisible();
+    await expect(page.getByTestId('offline-library').getByTestId('video-card')).toHaveCount(1);
+  } finally {
+    await mac.close();
+    await reset(request, 10);
   }
 });
 

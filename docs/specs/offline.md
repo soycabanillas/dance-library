@@ -10,8 +10,8 @@ Words used below:
   apart from Safari, so each has its own offline copies.
 - **Offline copy:** a video's file, thumbnail and preview, plus its details as of the last sync (title, notes, song,
   recorded date, length, categories, tags, markers, saved loops and practice position), stored on this device.
-- **Offline:** the Mac can't be reached. That covers no network, Wi-Fi without internet, Tailscale turned off, and the
-  Mac asleep or off.
+- **Offline:** the Mac can't be reached. That covers no network, Wi-Fi without internet, Tailscale turned off, the Mac
+  asleep or off, and the Mac's app not running.
 
 ### OFF-1 — Install on the home screen
 
@@ -84,6 +84,8 @@ Words used below:
   `Accept-Ranges: bytes` (Safari needs this to play and seek).
 - `OFF-3.14` A range that can't be satisfied gets `416` with `Content-Range: bytes */<size>`.
 - `OFF-3.15` A request without `Range` gets the whole file with `200`.
+- `OFF-3.16` When the phone address answers that the Mac's app isn't running (error 502), the phone treats it as
+  offline: the stored app opens, with the offline banner and the offline videos.
 
 ### OFF-4 — Offline copies update when connected
 
