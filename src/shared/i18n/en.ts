@@ -241,6 +241,14 @@ export const en = {
   'trash.emptyConfirm': 'Delete everything in the trash for good? This cannot be undone.',
   'trash.emptyConfirmBackup':
     'Files that aren’t on this Mac: {count}. The next backups delete them from your drives too.',
+  'trash.emptyConfirmFiles': 'Files without a video: {count}. Each may be the only copy.',
+  'trash.files.title': 'Files without a video',
+  'trash.files.help':
+    'The app doesn’t know which video each of these is from, for example after a restore. It may be the only copy, so it stays here until you add it to the library or empty the trash.',
+  'trash.files.name': 'Video file from {date}',
+  'trash.files.add': 'Add to the library',
+  'trash.files.newTitle': 'Video from the trash, {date}',
+  'trash.files.added': 'Added to the library: {title}',
   'trash.fileMissing': 'The file isn’t on this Mac, so it can’t be restored.',
   'trash.untilEmptied':
     'If a backup has it, it stays there until you empty the trash or the video has a file again.',

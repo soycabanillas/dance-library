@@ -294,6 +294,8 @@ Skill: `/dl-restore-library`. Claude asks before replacing anything, and copies 
 - **Restore everything:** choose the drive in Settings › Backup and press "Restore this backup", or Settings ›
   Restore, or `node scripts/restore.ts --from "<backup folder>" --to "<library>"` with the app stopped.
   The restored library is a new one that goes on with that backup; the old Mac can't use it any more. A restore doesn't choose the backup drive: if you hadn't chosen it, do it afterwards.
+- **Files without a video** on the Trash page: a restore couldn't tell which video they are from, and each may be the only
+  copy. Watch one with "Add to the library"; "Empty now" deletes them.
 - **A damaged backup:** without its database, the library is rebuilt from the `video.json` files. Settings lists the folders
   of the videos whose `video.json` is missing or damaged. Put their `video.mp4` in the Inbox to add them again; their
   title, tags and notes are lost.

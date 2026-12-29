@@ -204,6 +204,15 @@ export interface TrashItem {
   videoGetsFile?: true;
 }
 
+/** A video file in the trash's folder that no item has (CLP-4.12). */
+export interface TrashFile {
+  /** The number of its folder. */
+  id: number;
+  size: number;
+  /** When the file was last changed: nothing else is known of it. */
+  date: string;
+}
+
 export interface Settings {
   quality: Quality;
   language: LanguageSetting;

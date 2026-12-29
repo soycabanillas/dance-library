@@ -135,7 +135,8 @@ doing a service's work by other means, a context under another name).
     preview.mp4                 silent hover preview (local videos)
     frames/frame-01..12.jpg     thumbnail candidates (created on demand)
   .trash/<trash item id>/       files moved out by "keep as link only" (LNK-5). After a restore, a folder that isn't its
-                                item's may stay here: it can be the only copy of a file, so nothing deletes it
+                                item's may stay here: it can be the only copy of a file. The Trash page lists it from
+                                the disk, and only "Empty now" deletes it (CLP-4.12 to CLP-4.14, ADR 0017)
   .work/<id>/                   downloads and temp files while processing
   .work/before-restore-<uuid>/  the files a restore is replacing, until it ends (BAK-4.11). One left here is from a restore
                                 that was cut short: it can have the only copy of a file, so nothing deletes it

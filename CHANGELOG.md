@@ -3,6 +3,16 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.16.0] - 2026-12-29
+
+### Changed
+
+- The Trash page also shows video files that belong to no video the app knows, under "Files without a video". A restore can
+  leave one, and until now it took up room without being shown. The app doesn't know which video each is from, and it may
+  be the only copy, so it never goes by itself (CLP-4).
+- "Add to the library" makes such a file a new video, as it is, without a link, categories or other details. "Empty now"
+  deletes these files too, after saying how many there are (CLP-4).
+
 ## [1.15.0] - 2026-12-29
 
 ### Changed

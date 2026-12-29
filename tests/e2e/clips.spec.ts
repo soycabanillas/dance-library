@@ -1,8 +1,14 @@
-import { rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { TrashItem, VideoPage, Volume } from '../../src/shared/types.ts';
-import { addLinks, importIntoInbox, unique, waitForQueue } from './helpers.ts';
+import {
+  addLinks,
+  expectNoHorizontalScroll,
+  importIntoInbox,
+  unique,
+  waitForQueue,
+} from './helpers.ts';
 
 const setTime = (page: Page, t: number) =>
   page.getByTestId('player-video').evaluate((v: HTMLVideoElement, to) => {
@@ -220,6 +226,82 @@ test('CLP-4.9: a file in the trash whose video has another file says why it cann
   await expect(item).toHaveCount(0);
   await expect(page.getByTestId('restore')).toHaveCount(2);
   expect((await request.post('/api/trash/empty')).ok()).toBe(true);
+});
+
+test('CLP-4.12, CLP-4.13, CLP-4.14: files without a video show in the trash, and are added to the library or deleted', async ({
+  page,
+  request,
+}) => {
+  const id = await importIntoInbox(request, unique('left'));
+  const [vol] = (await (await request.get('/api/backup/volumes')).json()) as Volume[];
+  const library = join(vol!.path, '..', '..', 'library');
+  const folder = (n: number) => join(library, '.trash', String(n));
+  // As a restore can leave them.
+  const leave = (n: number, date: string) => {
+    mkdirSync(folder(n), { recursive: true });
+    const file = join(folder(n), 'video.mp4');
+    if (n === 9003) writeFileSync(file, 'not a video');
+    else cpSync(join(library, 'videos', id, 'video.mp4'), file);
+    utimesSync(file, new Date(date), new Date(date));
+  };
+  await page.goto('/#/trash');
+  await expect(page.getByTestId('empty-trash')).toBeDisabled();
+  await expect(page.getByTestId('trash-files')).toHaveCount(0);
+
+  leave(9001, '2026-11-03T12:00:00Z');
+  leave(9002, '2026-10-18T12:00:00Z');
+  leave(9003, '2026-10-01T12:00:00Z');
+  await page.reload();
+  const files = page.getByTestId('trash-file');
+  await expect(files).toHaveCount(3);
+  await expect(page.getByTestId('trash-page')).not.toContainText('The trash is empty');
+  await expect(page.getByTestId('trash-files')).toContainText('It may be the only copy');
+  await expect(files.first()).toContainText('Video file from Nov 3, 2026');
+  await expect(files.first()).toContainText(/\d (KB|MB)/);
+  await expect(page.getByTestId('days-left')).toHaveCount(0);
+  await page.setViewportSize({ width: 375, height: 700 });
+  await expectNoHorizontalScroll(page);
+
+  await files.first().getByTestId('add-trash-file').click();
+  const title = 'Video from the trash, Nov 3, 2026';
+  await expect(page.locator('.toast')).toHaveText(`Added to the library: ${title}`);
+  await expect(files).toHaveCount(2);
+  await waitForQueue(request);
+  const found = (await (
+    await request.get(`/api/videos?q=${encodeURIComponent(title)}`)
+  ).json()) as VideoPage;
+  expect(found.items).toMatchObject([{ title, status: 'ready' }]);
+
+  await files.last().getByTestId('add-trash-file').click();
+  await expect(page.locator('.toast')).toContainText('can’t be read as a video');
+  await expect(files).toHaveCount(2);
+
+  const asked: string[] = [];
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    void (asked.length === 1 ? d.dismiss() : d.accept());
+  });
+  await page.getByTestId('empty-trash').click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toContain('Files without a video: 2. Each may be the only copy.');
+  await expect(files).toHaveCount(2);
+  await page.getByTestId('empty-trash').click();
+  await expect(files).toHaveCount(0);
+  await expect(page.getByTestId('empty-trash')).toBeDisabled();
+  expect([9001, 9002, 9003].some((n) => existsSync(folder(n)))).toBe(false);
+  for (const v of [id, found.items[0]!.id]) await request.delete(`/api/videos/${v}`);
+  expect((await request.post('/api/trash/empty')).ok()).toBe(true);
+});
+
+test('CLP-4.12: after a rollback, with a server that does not know such files, the trash is as before', async ({
+  page,
+}) => {
+  await page.route('**/api/trash/files', (route) =>
+    route.fulfill({ status: 404, json: { error: 'not_found', message: 'Not found' } }),
+  );
+  await page.goto('/#/trash');
+  await expect(page.getByTestId('trash-page')).toContainText('The trash is empty');
+  await expect(page.getByTestId('trash-files')).toHaveCount(0);
 });
 
 test('CLP-4: the video page keeps still while the video loads, so "Move to trash" is not missed', async ({

@@ -14,7 +14,10 @@ import { dirname, join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { daysLeft, isExpired } from '../domain/trash.ts';
 import { badRequest, conflict, errorMessage, notFound } from '../errors.ts';
-import type { TrashItem } from '../../shared/types.ts';
+import type { TrashFile, TrashItem } from '../../shared/types.ts';
+import { autoPreviewWindow, type MediaInfo } from '../domain/shrink.ts';
+import { newVideoId } from '../paths.ts';
+import type { PreviewPayload } from './processing.ts';
 import { compare } from './drive-copy.ts';
 import { mediaUrls, type VideoRow } from './video-rows.ts';
 
@@ -593,8 +596,111 @@ export function createTrashService(ctx: AppContext) {
       return purgeAll(expired);
     },
 
-    emptyNow(): number {
-      return purgeAll(ctx.db.all<TrashRow>('SELECT * FROM trash_items ORDER BY id'));
+    /**
+     * Deletes every item, and these of the files that no item has (CLP-4.14): the ones that the question counted. One left
+     * there since then may be an only copy that nobody was asked about.
+     */
+    emptyNow(files: number[] = []): number {
+      const left = service.leftFiles().filter((f) => files.includes(f.id));
+      let count = purgeAll(ctx.db.all<TrashRow>('SELECT * FROM trash_items ORDER BY id'));
+      for (const { id } of left) {
+        const dir = ctx.paths.trashItemDir(id);
+        try {
+          requireDeletable([dir]);
+          rmSync(dir, { recursive: true, force: true });
+          count++;
+          ctx.log.info({ folder: id }, 'purged from trash: a file without an item');
+        } catch (err) {
+          ctx.log.error({ err: errorMessage(err), folder: id }, 'trash: could not delete');
+        }
+      }
+      return count;
+    },
+
+    /**
+     * The video files in the trash's folder that no item has, the newest first (CLP-4.12). Read from the disk each time:
+     * nothing about them is stored that could stop being true (ADR 0017).
+     */
+    leftFiles(): TrashFile[] {
+      const taken = new Set(
+        ctx.db
+          .all<{ id: number }>("SELECT id FROM trash_items WHERE kind = 'file'")
+          .map((t) => t.id),
+      );
+      const files: TrashFile[] = [];
+      for (const id of service.folders()) {
+        if (taken.has(id)) continue;
+        try {
+          const file = statSync(join(ctx.paths.trashItemDir(id), 'video.mp4'));
+          if (file.isFile()) files.push({ id, size: file.size, date: file.mtime.toISOString() });
+        } catch {
+          // There's no file, or the folder can't be opened.
+        }
+      }
+      return files.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+    },
+
+    /**
+     * "Add to the library" (CLP-4.13): such a file becomes a new video as it is, and only its pictures are made. Returns
+     * the video's ID. When it can't, the file stays where it is.
+     */
+    async addLeftFile(folder: number, title: string): Promise<string> {
+      const find = () => service.leftFiles().find((f) => f.id === folder);
+      if (!find()) throw notFound('File');
+      const dir = ctx.paths.trashItemDir(folder);
+      const from = join(dir, 'video.mp4');
+      let info: MediaInfo;
+      try {
+        info = await ctx.adapters.media.probe(from);
+        // Its pictures couldn't be made.
+        if (info.durationMs <= 0) throw new Error('It has no length');
+      } catch (e) {
+        ctx.log.warn({ err: errorMessage(e), folder }, 'trash: this file is no video');
+        throw conflict('This file can’t be read as a video');
+      }
+      // Nothing waits from here on: another click may have added it meanwhile.
+      const file = find();
+      if (!file) throw notFound('File');
+      const id = newVideoId();
+      const preview = autoPreviewWindow(info.durationMs);
+      try {
+        // The video goes first: cut short here, the file is still in the trash, and shows there.
+        ctx.services.videos.create(
+          {
+            kind: 'local',
+            status: 'ready',
+            title,
+            source_site: 'file',
+            has_file: 1,
+            width: info.width,
+            height: info.height,
+            fps: info.fps,
+            duration_ms: info.durationMs,
+            file_size: file.size,
+            preview_start_ms: preview.startMs,
+            preview_duration_ms: preview.durationMs,
+          },
+          id,
+        );
+        mkdirSync(ctx.paths.videoDir(id), { recursive: true });
+        renameSync(from, ctx.paths.videoFile(id));
+      } catch (e) {
+        ctx.db.run('DELETE FROM videos WHERE id = ?', id);
+        rmSync(ctx.paths.videoDir(id), { recursive: true, force: true });
+        throw conflict(`This file can’t be moved: ${errorMessage(e)}`);
+      }
+      ctx.services.queue.enqueue('preview', id, {
+        thumb: true,
+        preview: true,
+      } satisfies PreviewPayload);
+      try {
+        // Its old preview.
+        rmSync(dir, { recursive: true, force: true });
+      } catch (err) {
+        ctx.log.warn({ err: errorMessage(err), folder }, 'trash: could not delete a folder');
+      }
+      ctx.log.info({ folder, videoId: id }, 'trash: a file without an item was added');
+      return id;
     },
   };
   return service;

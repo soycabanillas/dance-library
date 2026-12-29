@@ -246,6 +246,14 @@ export const es: Record<MessageKey, string> = {
     '¿Eliminar para siempre todo lo que hay en la papelera? No se puede deshacer.',
   'trash.emptyConfirmBackup':
     'Archivos que no están en este Mac: {count}. Las próximas copias de seguridad los eliminan también de tus discos.',
+  'trash.emptyConfirmFiles': 'Archivos sin vídeo: {count}. Cada uno puede ser la única copia.',
+  'trash.files.title': 'Archivos sin vídeo',
+  'trash.files.help':
+    'La app no sabe de qué vídeo es cada uno, por ejemplo después de restaurar una copia. Puede ser la única copia, así que se queda aquí hasta que lo añadas a la biblioteca o vacíes la papelera.',
+  'trash.files.name': 'Archivo de vídeo del {date}',
+  'trash.files.add': 'Añadir a la biblioteca',
+  'trash.files.newTitle': 'Vídeo de la papelera, {date}',
+  'trash.files.added': 'Añadido a la biblioteca: {title}',
   'trash.fileMissing': 'El archivo no está en este Mac, así que no se puede restaurar.',
   'trash.untilEmptied':
     'Si una copia de seguridad lo tiene, sigue ahí hasta que vacíes la papelera o el vídeo vuelva a tener un archivo.',
