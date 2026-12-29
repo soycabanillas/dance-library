@@ -326,9 +326,13 @@ export function createVideosService(ctx: AppContext) {
       service.refreshSearch(ids);
       service.touch(ids);
       if (req.addToPractice) ctx.services.practice.add(ids);
-      if (req.keepOffline !== undefined) ctx.services.offline.setKeep(ids, req.keepOffline);
+      // Linked videos can't be kept offline: they are skipped, so they aren't counted (OFF-2.3).
+      const updated =
+        req.keepOffline === undefined
+          ? ids.length
+          : ctx.services.offline.setKeep(ids, req.keepOffline);
       if (req.trash) for (const id of ids) ctx.services.trash.trashVideo(id, 'deleted');
-      return { updated: ids.length };
+      return { updated };
     },
 
     /** Rebuilds the stored search text (BRW-3): title, notes, song, tags, teacher values, source title and channel. */

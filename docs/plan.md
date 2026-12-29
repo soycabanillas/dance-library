@@ -252,7 +252,6 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | OFF-1.5   | Later: #47: `npm run dev` registers no service worker (#123 first: its page is blank; the test is ready there)                                                  |
 | OFF-1.9   | By hand: README › Phones › "Check on your phones" step 1 at the phone address (tests run at 127.0.0.1, already secure)                                          |
 | OFF-1.10  | Bug #45: when the Mac takes over 4 s to answer, the update shows one open later                                                                                 |
-| OFF-2.3   | Bug #44: bulk Keep offline counts the linked videos it skips in its "Updated N videos" message                                                                  |
 | OFF-3.1   | Bug #45: writes, other reads and pages with no service worker stay online if a slow Mac answers the check                                                       |
 | OFF-3.5   | By hand: from the home screen                                                                                                                                   |
 | OFF-3.7   | Bug #45: the practice place isn't shown; By hand: full screen on iPhone                                                                                         |

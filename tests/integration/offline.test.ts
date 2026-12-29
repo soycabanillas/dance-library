@@ -39,7 +39,9 @@ describe('offline marks', () => {
     const d = await h.api<VideoDetail>('PUT', `/api/videos/${a}/offline`, { keep: true });
     expect(d.keepOffline).toBe(true);
     await h.api('PUT', `/api/videos/${linked}/offline`, { keep: true }, 400);
-    await h.api('POST', '/api/videos/bulk', { ids: [b, linked], keepOffline: true });
+    // The linked video is skipped, so it isn't counted either (#44).
+    const bulk = { ids: [b, linked], keepOffline: true };
+    expect((await h.api<{ updated: number }>('POST', '/api/videos/bulk', bulk)).updated).toBe(1);
     expect((await h.api<VideoDetail>('GET', `/api/videos/${b}`)).keepOffline).toBe(true);
     expect((await h.api<VideoDetail>('GET', `/api/videos/${linked}`)).keepOffline).toBe(false);
     await h.api('POST', '/api/videos/bulk', { ids: [a, b], keepOffline: false });
