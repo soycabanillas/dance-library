@@ -678,6 +678,64 @@ test('OFF-4.3: a download shows its progress on the Offline page and in the head
   }
 });
 
+test('OFF-2.14, OFF-4.16: a finished copy is listed and gets its badge while the next video downloads', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await reset(request, 0);
+  const ids = [
+    await importIntoInbox(request, unique('Done '), 2),
+    await importIntoInbox(request, unique('Held '), 2),
+  ];
+  await markOnTheMac(request, ids);
+  const { items } = (await (await request.get('/api/offline')).json()) as OfflineList;
+  const mac = await slowMac(baseURL!);
+  try {
+    const release = mac.hold(new RegExp(`^/media/${items[1]!.id}/video`));
+    await keepCopiesHere(page, mac.url);
+    await expect(copies(page)).toHaveCount(1, { timeout: 30_000 });
+    await expect(copies(page)).toHaveAttribute('data-id', items[0]!.id);
+    await expect(page.getByTestId('offline-sync')).toHaveAttribute('data-running', 'true');
+    // Only the address after the # changes, so the sync goes on.
+    await page.goto(`${mac.url}/#/`);
+    await expect(page.getByTestId('offline-badge')).toHaveCount(1);
+    await expect(page.getByTestId('sync-indicator')).toBeVisible();
+    release();
+    await expect(page.getByTestId('offline-badge')).toHaveCount(2, { timeout: 30_000 });
+  } finally {
+    await mac.close();
+  }
+});
+
+test('OFF-4.17: a video that fails does not stop the others, and the Offline page says so', async ({
+  page,
+  request,
+}) => {
+  await reset(request, 0);
+  const ids = [
+    await importIntoInbox(request, unique('One '), 2),
+    await importIntoInbox(request, unique('Two '), 2),
+  ];
+  await markOnTheMac(request, ids);
+  const { items } = (await (await request.get('/api/offline')).json()) as OfflineList;
+  // The first one's preview is missing on the Mac.
+  await page.addInitScript((path) => {
+    const real = window.fetch.bind(window);
+    window.fetch = (input, init) =>
+      typeof input === 'string' && input === path
+        ? Promise.resolve(new Response('not found', { status: 404 }))
+        : real(input, init);
+  }, items[0]!.previewUrl);
+  await keepCopiesHere(page);
+  await expect(page.getByTestId('offline-sync-error')).toHaveText(
+    "Some offline copies couldn't be updated; they'll be tried again",
+    { timeout: 30_000 },
+  );
+  await expect(copies(page)).toHaveCount(1);
+  await expect(copies(page)).toHaveAttribute('data-id', items[1]!.id);
+});
+
 test("OFF-4.9: when the phone's storage is full, the Offline page says so", async ({
   page,
   request,

@@ -182,7 +182,7 @@ Browse the playlists and collections you already have on YouTube and Instagram f
 - **OFF-1** Can be **installed on the home screen**. On iPhone: Share › Add to Home Screen. On Android: Install app.
 - **OFF-2** A **"Keep offline"** switch on each video and in bulk. There's also an automatic option that keeps the **top 10 of the practice list** offline; the number can be changed. The marks are saved on the Mac, so both phones keep the same videos and you can also mark videos on the Mac. The Mac's own browser keeps no offline copies.
 - **OFF-3** Offline you can browse your offline videos with their details, play them with all the practice tools, and use markers and loops.
-- **OFF-4** Offline copies update when the phone opens the app while connected: new ones download, and ones you unmarked are removed. A phone never removes a copy because the Mac has lost that video's file. _(changed in 1.7.0)_
+- **OFF-4** Offline copies update when the phone opens the app while connected: new ones download, and ones you unmarked are removed. A phone never removes a copy because the Mac has lost that video's file. One video that can't be downloaded doesn't hold up the others. _(changed in 1.7.0 and 1.12.0)_
 - **OFF-5** Shows how much phone storage the offline copies use, and lets you remove them. Remove goes by what the Mac says at that moment. _(changed in 1.7.0)_
 
 ---
@@ -282,6 +282,9 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **OFF-4** _(1.12.0)_: one video that failed stopped the sync at that point, every time, so the videos after it never
+  reached the phone. Now the sync goes on with the others. A finished copy shows at once, where it waited for the whole
+  sync to end, and a change made on the phone during a sync that fails is no longer left for the next one.
 - **CLP-4, BAK-4** _(1.11.0)_: a file could still be written over by another one of the same video: one downloaded after the
   backup, by a restore or by the older one put back from the trash, and a trashed one that an earlier restore had left in
   its video's own folder. Now both files are kept.

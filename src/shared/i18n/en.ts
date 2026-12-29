@@ -542,6 +542,7 @@ export const en = {
   'offline.downloading': 'Downloading {title}: {received} of {size}',
   'offline.quota': 'The phone is out of space for offline copies',
   'offline.failed': "Couldn't update the offline copies; they'll be tried again",
+  'offline.some': "Some offline copies couldn't be updated; they'll be tried again",
   'offline.reason.marked': 'Kept offline',
   'offline.reason.practice': 'In the first {n} of the practice list',
   'offline.reason.both': 'Kept offline, and in the first {n} of the practice list',
