@@ -72,7 +72,9 @@
   and that video with its details, categories, tags, markers, loops and place in the practice list. A file that fails is
   read a second time before it's given up, and no half-copied file stays in the library. A file of that video that is
   still in the library's folder, because only the library's database was lost, is used instead and never removed; the
-  app's log names the drive's bad copy, and the next backup writes it again.
+  app's log names the drive's bad copy, and the next backup writes it again. So is one in the trash of this Mac, when an
+  item of the backup's trash has it: the app knows it by its size, or, when the item's number doesn't say which file it
+  is, by its size and time, and only when one file and one video fit. One that no item has is CLP-4.12's.
 - `BAK-4.14` It only counts as a file that can't be read if the drive still answers right after it: the backup's
   `backup-manifest.json` can be read and says the same as before. If it doesn't (the drive was unplugged), if the Mac
   can't write the copy (its disk is full), or if not one `video.mp4` of the backup can be copied, the restore fails and
@@ -101,10 +103,19 @@
   only the library's database was lost, unless the drive can't read that copy (BAK-4.13). It doesn't replace the newer
   file of BAK-4.21.
 - `BAK-4.21` **Given** a video that is a link only in the backup, with its file in the trash, and that I downloaded again
-  after it, **when** only the library's database was lost and I restore from the backup's database, **then** the newer
-  file is the video's and plays, and the older one stays in the trash (CLP-4.9). The next backup copies the newer one,
+  after it, **when** only the library's database was lost and I restore, from the backup's database or from the
+  `video.json` files, **then** the newer file is the video's and plays, and the older one stays in the trash (CLP-4.9). The next backup copies the newer one,
   like any changed file. When the drive can't read the older one and it isn't on this Mac either, the restore says so,
   apart from the files of BAK-4.15, and that the next backup replaces it on the drive. After such a restore no backup drive is chosen, so no backup starts until I choose one. Settings shows this until I choose a backup drive, also after I leave the page. A preview of it that can't be read doesn't count: the app makes a new one.
+  In a restore from the `video.json` files, when the drive has no copy of the older one to compare with, the app can't
+  tell which one it found: the file goes to the trash, and nothing is deleted.
+- `BAK-4.22` **Given** an item in the trash whose own file isn't the one on this drive (the drive has another file of the
+  same video, of another size), **when** I restore from the backup's database, **then** the drive's file gets an item of
+  its own in the trash, with 30 days from the restore, and the first item keeps its size and doesn't get that file. If
+  its own file isn't on this Mac, it goes on waiting for it (CLP-4.7), and the next backups leave that file on the drive
+  that has it. An item whose size isn't known gets the drive's file.
+- Note: a backup made before 1.7.2 can have a wrong size for an item. The restore then shows the same video twice in the
+  trash, once with its file and once without. No file is lost.
 
 ### BAK-5 — Last backup and warning
 
