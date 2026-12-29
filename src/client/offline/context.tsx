@@ -79,6 +79,9 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       setOffline(o);
       if (!o) syncNow();
     });
+    // Each time the app opens, until the browser agrees: at the phone address the switch is on without a touch
+    // (OFF-5.2). The Offline page reads the answer when the copies are read again.
+    if (deviceKeepsCopies()) void askPersistent().then(reload);
     // Opening the app while connected syncs (OFF-4).
     void checkConnection().then((ok) => ok && syncNow());
     const timer = setInterval(syncNow, SYNC_EVERY_MS);

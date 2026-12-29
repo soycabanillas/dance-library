@@ -79,9 +79,9 @@ export async function storageInfo(): Promise<StorageInfo> {
   return { usage: est?.usage ?? null, quota: est?.quota ?? null, persisted };
 }
 
-/** Asks the browser not to clear offline copies when it's short on space (OFF-5). */
-export async function askPersistent(): Promise<boolean | null> {
+/** Asks the browser not to clear offline copies when it's short on space, unless it already agreed (OFF-5.2). */
+export async function askPersistent(): Promise<void> {
+  if ((await storageInfo()).persisted) return;
   const s = navigator.storage as StorageManager | undefined;
-  if (!s?.persist) return null;
-  return s.persist().catch(() => null);
+  await s?.persist?.().catch(() => undefined);
 }

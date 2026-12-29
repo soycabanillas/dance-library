@@ -3,6 +3,14 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.13.0] - 2026-12-29
+
+### Changed
+
+- The app now asks the phone to protect your offline copies from its automatic cleanup each time you open it, until the
+  phone says yes. Until now it asked only when you turned "Keep offline copies on this device" on by hand. On a phone
+  that is on from the start, so it never asked. The phone can still say no: the Offline page shows its answer (OFF-5).
+
 ## [1.12.0] - 2026-12-29
 
 ### Changed

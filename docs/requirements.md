@@ -183,7 +183,7 @@ Browse the playlists and collections you already have on YouTube and Instagram f
 - **OFF-2** A **"Keep offline"** switch on each video and in bulk. There's also an automatic option that keeps the **top 10 of the practice list** offline; the number can be changed. The marks are saved on the Mac, so both phones keep the same videos and you can also mark videos on the Mac. The Mac's own browser keeps no offline copies.
 - **OFF-3** Offline you can browse your offline videos with their details, play them with all the practice tools, and use markers and loops.
 - **OFF-4** Offline copies update when the phone opens the app while connected: new ones download, and ones you unmarked are removed. A phone never removes a copy because the Mac has lost that video's file. One video that can't be downloaded doesn't hold up the others. _(changed in 1.7.0 and 1.12.0)_
-- **OFF-5** Shows how much phone storage the offline copies use, and lets you remove them. Remove goes by what the Mac says at that moment. _(changed in 1.7.0)_
+- **OFF-5** Shows how much phone storage the offline copies use, and lets you remove them. Remove goes by what the Mac says at that moment. While a phone keeps copies, the app asks it to protect them from its automatic cleanup. _(changed in 1.7.0 and 1.13.0)_
 
 ---
 
@@ -282,6 +282,9 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **OFF-5** _(1.13.0)_: the app asked the phone to protect its copies only when the device switch was turned on by hand.
+  On a phone the switch is on from the start, so it never asked, and the phone could remove the copies when it was short
+  on space. Now it asks each time the app opens, until the phone says yes.
 - **OFF-4** _(1.12.0)_: one video that failed stopped the sync at that point, every time, so the videos after it never
   reached the phone. Now the sync goes on with the others. A finished copy shows at once, where it waited for the whole
   sync to end, and a change made on the phone during a sync that fails is no longer left for the next one.
