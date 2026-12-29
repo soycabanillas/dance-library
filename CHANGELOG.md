@@ -17,6 +17,11 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 - When the Mac stops answering during an update, the Offline page says that the update didn't work. Sometimes it said
   that everything was up to date (OFF-4).
 
+### Fixed
+
+- When an offline copy can't be updated, it keeps the picture and preview it had. It could lose them until a later update
+  worked (OFF-4).
+
 ## [1.11.0] - 2026-12-28
 
 ### Changed

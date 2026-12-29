@@ -238,14 +238,14 @@ describe('offline: the sync of this device', () => {
     await sync.run();
     expect(mac.asked).toEqual([
       '/api/offline',
-      '/media/a/video.mp4?v=1000',
       '/media/a/thumb.jpg?v=1',
       '/media/a/preview.mp4?v=1',
       '/api/videos/a',
-      '/media/b/video.mp4?v=1000',
+      '/media/a/video.mp4?v=1000',
       '/media/b/thumb.jpg?v=1',
       '/media/b/preview.mp4?v=1',
       '/api/videos/b',
+      '/media/b/video.mp4?v=1000',
     ]);
     // b starts once a is done.
     expect(seen.find((s) => s.current?.id === 'b')).toMatchObject({ done: 1, total: 2 });
@@ -464,7 +464,7 @@ describe('offline: the sync of this device', () => {
     });
     await sync.run();
     expect(await Promise.all(counted)).toEqual([[], [], [], [], []]);
-    expect(mac.asked.at(-1)).toBe('/api/videos/a');
+    expect(mac.asked.at(-1)).toBe('/media/a/video.mp4?v=1000');
     expect(await copies()).toEqual(['a']);
     expect(stored()).toEqual(allOf('a'));
 
@@ -477,22 +477,24 @@ describe('offline: the sync of this device', () => {
   });
 
   it('OFF-4.8: a download that fails or is cut off leaves nothing stored, and is tried again at the next sync', async () => {
-    for (const how of ['error', 'cut off'] as const) {
-      caches = stubCaches();
-      mac.items = [item('a')];
-      mac.asked = [];
-      mac.broken.set('/media/a/preview.mp4?v=1', how);
-      await sync.run();
-      // The file and the thumbnail were already stored when the preview went wrong.
-      expect(mac.asked, how).toContain('/media/a/preview.mp4?v=1');
-      expect(stored(), how).toEqual([]);
-      expect(sync.status, how).toMatchObject({ running: false, error: 'some' });
+    for (const file of ['/media/a/preview.mp4?v=1', '/media/a/video.mp4?v=1000'])
+      for (const how of ['error', 'cut off'] as const) {
+        const which = `${file}: ${how}`;
+        caches = stubCaches();
+        mac.items = [item('a')];
+        mac.asked = [];
+        mac.broken.set(file, how);
+        await sync.run();
+        // What came before it was already stored when the file went wrong.
+        expect(mac.asked, which).toContain(file);
+        expect(stored(), which).toEqual([]);
+        expect(sync.status, which).toMatchObject({ running: false, error: 'some' });
 
-      mac.broken.clear();
-      await sync.run();
-      expect(sync.status.error, how).toBeNull();
-      expect(stored(), how).toEqual(allOf('a'));
-    }
+        mac.broken.clear();
+        await sync.run();
+        expect(sync.status.error, which).toBeNull();
+        expect(stored(), which).toEqual(allOf('a'));
+      }
   });
 
   it('OFF-4.9: when the phone is full the sync stops, and keeps the copies it had finished', async () => {
@@ -509,10 +511,10 @@ describe('offline: the sync of this device', () => {
     await Promise.all([sync.run(), sync.run()]);
     expect(mac.asked).toEqual([
       '/api/offline',
-      '/media/a/video.mp4?v=1000',
       '/media/a/thumb.jpg?v=1',
       '/media/a/preview.mp4?v=1',
       '/api/videos/a',
+      '/media/a/video.mp4?v=1000',
       // The second: the copy is there, so only its details are asked for.
       '/api/offline',
       '/api/videos/a',
@@ -589,7 +591,7 @@ describe('offline: the sync of this device', () => {
         : Promise.reject(new TypeError('Failed to fetch'));
     });
     await sync.run();
-    expect(mac.asked).toEqual(['/api/offline', '/media/new/video.mp4?v=1000', '/api/health']);
+    expect(mac.asked).toEqual(['/api/offline', '/media/new/thumb.jpg?v=1', '/api/health']);
     expect(sync.status.error).toBe('failed');
     connection.reportAnswer(new Response());
   });
@@ -601,9 +603,9 @@ describe('offline: the sync of this device', () => {
     await sync.run();
     mac.items = [item('b'), item('a')];
     let full = true;
-    caches.full = (path) => full && path === '/media/b/thumb.jpg?v=1';
+    caches.full = (path) => full && path === '/media/b/video.mp4?v=1000';
     stubFetch((path) => {
-      if (path === '/media/b/video.mp4?v=1000' && full && mac.unwanted?.length === 0) {
+      if (path === '/media/b/thumb.jpg?v=1' && full && mac.unwanted?.length === 0) {
         mac.items = [item('b')];
         mac.unwanted = ['a'];
         void sync.run();
@@ -641,5 +643,54 @@ describe('offline: the sync of this device', () => {
     expect(lists()).toBe(1);
     expect(sync.status).toMatchObject({ running: false, error: 'failed' });
     connection.reportAnswer(new Response());
+  });
+
+  it('OFF-4.7, OFF-4.18: a refresh that fails or loses the Mac leaves the copy as it was, with every file', async () => {
+    const thumbUrl = '/media/a/thumb.jpg?v=2';
+    const previewUrl = '/media/a/preview.mp4?v=2';
+    /** What the phone gets for the details, or for the new preview: an error, or its own copy's details. */
+    const fails: [string, () => Response][] = [
+      ['/api/videos/a', () => Response.json({ error: 'internal' }, { status: 500 })],
+      ['/api/videos/a', () => Response.json({ id: 'a' }, { headers: { 'x-dl-offline': '1' } })],
+      [previewUrl, () => Response.json({ error: 'internal' }, { status: 500 })],
+    ];
+    mac.items = [item('a')];
+    await sync.run();
+    const before = await listCopies();
+    mac.items = [item('a', { thumbUrl, previewUrl })];
+    for (const [broken, answer] of fails) {
+      stubFetch((path) => Promise.resolve(path === broken ? answer() : mac.answer(path)));
+      await sync.run();
+      expect(sync.status.error, broken).toBe('some');
+      expect(stored(), broken).toEqual(allOf('a'));
+      expect(await listCopies(), broken).toEqual(before);
+    }
+    // At the next sync that works, the new ones take the place of the old ones.
+    stubFetch((path) => Promise.resolve(mac.answer(path)));
+    await sync.run();
+    expect(stored()).toEqual([
+      '/api/videos/a',
+      previewUrl,
+      thumbUrl,
+      '/media/a/video.mp4?v=1000',
+      '/offline-copies/a',
+    ]);
+    expect(await listCopies()).toMatchObject([{ thumbUrl, previewUrl }]);
+  });
+
+  it('OFF-4.8, OFF-4.17: a video whose picture, preview or details fail costs no download of its large file', async () => {
+    mac.items = [item('a')];
+    for (const small of ['/media/a/thumb.jpg?v=1', '/media/a/preview.mp4?v=1', '/api/videos/a']) {
+      stubFetch((path) => {
+        const res = mac.answer(path);
+        return Promise.resolve(path === small ? new Response('no', { status: 404 }) : res);
+      });
+      mac.asked = [];
+      await sync.run();
+      expect(mac.asked, small).toContain(small);
+      expect(mac.asked, small).not.toContain('/media/a/video.mp4?v=1000');
+      expect(stored(), small).toEqual([]);
+      expect(sync.status.error, small).toBe('some');
+    }
   });
 });

@@ -221,12 +221,14 @@ export class OfflineSync {
     const urls = copyUrls(item).filter((u) => u !== metaUrl(item.id));
     this.set({ current: { id: item.id, title: item.title, received: 0, size: item.size } });
     try {
-      let bytes = await store(cache, item.videoUrl, (n) =>
-        this.set({ current: { id: item.id, title: item.title, received: n, size: item.size } }),
-      );
+      // The large file last: a video whose small ones fail isn't downloaded for nothing at every sync.
+      let bytes = 0;
       if (item.thumbUrl) bytes += await store(cache, item.thumbUrl);
       if (item.previewUrl) bytes += await store(cache, item.previewUrl);
       const { detail, json } = await detailOf(item.id);
+      bytes += await store(cache, item.videoUrl, (n) =>
+        this.set({ current: { id: item.id, title: item.title, received: n, size: item.size } }),
+      );
       bytes += await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
       // Written last: from now on the copy counts.
       await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
@@ -244,17 +246,23 @@ export class OfflineSync {
 
   /** Same file: new details, and a new thumbnail or preview if they changed. */
   private async refresh(cache: Cache, item: OfflineItem, copy: OfflineCopy): Promise<void> {
-    let bytes = copy.bytes;
-    const swap = async (now: string | null, before: string | null) => {
-      if (now === before) return;
-      if (now) bytes += await store(cache, now);
-      if (before) await cache.delete(before);
-    };
-    await swap(item.thumbUrl, copy.thumbUrl);
-    await swap(item.previewUrl, copy.previewUrl);
-    const { detail, json } = await detailOf(item.id);
-    await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
-    await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
+    const before = new Set(copyUrls(copy));
+    const added = [item.thumbUrl, item.previewUrl].filter(
+      (u): u is string => !!u && !before.has(u),
+    );
+    try {
+      let bytes = copy.bytes;
+      for (const url of added) bytes += await store(cache, url);
+      const { detail, json } = await detailOf(item.id);
+      await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
+      await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
+    } catch (e) {
+      // The copy still names its old files, so they stay and the new ones go.
+      await deleteUrls(added);
+      throw e;
+    }
+    const now = new Set(copyUrls(item));
+    await deleteUrls([...before].filter((u) => !now.has(u)));
   }
 }
 
