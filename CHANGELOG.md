@@ -10,7 +10,7 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 - An offline copy you remove while the phone is updating it stays removed. It could come back in the list without its
   video, and then not play (OFF-4).
 - The space an offline copy uses is right again. It grew each time the video's picture or preview changed. A size that is
-  too big now is corrected the next time the phone updates its copies (OFF-5).
+  too big now is corrected the next time the phone updates that copy (OFF-5).
 
 ## [1.14.0] - 2026-12-29
 

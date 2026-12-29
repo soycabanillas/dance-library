@@ -515,6 +515,22 @@ describe('offline: the sync of this device', () => {
     await removeAt('its entry is written');
   });
 
+  it('OFF-4.4, OFF-4.7: a copy removed on this device while its new file downloads does not come back, and leaves nothing', async () => {
+    mac.items = [item('a')];
+    await sync.run();
+    const [copy] = await listCopies();
+    const videoUrl = '/media/a/video.mp4?v=600';
+    mac.items = [item('a', { videoUrl })];
+    stubFetch(async (path) => {
+      if (path === videoUrl) await removeCopy(copy!);
+      return mac.answer(path);
+    });
+    await sync.run();
+    expect(mac.asked).toContain(videoUrl);
+    expect(sync.status).toMatchObject({ running: false, error: null });
+    expect(stored()).toEqual([]);
+  });
+
   it('OFF-5.1: the space a copy uses is what it stores now, also after its thumbnail and preview changed', async () => {
     // The fake Mac's files have 100 bytes.
     mac.items = [item('a', { size: 100 })];

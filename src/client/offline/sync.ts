@@ -128,6 +128,9 @@ async function storeCopy(
   await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
 }
 
+/** Whether this device still has a copy of the video: Remove on the Offline page may delete it during a sync. */
+const hasCopy = async (id: string) => (await listCopies()).some((c) => c.id === id);
+
 export class OfflineSync {
   status: SyncStatus = {
     running: false,
@@ -242,7 +245,12 @@ export class OfflineSync {
         this.set({ current: { id: item.id, title: item.title, received: n, size: item.size } }),
       );
       // Asked again: they may have changed during a long download.
-      await storeCopy(cache, item, await detailOf(item.id));
+      const details = await detailOf(item.id);
+      await inTurn(async () => {
+        // The copy this one replaces was removed meanwhile: it stays removed (OFF-4.7).
+        if (replaces && !(await hasCopy(item.id))) return deleteUrls(urls);
+        await storeCopy(cache, item, details);
+      });
     } catch (e) {
       // Nothing half-stored stays behind; the old copy (if any) is kept as it was.
       const keep = new Set(replaces ? copyUrls(replaces) : []);
@@ -268,8 +276,8 @@ export class OfflineSync {
     for (const url of added) await store(cache, url);
     const details = await detailOf(item.id);
     await inTurn(async () => {
-      // Removed on the Offline page meanwhile: it stays removed (OFF-4.7).
-      if (!(await listCopies()).some((c) => c.id === item.id)) return deleteUrls(added);
+      // Removed meanwhile: it stays removed (OFF-4.7).
+      if (!(await hasCopy(item.id))) return deleteUrls(added);
       await storeCopy(cache, item, details);
       const now = new Set(copyUrls(item));
       await deleteUrls([...before].filter((u) => !now.has(u)));
