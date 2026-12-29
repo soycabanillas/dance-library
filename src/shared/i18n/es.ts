@@ -253,6 +253,7 @@ export const es: Record<MessageKey, string> = {
   'trash.files.libraryEmpty':
     'Esta biblioteca está vacía. Si tienes una copia de seguridad, restáurala antes: puede saber de qué vídeos son estos archivos. Si añades uno aquí, no podrás restaurar hasta que la biblioteca vuelva a estar vacía.',
   'trash.files.addConfirm': '¿Añadir este archivo a la biblioteca de todos modos?',
+  'trash.files.notListed': 'La app no ha podido comprobar si la papelera tiene archivos sin vídeo.',
   'trash.files.name': 'Archivo de vídeo del {date}',
   'trash.files.add': 'Añadir a la biblioteca',
   'trash.files.newTitle': 'Vídeo de la papelera, {date}',

@@ -607,7 +607,17 @@ export function createTrashService(ctx: AppContext) {
      * there since then may be an only copy that nobody was asked about.
      */
     emptyNow(files: number[] = []): number {
-      const left = service.leftFiles().filter((f) => files.includes(f.id) && !adding.has(f.id));
+      let left: TrashFile[] = [];
+      try {
+        if (files.length > 0)
+          left = service.leftFiles().filter((f) => files.includes(f.id) && !adding.has(f.id));
+      } catch (err) {
+        // The trash's folder can't be read: that keeps no item, as a deleted video's files are elsewhere.
+        ctx.log.error(
+          { err: errorMessage(err) },
+          'trash: could not list the files without an item',
+        );
+      }
       let count = purgeAll(ctx.db.all<TrashRow>('SELECT * FROM trash_items ORDER BY id'));
       for (const { id } of left) {
         const dir = ctx.paths.trashItemDir(id);
@@ -667,6 +677,8 @@ export function createTrashService(ctx: AppContext) {
         // Its pictures couldn't be made.
         if (info.durationMs <= 0) throw new Error('No length found');
       } catch (e) {
+        // Another click added it while it was read.
+        if (!find()) throw notFound('File');
         const reason = errorMessage(e);
         ctx.log.warn({ err: reason, folder }, 'trash: this file could not be read as a video');
         // Any other reason, such as a tool that doesn't start, says nothing about the file, which may be an only copy.

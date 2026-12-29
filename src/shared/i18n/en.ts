@@ -248,6 +248,7 @@ export const en = {
   'trash.files.libraryEmpty':
     'This library is empty. If you have a backup, restore it first: it may know which videos these files are from. After adding one here, you can’t restore until the library is empty again.',
   'trash.files.addConfirm': 'Add this file to the library anyway?',
+  'trash.files.notListed': 'The app couldn’t check whether the trash has files without a video.',
   'trash.files.name': 'Video file from {date}',
   'trash.files.add': 'Add to the library',
   'trash.files.newTitle': 'Video from the trash, {date}',

@@ -8,11 +8,21 @@ import { useI18n } from '../i18n.tsx';
 /** App trash with days left, restore, "Empty now", and the files that no item has (CLP-4). */
 export function TrashPage() {
   const { t, locale } = useI18n();
-  const { data: loaded, reload } = useLoad(() => Promise.all([api.trash(), api.trashFiles()]), []);
+  const { data: loaded, reload } = useLoad(
+    () =>
+      Promise.all([
+        api.trash(),
+        // The items show and can be restored also when these can't be listed.
+        api.trashFiles().catch(() => ({ files: [], libraryEmpty: false, failed: true })),
+      ]),
+    [],
+  );
   const [toast, showToast] = useToast();
   const [adding, setAdding] = useState(false);
   if (!loaded) return <p className="muted">{t('common.loading')}</p>;
-  const [data, { files, libraryEmpty }] = loaded;
+  const [data, left] = loaded;
+  const { files, libraryEmpty } = left;
+  const listFailed = 'failed' in left;
   const restoreFirst = files.length > 0 && libraryEmpty;
   const date = (f: TrashFile) =>
     new Date(f.date).toLocaleDateString(locale, {
@@ -73,7 +83,7 @@ export function TrashPage() {
       </div>
       <p className="muted">{t('trash.help')}</p>
       {data.length === 0 ? (
-        !files.length && <p className="muted">{t('trash.empty')}</p>
+        !files.length && !listFailed && <p className="muted">{t('trash.empty')}</p>
       ) : (
         <ul className="list panel practice-list" data-testid="trash-list">
           {data.map((item) => (
@@ -126,6 +136,11 @@ export function TrashPage() {
             </li>
           ))}
         </ul>
+      )}
+      {listFailed && (
+        <p className="muted" data-testid="trash-files-failed">
+          {t('trash.files.notListed')}
+        </p>
       )}
       {files.length > 0 && (
         <section data-testid="trash-files">

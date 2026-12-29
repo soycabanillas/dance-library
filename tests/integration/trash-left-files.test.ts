@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -223,6 +224,16 @@ it('CLP-4.13: two clicks add it once, and the file of an item is not added', asy
   expect(existsSync(inFolder(item))).toBe(true);
 });
 
+it('CLP-4.13: a click that reads the file while another one adds it is told that it is gone', async () => {
+  await leaveVideo(40);
+  const dir = h.ctx.paths.trashItemDir(40);
+  vi.spyOn(h.ctx.adapters.media, 'probe').mockImplementationOnce(() => {
+    rmSync(dir, { recursive: true });
+    return Promise.reject(new Error('No such file or directory'));
+  });
+  await h.api('POST', '/api/trash/files/40/add', { title: TITLE }, 404);
+});
+
 it('CLP-4.14: "Empty now" deletes the files that the page showed, also when they are all there is', async () => {
   leave(40);
   leave(41);
@@ -241,6 +252,20 @@ it('CLP-4.14: the previous phone app, which does not show them, leaves them alon
   expect(await empty()).toEqual({ purged: 1 });
   expect((await h.api<{ purged: number }>('POST', '/api/trash/empty', {})).purged).toBe(0);
   expect(await left()).toHaveLength(1);
+});
+
+it('CLP-4.14: a trash folder that cannot be read keeps neither the list of items nor "Empty now" from working', async () => {
+  const id = makeVideo(h, 'Deleted');
+  h.ctx.services.trash.trashVideo(id, 'deleted');
+  leave(40);
+  chmodSync(h.ctx.paths.trash, 0o000);
+  closed.push(h.ctx.paths.trash);
+  await h.api('GET', '/api/trash/files', undefined, 500);
+  expect(await trash()).toHaveLength(1);
+  // It names a file that can't be looked for now: the items go, and that file stays.
+  expect(await empty([40])).toEqual({ purged: 1 });
+  chmodSync(h.ctx.paths.trash, 0o755);
+  expect((await left()).map((f) => f.id)).toEqual([40]);
 });
 
 it('CLP-4.14: one that cannot be deleted stays, and does not keep the others', async () => {

@@ -349,6 +349,53 @@ test('CLP-4.15: in an empty library, the trash says to restore the backup first,
   expect(asked).toHaveLength(3);
 });
 
+test('CLP-4.12: when the files without a video cannot be listed, the page says so and still shows the items', async ({
+  page,
+  request,
+}) => {
+  const id = await importIntoInbox(request, unique('listed'));
+  await request.delete(`/api/videos/${id}`);
+  await page.route('**/api/trash/files', (route) =>
+    route.fulfill({ status: 500, json: { error: 'internal', message: 'EACCES' } }),
+  );
+  await page.goto('/#/trash');
+  await expect(page.getByTestId('trash-item')).toHaveCount(1);
+  await expect(page.getByTestId('trash-files-failed')).toContainText('couldn’t check');
+  page.on('dialog', (d) => void d.accept());
+  await page.getByTestId('empty-trash').click();
+  await expect(page.getByTestId('trash-item')).toHaveCount(0);
+  // The app doesn't know that it is.
+  await expect(page.getByTestId('trash-page')).not.toContainText('The trash is empty');
+});
+
+test('CLP-4.13: the page says why a file could not be added, also when the file may be fine', async ({
+  page,
+}) => {
+  await page.route('**/api/trash/files', (route) =>
+    route.fulfill({
+      json: {
+        files: [{ id: 9001, size: 2_000_000, date: '2026-11-03T12:00:00Z' }],
+        libraryEmpty: false,
+      },
+    }),
+  );
+  let answer = { status: 409, error: 'not_read', message: 'ffprobe ENOENT' };
+  await page.route('**/api/trash/files/9001/add', (route) =>
+    route.fulfill({ status: answer.status, json: answer }),
+  );
+  await page.goto('/#/trash');
+  const toast = page.locator('.toast');
+  for (const [error, text] of [
+    ['not_read', 'The app couldn’t check this file, which may be fine: ffprobe ENOENT'],
+    ['not_moved', 'This file can’t be moved: ffprobe ENOENT'],
+    ['not_found', 'This file is no longer in the trash.'],
+  ] as const) {
+    answer = { ...answer, status: error === 'not_found' ? 404 : 409, error };
+    await page.getByTestId('add-trash-file').click();
+    await expect(toast).toHaveText(text);
+  }
+});
+
 test('CLP-4.12: after a rollback, with a server that does not know such files, the trash is as before', async ({
   page,
 }) => {
