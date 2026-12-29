@@ -72,23 +72,35 @@ export async function importIntoInbox(
 }
 
 /**
- * Waits until a video really plays: not paused, and its playhead moving forward, also after an A/B loop sent it back.
- * `paused` turns false as soon as `play()` is called, while the browser may still be starting playback. WebKit on
- * Linux (GStreamer) can lose a pause sent in that moment and play on, so a test that pauses right after playing
- * waits for this first.
+ * How far the playhead must be past its last jump before a test pauses the video, in seconds. WebKit on Linux
+ * (GStreamer) plays on by itself when a pause arrives while a jump is finishing: it reports the end of the jump as
+ * "playing", and the video element starts again without any `play()` from the page. A bare `<video>` does it too;
+ * WebKit on the Mac doesn't (issue 107). The jump can be one nobody asked for: there, the first play after a speed
+ * change starts with one.
+ */
+export const PAST_JUMP = 0.25;
+
+/**
+ * Waits until a video really plays: not paused, and its playhead `PAST_JUMP` past where it started or last jumped
+ * back to. `paused` turns false as soon as `play()` is called, while the browser may still be starting playback.
+ * A test that pauses right after playing waits for this first, then pauses once: a pause that gets lost must fail.
  */
 export async function expectPlaying(video: Locator): Promise<void> {
   await expect(video).toHaveJSProperty('paused', false);
-  // Forward between two looks: a lone jump back (a seek) isn't playing, and after one it moves forward again.
-  let last = await video.evaluate((v: HTMLVideoElement) => v.currentTime);
+  const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime);
+  let last = await time();
+  let from = last;
   await expect
-    .poll(async () => {
-      const now = await video.evaluate((v: HTMLVideoElement) => v.currentTime);
-      const forward = now > last;
-      last = now;
-      return forward;
-    })
-    .toBe(true);
+    .poll(
+      async () => {
+        const now = await time();
+        if (now < last) from = now; // an A/B loop sent it back
+        last = now;
+        return now - from;
+      },
+      { intervals: [50] },
+    )
+    .toBeGreaterThanOrEqual(PAST_JUMP);
 }
 
 /** Fails the test if the page scrolls sideways (narrow screens). */

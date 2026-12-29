@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addLinks, expectPlaying, importIntoInbox, unique } from './helpers.ts';
+import { addLinks, expectPlaying, importIntoInbox, PAST_JUMP, unique } from './helpers.ts';
 
 const video = (page: Page) => page.getByTestId('player-video');
 const currentTime = (page: Page) => video(page).evaluate((v: HTMLVideoElement) => v.currentTime);
@@ -66,6 +66,16 @@ test('PLY-3: an A/B loop jumps back to A and can be saved', async ({ page, reque
   }
   expect(Math.max(...seen)).toBeLessThan(2.3);
   expect(Math.min(...seen.slice(3))).toBeLessThan(1.6); // went back to A at least once
+  // Pause in the middle of the loop, away from the jump back to A (PAST_JUMP says why).
+  await expect
+    .poll(
+      async () => {
+        const t = await currentTime(page);
+        return t >= 1 + PAST_JUMP && t <= 1.5;
+      },
+      { intervals: [50] },
+    )
+    .toBe(true);
   await page.getByTestId('play').click();
   await expect(video(page)).toHaveJSProperty('paused', true);
   await page.getByTestId('loop-name').fill('Swingout');
