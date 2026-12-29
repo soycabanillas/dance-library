@@ -773,3 +773,50 @@ test('OFF-5.3: the Offline page says whether the copies are protected', async ({
     await page.close();
   }
 });
+
+test('OFF-5.2, OFF-5.3: while the copies are not protected the app asks each time it opens, also when the switch was never touched', async ({
+  page,
+  request,
+}) => {
+  await reset(request, 0);
+  // A device that keeps copies from the start, as at the phone address, whose browser says no at first.
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('dl.offline.device')) localStorage.setItem('dl.offline.device', 'on');
+    const answer = () => Promise.resolve(localStorage.getItem('test.granted') === 'yes');
+    StorageManager.prototype.persisted = answer;
+    StorageManager.prototype.persist = () => {
+      const asked = Number(localStorage.getItem('test.asked') ?? 0);
+      localStorage.setItem('test.asked', String(asked + 1));
+      if (localStorage.getItem('test.grants') === 'yes')
+        localStorage.setItem('test.granted', 'yes');
+      return answer();
+    };
+  });
+  const asked = () => page.evaluate(() => Number(localStorage.getItem('test.asked') ?? 0));
+  const says = page.getByTestId('offline-persist');
+  await page.goto('/#/offline');
+  await expect(says).toHaveText("The phone may remove offline copies when it's short on space");
+  expect(await asked()).toBe(1);
+
+  // The next time it opens the browser agrees, and the page says so at once.
+  await page.evaluate(() => localStorage.setItem('test.grants', 'yes'));
+  await page.reload();
+  await expect(says).toHaveText('Protected from automatic cleanup');
+  expect(await asked()).toBe(2);
+
+  // Protected: nothing left to ask.
+  await page.reload();
+  await expect(says).toHaveText('Protected from automatic cleanup');
+  expect(await asked()).toBe(2);
+
+  // A device that keeps no copies doesn't ask until the switch is turned on.
+  const device = page.getByTestId('offline-device');
+  await device.uncheck();
+  await page.evaluate(() => localStorage.removeItem('test.granted'));
+  await page.reload();
+  await expect(device).not.toBeChecked();
+  expect(await asked()).toBe(2);
+  await device.check();
+  await expect(says).toHaveText('Protected from automatic cleanup');
+  expect(await asked()).toBe(3);
+});

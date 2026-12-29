@@ -131,8 +131,8 @@ Words used below:
 
 - `OFF-5.1` The Offline page shows the number of offline videos and the space they use, and the browser's estimate of
   storage used and available (`navigator.storage.estimate()`, when the browser offers it).
-- `OFF-5.2` When this device starts keeping copies, the app asks for **persistent storage**
-  (`navigator.storage.persist()`).
+- `OFF-5.2` While this device keeps copies and they aren't protected yet, the app asks for **persistent storage**
+  (`navigator.storage.persist()`) each time it opens, and when "Keep offline copies on this device" is turned on.
 - `OFF-5.3` The page shows the answer: "Protected from automatic cleanup" or "The phone may remove offline copies when
   it's short on space".
 - `OFF-5.4` Each offline video has **Remove**:

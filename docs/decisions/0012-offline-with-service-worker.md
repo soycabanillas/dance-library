@@ -46,7 +46,8 @@ minute at 720p, so the top 10 of the practice list is a few hundred MB.
 - **Marks live on the Mac** (`videos.keep_offline`), so both phones and the Mac agree. Whether a device keeps copies
   at all is a per-device switch in `localStorage`: on for the phone address, off on `localhost`, so the Mac's browser
   doesn't copy the library into itself.
-- **Persistent storage** is requested with `navigator.storage.persist()` when a device starts keeping copies.
+- **Persistent storage** is requested with `navigator.storage.persist()` each time the app opens on a device that keeps
+  copies, until the browser grants it, and when the device switch is turned on (OFF-5.2, since 1.13.0).
 - No new dependency: the worker is a small TypeScript file built by Vite as a second entry (`/sw.js`), with the list of
   shell files injected at build time.
 
