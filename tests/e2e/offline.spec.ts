@@ -535,7 +535,9 @@ test('OFF-4.8: a sync deletes an old file that no copy names, and every file it 
         const cache = await caches.open(name);
         const all: Record<string, boolean> = {};
         for (const req of await cache.keys()) {
-          const at = Date.parse((await cache.match(req))!.headers.get('date') ?? '');
+          const res = await cache.match(req);
+          if (!res) continue; // deleted by the sync just now
+          const at = Date.parse(res.headers.get('date') ?? '');
           all[new URL(req.url).pathname] = Math.abs(Date.now() - at) < 72 * 3600_000;
         }
         return all;
