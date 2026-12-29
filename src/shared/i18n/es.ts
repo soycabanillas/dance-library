@@ -551,6 +551,7 @@ export const es: Record<MessageKey, string> = {
   'offline.downloading': 'Descargando {title}: {received} de {size}',
   'offline.quota': 'El teléfono no tiene espacio para más copias sin conexión',
   'offline.failed': 'No se pudieron actualizar las copias sin conexión; se volverá a intentar',
+  'offline.some': 'Algunas copias sin conexión no se pudieron actualizar; se volverá a intentar',
   'offline.reason.marked': 'Guardado sin conexión',
   'offline.reason.practice': 'Entre los {n} primeros de la lista de práctica',
   'offline.reason.both': 'Guardado sin conexión y entre los {n} primeros de la lista de práctica',

@@ -486,7 +486,7 @@ describe('offline: the sync of this device', () => {
       // The file and the thumbnail were already stored when the preview went wrong.
       expect(mac.asked, how).toContain('/media/a/preview.mp4?v=1');
       expect(stored(), how).toEqual([]);
-      expect(sync.status, how).toMatchObject({ running: false, error: 'failed' });
+      expect(sync.status, how).toMatchObject({ running: false, error: 'some' });
 
       mac.broken.clear();
       await sync.run();
@@ -517,5 +517,129 @@ describe('offline: the sync of this device', () => {
       '/api/offline',
       '/api/videos/a',
     ]);
+  });
+
+  it('OFF-4.16: a finished copy can be shown before the next video starts', async () => {
+    mac.items = [item('a'), item('b')];
+    /** The copies stored each time the status says that nothing is being downloaded: the page reads them then. */
+    const shown: Promise<string[]>[] = [];
+    let bStarted = false;
+    sync.subscribe((s) => {
+      bStarted ||= s.current?.id === 'b';
+      if (s.running && !s.current && !bStarted) shown.push(copies());
+    });
+    await sync.run();
+    expect((await Promise.all(shown)).at(-1)).toEqual(['a']);
+  });
+
+  it('OFF-4.8, OFF-4.17: a video that fails to download or refresh does not stop the ones after it, and is tried again', async () => {
+    mac.items = [item('old'), item('kept')];
+    await sync.run();
+    mac.items = [
+      item('a'),
+      item('b'),
+      item('c'),
+      item('old', { thumbUrl: '/media/old/thumb.jpg?v=2' }),
+      item('kept', { title: 'New title' }),
+    ];
+    mac.broken.set('/media/a/video.mp4?v=1000', 'error');
+    mac.broken.set('/media/b/preview.mp4?v=1', 'cut off');
+    mac.broken.set('/media/old/thumb.jpg?v=2', 'error');
+    await sync.run();
+    expect((await copies()).sort()).toEqual(['c', 'kept', 'old']);
+    expect((await listCopies()).find((c) => c.id === 'kept')?.title).toBe('New title');
+    expect(sync.status).toMatchObject({ running: false, error: 'some', done: 5, total: 5 });
+
+    mac.broken.clear();
+    await sync.run();
+    expect((await copies()).sort()).toEqual(['a', 'b', 'c', 'kept', 'old']);
+    expect(sync.status.error).toBeNull();
+  });
+
+  it('OFF-4.18: when the Mac stops answering the sync stops there, also when the details come from the copy', async () => {
+    mac.items = [item('a'), item('b')];
+    await sync.run();
+    const { lastSync } = sync.status;
+    const before = await listCopies();
+    // From a's details on, the service worker answers in the Mac's place: from the copy, or that there's no Mac.
+    let gone = false;
+    stubFetch(async (path) => {
+      gone ||= path === '/api/videos/a';
+      const res = mac.answer(path);
+      if (!gone) return res;
+      const headers = { 'x-dl-offline': '1' };
+      return path.startsWith('/api/videos/')
+        ? new Response(await res.text(), { headers })
+        : Response.json({ error: 'offline' }, { status: 503, headers });
+    });
+    mac.asked = [];
+    await sync.run();
+    expect(mac.asked).toEqual(['/api/offline', '/api/videos/a', '/api/health']);
+    expect(sync.status).toMatchObject({ running: false, error: 'failed', lastSync });
+    expect(await listCopies()).toEqual(before);
+
+    // The same in the middle of a download, with no answer at all.
+    connection.reportAnswer(new Response());
+    mac.items = [item('new'), item('next')];
+    mac.asked = [];
+    stubFetch((path) => {
+      const res = mac.answer(path);
+      return path === '/api/offline'
+        ? Promise.resolve(res)
+        : Promise.reject(new TypeError('Failed to fetch'));
+    });
+    await sync.run();
+    expect(mac.asked).toEqual(['/api/offline', '/media/new/video.mp4?v=1000', '/api/health']);
+    expect(sync.status.error).toBe('failed');
+    connection.reportAnswer(new Response());
+  });
+
+  it('OFF-4.19: a sync asked for during one that ends with an error starts after it, unless the Mac is gone', async () => {
+    const lists = () => mac.asked.filter((p) => p === '/api/offline').length;
+    // The phone is full while b downloads, and I stop keeping a: the next sync makes room.
+    mac.items = [item('a')];
+    await sync.run();
+    mac.items = [item('b'), item('a')];
+    let full = true;
+    caches.full = (path) => full && path === '/media/b/thumb.jpg?v=1';
+    stubFetch((path) => {
+      if (path === '/media/b/video.mp4?v=1000' && full && mac.unwanted?.length === 0) {
+        mac.items = [item('b')];
+        mac.unwanted = ['a'];
+        void sync.run();
+      } else if (path === '/api/offline' && mac.unwanted?.length) full = false;
+      return Promise.resolve(mac.answer(path));
+    });
+    mac.asked = [];
+    await sync.run();
+    expect(lists()).toBe(2);
+    expect(await copies()).toEqual(['b']);
+    expect(sync.status).toMatchObject({ running: false, error: null });
+
+    // The list itself fails, with the Mac there: asked for once more.
+    let failing = true;
+    stubFetch((path) => {
+      const res = mac.answer(path);
+      if (path !== '/api/offline' || !failing) return Promise.resolve(res);
+      failing = false;
+      void sync.run();
+      return Promise.resolve(Response.json({ error: 'internal' }, { status: 500 }));
+    });
+    mac.asked = [];
+    await sync.run();
+    expect(lists()).toBe(2);
+    expect(sync.status.error).toBeNull();
+
+    // No Mac: it isn't asked again until the connection comes back.
+    stubFetch((path) => {
+      mac.answer(path);
+      if (path === '/api/offline') void sync.run();
+      return Promise.reject(new TypeError('Failed to fetch'));
+    });
+    mac.asked = [];
+    await sync.run();
+    expect(lists()).toBe(1);
+    expect(sync.status).toMatchObject({ running: false, error: 'failed' });
+    connection.reportAnswer(new Response());
   });
 });

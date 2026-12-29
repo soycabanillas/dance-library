@@ -207,7 +207,7 @@ export function SyncLine() {
           t('offline.syncing', { done: s.done, total: s.total })
         ) : s.error ? (
           <span className="warning" data-testid="offline-sync-error">
-            {t(s.error === 'quota' ? 'offline.quota' : 'offline.failed')}
+            {t(`offline.${s.error}`)}
           </span>
         ) : s.lastSync ? (
           <span className="muted">

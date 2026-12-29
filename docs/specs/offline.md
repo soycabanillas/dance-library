@@ -115,6 +115,15 @@ Words used below:
 - `OFF-4.15` A downloaded video whose file the Mac is missing is never `unwanted`: its copy stays also after I unmark
   it on the Mac, and also after it became a link while the library still knows that its file is missing, until I
   remove it on this device or the video is in the trash.
+- `OFF-4.16` A finished copy shows in the Offline page's list, and its card gets the Offline badge (OFF-2.14), as soon
+  as it's stored, while the sync goes on with the other videos.
+- `OFF-4.17` A video that can't be downloaded or refreshed doesn't stop the others: the sync goes on with the next one,
+  and at its end the Offline page says "Some offline copies couldn't be updated; they'll be tried again".
+- `OFF-4.18` When the Mac stops answering during a sync, the sync stops there and the Offline page says "Couldn't
+  update the offline copies; they'll be tried again". Details that this device answers from its own copy (OFF-3.7)
+  don't count as an answer of the Mac.
+- `OFF-4.19` A sync asked for while another one runs starts when that one ends, also when it ended with an error,
+  unless the Mac no longer answers: then the next one starts when the connection comes back (OFF-4.1).
 - Note: a phone still running the app of 1.6 removes such copies until it has updated (OFF-1.10), which takes one
   opening of the app while connected. And a phone whose Mac runs 1.6 again (after a rollback) removes them as 1.6 did.
 

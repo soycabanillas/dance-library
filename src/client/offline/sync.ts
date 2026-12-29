@@ -3,6 +3,7 @@
 import {
   metaUrl,
   OFFLINE_CACHE,
+  OFFLINE_HEADER,
   planOfflineSync,
   type OfflineCopy,
   type OfflineItem,
@@ -10,7 +11,7 @@ import {
   type SyncAction,
 } from '../../shared/offline.ts';
 import type { VideoDetail } from '../../shared/types.ts';
-import { checkConnection } from './connection.ts';
+import { checkConnection, isOffline } from './connection.ts';
 import {
   copyUrls,
   deleteUrls,
@@ -27,8 +28,11 @@ export interface SyncStatus {
   total: number;
   /** The video being downloaded now. */
   current: { id: string; title: string; received: number; size: number } | null;
-  /** Why the last sync stopped early. */
-  error: 'quota' | 'failed' | null;
+  /**
+   * How the last sync went wrong: it stopped because the phone is full or the Mac didn't answer (or its list couldn't
+   * be read), or it reached its end without some of the videos (OFF-4.17).
+   */
+  error: 'quota' | 'failed' | 'some' | null;
   lastSync: string | null;
 }
 
@@ -105,7 +109,8 @@ async function putJson(cache: Cache, url: string, data: unknown): Promise<number
 
 async function detailOf(id: string): Promise<{ detail: VideoDetail; json: string }> {
   const res = await fetch(`/api/videos/${encodeURIComponent(id)}`, { cache: 'no-store' });
-  if (!res.ok) throw new Error(`details ${id}: ${res.status}`);
+  // From this device's own copy: the Mac didn't answer (OFF-4.18).
+  if (!res.ok || res.headers.has(OFFLINE_HEADER)) throw new Error(`details ${id}: ${res.status}`);
   const json = await res.text();
   return { detail: JSON.parse(json) as VideoDetail, json };
 }
@@ -144,18 +149,29 @@ export class OfflineSync {
     try {
       do {
         this.again = false;
-        await this.once();
-      } while (this.again && deviceKeepsCopies());
-      this.set({ lastSync: new Date().toISOString() });
-    } catch (e) {
-      this.set({ error: isQuota(e) ? 'quota' : 'failed' });
-      if (!isQuota(e)) void checkConnection();
+        this.set({ error: await this.pass() });
+        // Without the Mac there's no point in asking again: a sync starts when it's back (OFF-4.19).
+      } while (this.again && deviceKeepsCopies() && !isOffline());
     } finally {
       this.set({ running: false, current: null });
     }
   }
 
-  private async once(): Promise<void> {
+  /** One sync from the Mac's list on; returns what went wrong. */
+  private async pass(): Promise<SyncStatus['error']> {
+    try {
+      const all = await this.once();
+      this.set({ lastSync: new Date().toISOString() });
+      return all ? null : 'some';
+    } catch (e) {
+      if (isQuota(e)) return 'quota';
+      if (!isOffline()) await checkConnection();
+      return 'failed';
+    }
+  }
+
+  /** Returns whether every video was downloaded or refreshed. Throws when the sync can't go on. */
+  private async once(): Promise<boolean> {
     const res = await fetch('/api/offline', { cache: 'no-store' });
     if (!res.ok) throw new Error(`offline list: ${res.status}`);
     const list = (await res.json()) as OfflineList;
@@ -163,8 +179,9 @@ export class OfflineSync {
     const cache = await caches.open(OFFLINE_CACHE);
     const counted = (a: SyncAction) => a.kind === 'download' || a.kind === 'refresh';
     this.set({ total: actions.filter(counted).length, done: 0 });
+    let all = true;
     for (const a of actions) {
-      if (!deviceKeepsCopies()) return;
+      if (!deviceKeepsCopies()) break;
       if (a.kind === 'remove') {
         const copy = (await listCopies()).find((c) => c.id === a.id);
         if (copy) await removeCopy(copy);
@@ -182,10 +199,18 @@ export class OfflineSync {
         });
         continue;
       }
-      if (a.kind === 'download') await this.download(cache, a.item, a.replaces);
-      else await this.refresh(cache, a.item, a.copy);
-      this.set({ done: this.status.done + 1 });
+      try {
+        if (a.kind === 'download') await this.download(cache, a.item, a.replaces);
+        else await this.refresh(cache, a.item, a.copy);
+      } catch (e) {
+        // One video's problem doesn't stop the others (OFF-4.17); a full phone or a Mac that's gone does.
+        if (isQuota(e) || !(await checkConnection())) throw e;
+        all = false;
+      }
+      // `current: null` between two videos: the page reads the finished copies then (OFF-4.16).
+      this.set({ done: this.status.done + 1, current: null });
     }
+    return all;
   }
 
   private async download(

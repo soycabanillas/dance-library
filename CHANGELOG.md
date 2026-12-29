@@ -3,6 +3,20 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.12.0] - 2026-12-29
+
+### Changed
+
+- When one video can't be copied to the phone, the videos after it are copied anyway. Until now the update stopped at the
+  first one that failed, every time. The Offline page then says "Some offline copies couldn't be updated; they'll be
+  tried again" (OFF-4).
+- A finished offline copy shows on the Offline page, and gets its Offline badge, at once. Until now it waited until the
+  whole update ended (OFF-4).
+- A change you make on the phone while its offline copies are updating is no longer left for the next update when the
+  one running fails, unless the Mac can't be reached (OFF-4).
+- When the Mac stops answering during an update, the Offline page says that the update didn't work. Sometimes it said
+  that everything was up to date (OFF-4).
+
 ## [1.11.0] - 2026-12-28
 
 ### Changed
