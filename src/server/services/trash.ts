@@ -13,7 +13,7 @@ import {
 import { dirname, join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { daysLeft, isExpired } from '../domain/trash.ts';
-import { badRequest, conflict, errorMessage, notFound } from '../errors.ts';
+import { AppError, badRequest, conflict, errorMessage, notFound } from '../errors.ts';
 import type { TrashFile, TrashItem } from '../../shared/types.ts';
 import { autoPreviewWindow, type MediaInfo } from '../domain/shrink.ts';
 import { newVideoId } from '../paths.ts';
@@ -31,7 +31,13 @@ interface TrashRow {
   trashed_at: string;
 }
 
+/** What the tools say of a file that they could read, and that is no video. */
+const NO_VIDEO = /Invalid data found|moov atom not found|No video stream found|No length found/;
+
 export function createTrashService(ctx: AppContext) {
+  /** The folders whose file is being added to the library, and by how many clicks: "Empty now" leaves them alone. */
+  const adding = new Map<number, number>();
+
   const now = () => ctx.adapters.clock.now();
 
   function requireItem(id: number): TrashRow {
@@ -601,7 +607,7 @@ export function createTrashService(ctx: AppContext) {
      * there since then may be an only copy that nobody was asked about.
      */
     emptyNow(files: number[] = []): number {
-      const left = service.leftFiles().filter((f) => files.includes(f.id));
+      const left = service.leftFiles().filter((f) => files.includes(f.id) && !adding.has(f.id));
       let count = purgeAll(ctx.db.all<TrashRow>('SELECT * FROM trash_items ORDER BY id'));
       for (const { id } of left) {
         const dir = ctx.paths.trashItemDir(id);
@@ -642,7 +648,7 @@ export function createTrashService(ctx: AppContext) {
 
     /**
      * "Add to the library" (CLP-4.13): such a file becomes a new video as it is, and only its pictures are made. Returns
-     * the video's ID. When it can't, the file stays where it is.
+     * the video's ID. When it can't, the file stays where it is, and the error's code says why: the page has the words.
      */
     async addLeftFile(folder: number, title: string): Promise<string> {
       const find = () => service.leftFiles().find((f) => f.id === folder);
@@ -650,13 +656,20 @@ export function createTrashService(ctx: AppContext) {
       const dir = ctx.paths.trashItemDir(folder);
       const from = join(dir, 'video.mp4');
       let info: MediaInfo;
+      adding.set(folder, (adding.get(folder) ?? 0) + 1);
       try {
         info = await ctx.adapters.media.probe(from);
         // Its pictures couldn't be made.
-        if (info.durationMs <= 0) throw new Error('It has no length');
+        if (info.durationMs <= 0) throw new Error('No length found');
       } catch (e) {
-        ctx.log.warn({ err: errorMessage(e), folder }, 'trash: this file is no video');
-        throw conflict('This file can’t be read as a video');
+        const reason = errorMessage(e);
+        ctx.log.warn({ err: reason, folder }, 'trash: this file could not be read as a video');
+        // Any other reason, such as a tool that doesn't start, says nothing about the file, which may be an only copy.
+        throw new AppError(409, NO_VIDEO.test(reason) ? 'not_a_video' : 'not_read', reason);
+      } finally {
+        const others = adding.get(folder)! - 1;
+        if (others) adding.set(folder, others);
+        else adding.delete(folder);
       }
       // Nothing waits from here on: another click may have added it meanwhile.
       const file = find();
@@ -687,7 +700,7 @@ export function createTrashService(ctx: AppContext) {
       } catch (e) {
         ctx.db.run('DELETE FROM videos WHERE id = ?', id);
         rmSync(ctx.paths.videoDir(id), { recursive: true, force: true });
-        throw conflict(`This file can’t be moved: ${errorMessage(e)}`);
+        throw new AppError(409, 'not_moved', errorMessage(e));
       }
       ctx.services.queue.enqueue('preview', id, {
         thumb: true,

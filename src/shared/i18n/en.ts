@@ -249,6 +249,10 @@ export const en = {
   'trash.files.add': 'Add to the library',
   'trash.files.newTitle': 'Video from the trash, {date}',
   'trash.files.added': 'Added to the library: {title}',
+  'trash.files.notVideo': 'This file can’t be read as a video.',
+  'trash.files.notRead': 'The app couldn’t check this file, which may be fine: {reason}',
+  'trash.files.notMoved': 'This file can’t be moved: {reason}',
+  'trash.files.gone': 'This file is no longer in the trash.',
   'trash.fileMissing': 'The file isn’t on this Mac, so it can’t be restored.',
   'trash.untilEmptied':
     'If a backup has it, it stays there until you empty the trash or the video has a file again.',

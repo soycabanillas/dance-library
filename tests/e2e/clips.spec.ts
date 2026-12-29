@@ -258,7 +258,15 @@ test('CLP-4.12, CLP-4.13, CLP-4.14: files without a video show in the trash, and
   await expect(page.getByTestId('trash-files')).toContainText('It may be the only copy');
   await expect(files.first()).toContainText('Video file from Nov 3, 2026');
   await expect(files.first()).toContainText(/\d (KB|MB)/);
-  await expect(page.getByTestId('days-left')).toHaveCount(0);
+  // Below the items, which have their days left.
+  await request.delete(`/api/videos/${id}`);
+  await page.reload();
+  await expect(page.getByTestId('days-left')).toHaveCount(1);
+  await expect(page.getByTestId('trash-files').getByTestId('days-left')).toHaveCount(0);
+  const [items, below] = await Promise.all(
+    ['trash-list', 'trash-files'].map((part) => page.getByTestId(part).boundingBox()),
+  );
+  expect(below!.y).toBeGreaterThanOrEqual(items!.y + items!.height);
   await page.setViewportSize({ width: 375, height: 700 });
   await expectNoHorizontalScroll(page);
 
@@ -273,7 +281,7 @@ test('CLP-4.12, CLP-4.13, CLP-4.14: files without a video show in the trash, and
   expect(found.items).toMatchObject([{ title, status: 'ready' }]);
 
   await files.last().getByTestId('add-trash-file').click();
-  await expect(page.locator('.toast')).toContainText('can’t be read as a video');
+  await expect(page.locator('.toast')).toHaveText('This file can’t be read as a video.');
   await expect(files).toHaveCount(2);
 
   const asked: string[] = [];
@@ -289,7 +297,7 @@ test('CLP-4.12, CLP-4.13, CLP-4.14: files without a video show in the trash, and
   await expect(files).toHaveCount(0);
   await expect(page.getByTestId('empty-trash')).toBeDisabled();
   expect([9001, 9002, 9003].some((n) => existsSync(folder(n)))).toBe(false);
-  for (const v of [id, found.items[0]!.id]) await request.delete(`/api/videos/${v}`);
+  await request.delete(`/api/videos/${found.items[0]!.id}`);
   expect((await request.post('/api/trash/empty')).ok()).toBe(true);
 });
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { TrashFile } from '../../shared/types.ts';
 import { formatBytes } from '../../shared/format.ts';
-import { api } from '../api.ts';
+import { api, ApiError } from '../api.ts';
 import { useLoad, useToast } from '../hooks.ts';
 import { useI18n } from '../i18n.tsx';
 
@@ -19,13 +19,21 @@ export function TrashPage() {
       month: 'short',
       year: 'numeric',
     });
+  const whyNot = (e: Error): string => {
+    const code = e instanceof ApiError ? e.code : null;
+    if (code === 'not_a_video') return t('trash.files.notVideo');
+    if (code === 'not_read') return t('trash.files.notRead', { reason: e.message });
+    if (code === 'not_moved') return t('trash.files.notMoved', { reason: e.message });
+    if (code === 'not_found') return t('trash.files.gone');
+    return e.message;
+  };
   const add = (f: TrashFile) => {
     const title = t('trash.files.newTitle', { date: date(f) });
     setAdding(true);
     void api
       .addTrashFile(f.id, title)
       .then(() => showToast(t('trash.files.added', { title })))
-      .catch((e: Error) => showToast(e.message))
+      .catch((e: Error) => showToast(whyNot(e)))
       .then(reload)
       .finally(() => setAdding(false));
   };
@@ -49,7 +57,7 @@ export function TrashPage() {
         <button
           type="button"
           className="danger"
-          disabled={!data.length && !files.length}
+          disabled={adding || (!data.length && !files.length)}
           data-testid="empty-trash"
           onClick={() =>
             window.confirm(emptyQuestion) &&

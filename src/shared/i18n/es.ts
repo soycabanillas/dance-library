@@ -254,6 +254,11 @@ export const es: Record<MessageKey, string> = {
   'trash.files.add': 'Añadir a la biblioteca',
   'trash.files.newTitle': 'Vídeo de la papelera, {date}',
   'trash.files.added': 'Añadido a la biblioteca: {title}',
+  'trash.files.notVideo': 'Este archivo no se puede leer como vídeo.',
+  'trash.files.notRead':
+    'La app no ha podido comprobar este archivo, que puede estar bien: {reason}',
+  'trash.files.notMoved': 'Este archivo no se puede mover: {reason}',
+  'trash.files.gone': 'Este archivo ya no está en la papelera.',
   'trash.fileMissing': 'El archivo no está en este Mac, así que no se puede restaurar.',
   'trash.untilEmptied':
     'Si una copia de seguridad lo tiene, sigue ahí hasta que vacíes la papelera o el vídeo vuelva a tener un archivo.',

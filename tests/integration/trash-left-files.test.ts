@@ -143,13 +143,14 @@ it('CLP-4.13: "Add to the library" makes it a new video with the same file, new 
 
 it('CLP-4.13: a file that cannot be read as a video stays where it is, and the answer says why', async () => {
   const file = leave(40);
-  const no = await h.api<{ message: string }>(
-    'POST',
-    '/api/trash/files/40/add',
-    { title: TITLE },
-    409,
-  );
-  expect(no.message).toContain('can’t be read as a video');
+  const add = () =>
+    h.api<{ error: string; message: string }>(
+      'POST',
+      '/api/trash/files/40/add',
+      { title: TITLE },
+      409,
+    );
+  expect((await add()).error).toBe('not_a_video');
   // Nor one without a length, of which no picture can be made.
   const info = { width: 640, height: 360, rotation: 0, fps: 25, hasAudio: false };
   vi.spyOn(h.ctx.adapters.media, 'probe').mockResolvedValueOnce({
@@ -157,7 +158,18 @@ it('CLP-4.13: a file that cannot be read as a video stays where it is, and the a
     durationMs: 0,
     creationTime: null,
   });
-  await h.api('POST', '/api/trash/files/40/add', { title: TITLE }, 409);
+  expect((await add()).error).toBe('not_a_video');
+  // The file may be fine when it couldn't be checked: the answer doesn't say that it's no video.
+  vi.spyOn(h.ctx.adapters.media, 'probe').mockRejectedValueOnce(
+    new Error('ffprobe: spawn ffprobe ENOENT'),
+  );
+  expect(await add()).toEqual({ error: 'not_read', message: 'ffprobe: spawn ffprobe ENOENT' });
+  chmodSync(file, 0o000);
+  expect(await add()).toMatchObject({
+    error: 'not_read',
+    message: expect.stringContaining('Permission denied') as string,
+  });
+  chmodSync(file, 0o644);
   expect(readFileSync(file, 'utf8')).toBe('a file');
   expect(await videos()).toEqual([]);
   expect(await left()).toHaveLength(1);
@@ -167,13 +179,14 @@ it('CLP-4.13: a file that cannot be moved stays where it is, and leaves no video
   const { file, bytes } = await leaveVideo(40);
   const before = readdirSync(join(h.ctx.paths.videoDir('x'), '..'));
   lock(h.ctx.paths.trashItemDir(40));
-  const no = await h.api<{ message: string }>(
+  const no = await h.api<{ error: string; message: string }>(
     'POST',
     '/api/trash/files/40/add',
     { title: TITLE },
     409,
   );
-  expect(no.message).toContain('can’t be moved');
+  expect(no.error).toBe('not_moved');
+  expect(no.message).toContain('EACCES');
   expect(readFileSync(file).equals(bytes)).toBe(true);
   expect(await videos()).toEqual([]);
   expect(readdirSync(join(h.ctx.paths.videoDir('x'), '..'))).toEqual(before);
@@ -226,12 +239,38 @@ it('CLP-4.14: one that cannot be deleted stays, and does not keep the others', a
   expect(readFileSync(file, 'utf8')).toBe('a file');
 });
 
-it('CLP-4.14: a number that an item has got since the page was loaded is only emptied with that item', async () => {
-  const { item } = trashed('Kept');
-  vi.spyOn(h.ctx.log, 'error');
-  lock(h.ctx.paths.trashItemDir(item));
-  // The item can't be deleted, so its file stays too.
+it('CLP-4.14: a file that an item has got since the page was loaded stays as long as that item does', async () => {
+  const { id, item } = trashed('Kept');
+  h.ctx.services.trash.trashVideo(id, 'deleted');
+  // The deleted video can't go, so its file stays with it (CLP-4.10), though nothing keeps that one from being deleted.
+  writeFileSync(join(h.ctx.paths.videoDir(id), 'thumb.jpg'), 'a picture');
+  lock(h.ctx.paths.videoDir(id));
   expect(await empty([item])).toEqual({ purged: 0 });
   expect(existsSync(inFolder(item))).toBe(true);
-  expect((await trash()).map((t) => t.id)).toEqual([item]);
+  expect(await trash()).toHaveLength(2);
+});
+
+it('CLP-4.14, CLP-4.13: a file that is being added is not deleted meanwhile', async () => {
+  await leaveVideo(40);
+  leave(41);
+  const probe = h.ctx.adapters.media.probe.bind(h.ctx.adapters.media);
+  let read = () => {};
+  const reading = new Promise<void>((resolve) => (read = resolve));
+  let started = () => {};
+  const start = new Promise<void>((resolve) => (started = resolve));
+  vi.spyOn(h.ctx.adapters.media, 'probe').mockImplementationOnce(async (file) => {
+    started();
+    await reading;
+    return probe(file);
+  });
+  const adding = h.api<{ videoId: string }>('POST', '/api/trash/files/40/add', { title: TITLE });
+  await start;
+  expect(await empty([40, 41])).toEqual({ purged: 1 });
+  read();
+  const { videoId } = await adding;
+  expect(existsSync(h.ctx.paths.videoFile(videoId))).toBe(true);
+  // One whose adding failed can be deleted again.
+  leave(42);
+  await h.api('POST', '/api/trash/files/42/add', { title: TITLE }, 409);
+  expect(await empty([42])).toEqual({ purged: 1 });
 });
