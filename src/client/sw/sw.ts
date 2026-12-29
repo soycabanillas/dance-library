@@ -5,6 +5,7 @@
 // - Quick reads from the Mac give up after 6 seconds; a stored video's details are then answered from its copy.
 // Everything else goes to the network untouched.
 import {
+  appNotRunning,
   OFFLINE_CACHE,
   OFFLINE_HEADER,
   parseRange,
@@ -70,15 +71,18 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(appFile(req));
 });
 
-function withTimeout(req: Request, ms: number): Promise<Response> {
+/** Asks the Mac; fails when it doesn't answer in time or its app isn't running. */
+async function askMac(req: Request, ms: number): Promise<Response> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
-  return fetch(req, { signal: ctl.signal }).finally(() => clearTimeout(timer));
+  const res = await fetch(req, { signal: ctl.signal }).finally(() => clearTimeout(timer));
+  if (appNotRunning(res)) throw new Error("The Mac's app isn't running");
+  return res;
 }
 
 async function openApp(req: Request): Promise<Response> {
   try {
-    return await withTimeout(req, NAVIGATION_TIMEOUT_MS);
+    return await askMac(req, NAVIGATION_TIMEOUT_MS);
   } catch {
     const shell = await caches.open(SHELL_CACHE);
     return (await shell.match('/index.html')) ?? Response.error();
@@ -99,7 +103,7 @@ function offlineAnswer(body: unknown, status: number): Response {
 
 async function quickRead(req: Request, url: URL): Promise<Response> {
   try {
-    return await withTimeout(req, TIMEOUT_MS);
+    return await askMac(req, TIMEOUT_MS);
   } catch {
     const id = DETAILS.exec(url.pathname)?.[1];
     if (id) {

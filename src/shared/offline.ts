@@ -9,6 +9,14 @@ export const SHELL_CACHE_PREFIX = 'dl-shell-';
 /** Set by the service worker on answers it made up because the Mac didn't answer (OFF-3). */
 export const OFFLINE_HEADER = 'x-dl-offline';
 
+/**
+ * The phone address answers 502 when the Mac's app isn't running (`tailscale serve`); the app itself never does.
+ * It counts as no answer (OFF-3.16).
+ */
+export function appNotRunning(res: { status: number }): boolean {
+  return res.status === 502;
+}
+
 /** Where a copy's meta entry is stored. Not a real route: only read from Cache Storage. */
 export function metaUrl(id: string): string {
   return `/offline-copies/${id}`;

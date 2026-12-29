@@ -1,5 +1,6 @@
-// A Mac that answers slowly: a small proxy in front of the test server. Playwright's `page.route` never sees the
-// requests a service worker makes, so the tests of slow answers and of a download under way open the app through this.
+// A Mac that answers slowly, or whose app isn't running: a small proxy in front of the test server. Playwright's
+// `page.route` never sees the requests a service worker makes, so the tests of slow answers, of a download under way
+// and of a stopped app open the app through this.
 import { createServer, request as ask } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -10,6 +11,8 @@ export interface SlowMac {
   hold(path: RegExp): () => void;
   /** The same, but the first half of the answer is sent at once. */
   holdHalfway(path: RegExp): () => void;
+  /** The Mac's app stops: every answer is the empty 502 page of the phone address (`tailscale serve`). */
+  stopApp(): void;
   close(): Promise<void>;
 }
 
@@ -24,7 +27,9 @@ export async function slowMac(mac: string): Promise<SlowMac> {
       release();
     };
   };
+  let stopped = false;
   const server = createServer((req, res) => {
+    if (stopped) return void res.writeHead(502).end();
     const url = new URL(req.url!, mac);
     const hold = [...holds].find((h) => h.path.test(url.pathname));
     const pass = async () => {
@@ -52,6 +57,7 @@ export async function slowMac(mac: string): Promise<SlowMac> {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     hold: (path) => add(path, false),
     holdHalfway: (path) => add(path, true),
+    stopApp: () => void (stopped = true),
     close: () =>
       new Promise((done) => {
         server.close(() => done());

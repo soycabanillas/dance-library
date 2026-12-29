@@ -116,8 +116,8 @@ only.
   the practice list are kept too (Settings › Offline sets the number; 0 turns it off). Phones update their copies
   whenever the app opens with a connection. Menu › **Offline** shows the copies, the space they use, and removes
   them ([ADR 0012](docs/decisions/0012-offline-with-service-worker.md)).
-- **Offline** (airplane mode, or the Mac asleep): Library, New and Practice show the videos on the phone, which play
-  with the mirror, speed, loops and markers. Changes need the Mac.
+- **Offline** (airplane mode, the Mac asleep, or its app not running): Library, New and Practice show the videos on the
+  phone, which play with the mirror, speed, loops and markers. Changes need the Mac.
 - Away from home it works whenever the Mac is on and awake and Tailscale is connected on both.
 
 **Check on your phones** (once after setting up, on the iPhone and on the Android phone):
