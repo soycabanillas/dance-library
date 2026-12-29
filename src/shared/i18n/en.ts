@@ -245,6 +245,9 @@ export const en = {
   'trash.files.title': 'Files without a video',
   'trash.files.help':
     'The app doesn’t know which video each of these is from, for example after a restore. It may be the only copy, so it stays here until you add it to the library or empty the trash.',
+  'trash.files.libraryEmpty':
+    'This library is empty. If you have a backup, restore it first: it may know which videos these files are from. After adding one here, you can’t restore until the library is empty again.',
+  'trash.files.addConfirm': 'Add this file to the library anyway?',
   'trash.files.name': 'Video file from {date}',
   'trash.files.add': 'Add to the library',
   'trash.files.newTitle': 'Video from the trash, {date}',

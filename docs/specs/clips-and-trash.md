@@ -70,3 +70,7 @@
 - `CLP-4.14` "Empty now" deletes those files too, and its question says how many there are. The button works also when they
   are all there is. One that still can't be deleted stays on the page. "Empty now" on a phone with the previous app,
   which doesn't show them, leaves them alone.
+- `CLP-4.15` **Given** a library without any videos, also none in the trash, **when** the Trash page shows files without a
+  video, **then** it says: "This library is empty. If you have a backup, restore it first: it may know which videos these
+  files are from. After adding one here, you can't restore until the library is empty again." "Add to the library" then
+  asks before it adds one, and the question of "Empty now" says this too.

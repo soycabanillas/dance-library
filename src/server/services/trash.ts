@@ -646,6 +646,11 @@ export function createTrashService(ctx: AppContext) {
       return files.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
     },
 
+    /** Whether a restore would still take this library: it has no videos, also none in the trash (CLP-4.15). */
+    libraryEmpty(): boolean {
+      return ctx.db.all('SELECT 1 FROM videos LIMIT 1').length === 0;
+    },
+
     /**
      * "Add to the library" (CLP-4.13): such a file becomes a new video as it is, and only its pictures are made. Returns
      * the video's ID. When it can't, the file stays where it is, and the error's code says why: the page has the words.

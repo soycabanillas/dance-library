@@ -11,7 +11,8 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
   leave one, and until now it took up room without being shown. The app doesn't know which video each is from, and it may
   be the only copy, so it never goes by itself (CLP-4).
 - "Add to the library" makes such a file a new video, as it is, without a link, categories or other details. "Empty now"
-  deletes these files too, after saying how many there are (CLP-4).
+  deletes these files too, after saying how many there are. When the library is empty, the page says to restore your
+  backup first, and asks before it adds one (CLP-4).
 
 ## [1.15.0] - 2026-12-29
 

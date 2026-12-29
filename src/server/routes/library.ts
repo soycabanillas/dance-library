@@ -135,7 +135,10 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: AppContext): vo
     return { ok: true };
   });
   // The files that no item has (CLP-4.12). Apart from the items, which the previous phone app offers to restore.
-  app.get('/api/trash/files', () => s().trash.leftFiles());
+  app.get('/api/trash/files', () => ({
+    files: s().trash.leftFiles(),
+    libraryEmpty: s().trash.libraryEmpty(),
+  }));
   app.post('/api/trash/files/:id/add', async (req) => {
     const { id } = numId.parse(req.params);
     const { title } = z.object({ title: z.string().trim().min(1).max(500) }).parse(req.body);

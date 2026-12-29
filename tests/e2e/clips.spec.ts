@@ -301,6 +301,54 @@ test('CLP-4.12, CLP-4.13, CLP-4.14: files without a video show in the trash, and
   expect((await request.post('/api/trash/empty')).ok()).toBe(true);
 });
 
+test('CLP-4.15: in an empty library, the trash says to restore the backup first, and asks before adding a file', async ({
+  page,
+}) => {
+  // The tests share a library that has videos, so this server's answers are made up.
+  let libraryEmpty = true;
+  let added = 0;
+  await page.route('**/api/trash/files', (route) =>
+    route.fulfill({
+      json: { files: [{ id: 9001, size: 2_000_000, date: '2026-11-03T12:00:00Z' }], libraryEmpty },
+    }),
+  );
+  await page.route('**/api/trash/files/9001/add', (route) => {
+    added++;
+    return route.fulfill({ json: { videoId: 'x' } });
+  });
+  const asked: string[] = [];
+  let answer = false;
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    void (answer ? d.accept() : d.dismiss());
+  });
+  const warning =
+    'This library is empty. If you have a backup, restore it first: it may know which videos these files are from. After adding one here, you can’t restore until the library is empty again.';
+  await page.goto('/#/trash');
+  await expect(page.getByTestId('trash-library-empty')).toHaveText(warning);
+  await page.getByTestId('empty-trash').click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toContain(warning);
+  await page.getByTestId('add-trash-file').click();
+  await expect.poll(() => asked.length).toBe(2);
+  expect(asked[1]).toContain(warning);
+  await expect(page.getByTestId('add-trash-file')).toBeEnabled();
+  expect(added).toBe(0);
+  answer = true;
+  await page.getByTestId('add-trash-file').click();
+  await expect(page.locator('.toast')).toContainText('Added to the library');
+  expect([asked.length, added]).toEqual([3, 1]);
+
+  // With videos, there's nothing to warn of, and nothing to ask.
+  libraryEmpty = false;
+  await page.reload();
+  await expect(page.getByTestId('trash-file')).toHaveCount(1);
+  await expect(page.getByTestId('trash-library-empty')).toHaveCount(0);
+  await page.getByTestId('add-trash-file').click();
+  await expect.poll(() => added).toBe(2);
+  expect(asked).toHaveLength(3);
+});
+
 test('CLP-4.12: after a rollback, with a server that does not know such files, the trash is as before', async ({
   page,
 }) => {

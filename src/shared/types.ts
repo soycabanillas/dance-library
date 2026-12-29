@@ -213,6 +213,12 @@ export interface TrashFile {
   date: string;
 }
 
+export interface TrashFiles {
+  files: TrashFile[];
+  /** No videos, also none in the trash: a backup should be restored before one of these is added (CLP-4.15). */
+  libraryEmpty: boolean;
+}
+
 export interface Settings {
   quality: Quality;
   language: LanguageSetting;

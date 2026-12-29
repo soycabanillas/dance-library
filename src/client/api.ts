@@ -28,7 +28,7 @@ import type {
   Settings,
   TailscaleDetection,
   Tag,
-  TrashFile,
+  TrashFiles,
   TrashItem,
   UploadInfo,
   VideoCard,
@@ -183,8 +183,8 @@ export const api = {
   restore: (id: number) => post<{ ok: true }>(`/api/trash/${id}/restore`),
   /** None with a server of before 1.16.0, as after a rollback. */
   trashFiles: () =>
-    get<TrashFile[]>('/api/trash/files').catch((e: unknown): TrashFile[] => {
-      if (e instanceof ApiError && e.status === 404) return [];
+    get<TrashFiles>('/api/trash/files').catch((e: unknown): TrashFiles => {
+      if (e instanceof ApiError && e.status === 404) return { files: [], libraryEmpty: false };
       throw e;
     }),
   addTrashFile: (id: number, title: string) =>

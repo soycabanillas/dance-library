@@ -14,7 +14,7 @@ import {
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FakeClock } from '../../src/server/adapters/fakes/index.ts';
-import type { TrashFile, TrashItem, VideoDetail, VideoPage } from '../../src/shared/types.ts';
+import type { TrashFiles, TrashItem, VideoDetail, VideoPage } from '../../src/shared/types.ts';
 import { makeVideo } from '../helpers/fixtures.ts';
 import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
 
@@ -33,7 +33,8 @@ afterEach(async () => {
   await h.close();
 });
 
-const left = () => h.api<TrashFile[]>('GET', '/api/trash/files');
+const listed = () => h.api<TrashFiles>('GET', '/api/trash/files');
+const left = async () => (await listed()).files;
 const trash = () => h.api<TrashItem[]>('GET', '/api/trash');
 const videos = async () => (await h.api<VideoPage>('GET', '/api/videos')).items;
 const empty = (files?: number[]) =>
@@ -108,6 +109,18 @@ it('CLP-4.12: such a file is not deleted after 30 days', async () => {
   expect(existsSync(inFolder(item))).toBe(false);
   expect(readFileSync(file, 'utf8')).toBe('a file');
   expect(await left()).toHaveLength(1);
+});
+
+it('CLP-4.15: the list says when the library is empty, by the rule of a restore', async () => {
+  leave(40);
+  expect((await listed()).libraryEmpty).toBe(true);
+  const id = makeVideo(h, 'Deleted');
+  expect((await listed()).libraryEmpty).toBe(false);
+  // One in the trash is still in the library, and a restore refuses it too.
+  h.ctx.services.trash.trashVideo(id, 'deleted');
+  expect((await listed()).libraryEmpty).toBe(false);
+  await empty();
+  expect((await listed()).libraryEmpty).toBe(true);
 });
 
 it('CLP-4.13: "Add to the library" makes it a new video with the same file, new pictures and no other details', async () => {

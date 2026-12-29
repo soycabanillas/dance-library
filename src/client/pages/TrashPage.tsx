@@ -12,7 +12,8 @@ export function TrashPage() {
   const [toast, showToast] = useToast();
   const [adding, setAdding] = useState(false);
   if (!loaded) return <p className="muted">{t('common.loading')}</p>;
-  const [data, files] = loaded;
+  const [data, { files, libraryEmpty }] = loaded;
+  const restoreFirst = files.length > 0 && libraryEmpty;
   const date = (f: TrashFile) =>
     new Date(f.date).toLocaleDateString(locale, {
       day: 'numeric',
@@ -28,6 +29,8 @@ export function TrashPage() {
     return e.message;
   };
   const add = (f: TrashFile) => {
+    const question = [t('trash.files.libraryEmpty'), t('trash.files.addConfirm')].join('\n\n');
+    if (restoreFirst && !window.confirm(question)) return;
     const title = t('trash.files.newTitle', { date: date(f) });
     setAdding(true);
     void api
@@ -48,6 +51,7 @@ export function TrashPage() {
     t('trash.emptyConfirm'),
     ...(onlyInBackup > 0 ? [t('trash.emptyConfirmBackup', { count: onlyInBackup })] : []),
     ...(files.length > 0 ? [t('trash.emptyConfirmFiles', { count: files.length })] : []),
+    ...(restoreFirst ? [t('trash.files.libraryEmpty')] : []),
   ].join('\n\n');
   return (
     <div data-testid="trash-page">
@@ -127,6 +131,11 @@ export function TrashPage() {
         <section data-testid="trash-files">
           <h2>{t('trash.files.title')}</h2>
           <p className="muted">{t('trash.files.help')}</p>
+          {restoreFirst && (
+            <p data-testid="trash-library-empty">
+              <strong>{t('trash.files.libraryEmpty')}</strong>
+            </p>
+          )}
           <ul className="list panel practice-list">
             {files.map((f) => (
               <li key={f.id} data-testid="trash-file">
