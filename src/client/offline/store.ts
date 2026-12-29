@@ -45,6 +45,26 @@ export async function deleteUrls(urls: string[]): Promise<void> {
   for (const u of urls) await cache.delete(u);
 }
 
+/** Old enough that no open tab is still downloading the video the file belongs to. */
+const LEFTOVER_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Deletes the files that no copy names, left behind when the app closed during a download or a refresh (OFF-4.8).
+ * Recent ones stay: another tab may be storing them for a copy it hasn't finished.
+ */
+export async function removeLeftovers(): Promise<void> {
+  const cache = await caches.open(OFFLINE_CACHE);
+  const stored = await cache.keys();
+  const named = new Set((await listCopies()).flatMap(copyUrls));
+  for (const req of stored) {
+    const { pathname, search } = new URL(req.url);
+    if (named.has(pathname + search)) continue;
+    // When the Mac sent it. A file without a date is left alone.
+    const at = Date.parse((await cache.match(req))?.headers.get('date') ?? '');
+    if (Date.now() - at > LEFTOVER_MS) await cache.delete(req);
+  }
+}
+
 let turn: Promise<unknown> = Promise.resolve();
 
 /**

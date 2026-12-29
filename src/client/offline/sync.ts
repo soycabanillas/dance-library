@@ -19,6 +19,7 @@ import {
   inTurn,
   listCopies,
   removeCopy,
+  removeLeftovers,
 } from './store.ts';
 
 export interface SyncStatus {
@@ -97,8 +98,9 @@ function copyOf(item: OfflineItem, detail: VideoDetail, bytes: number): OfflineC
 
 async function putJson(cache: Cache, url: string, data: unknown): Promise<number> {
   const body = JSON.stringify(data);
+  const headers = { 'content-type': 'application/json', date: new Date().toUTCString() };
   try {
-    await cache.put(url, new Response(body, { headers: { 'content-type': 'application/json' } }));
+    await cache.put(url, new Response(body, { headers }));
   } catch (e) {
     if (isQuota(e)) throw new QuotaError('quota');
     throw e;
@@ -112,6 +114,12 @@ async function detailOf(id: string): Promise<{ detail: VideoDetail; json: string
   if (!res.ok || res.headers.has(OFFLINE_HEADER)) throw new Error(`details ${id}: ${res.status}`);
   const json = await res.text();
   return { detail: JSON.parse(json) as VideoDetail, json };
+}
+
+/** Fetches the thumbnail and the preview, except those of `have` that are still stored. */
+async function storePictures(cache: Cache, item: OfflineItem, have: string[]): Promise<void> {
+  for (const url of [item.thumbUrl, item.previewUrl])
+    if (url && !(have.includes(url) && (await cache.match(url)))) await store(cache, url);
 }
 
 /** Writes the details and then the copy's entry, with the space its files use (OFF-5.1). */
@@ -193,6 +201,7 @@ export class OfflineSync {
     const list = (await res.json()) as OfflineList;
     const actions = planOfflineSync(list.items, await listCopies(), list);
     const cache = await caches.open(OFFLINE_CACHE);
+    await removeLeftovers();
     const counted = (a: SyncAction) => a.kind === 'download' || a.kind === 'refresh';
     this.set({ total: actions.filter(counted).length, done: 0 });
     let all = true;
@@ -238,12 +247,13 @@ export class OfflineSync {
     this.set({ current: { id: item.id, title: item.title, received: 0, size: item.size } });
     try {
       // The large file last: a video whose small ones fail isn't downloaded for nothing at every sync.
-      if (item.thumbUrl) await store(cache, item.thumbUrl);
-      if (item.previewUrl) await store(cache, item.previewUrl);
+      await storePictures(cache, item, []);
       await detailOf(item.id);
       await store(cache, item.videoUrl, (n) =>
         this.set({ current: { id: item.id, title: item.title, received: n, size: item.size } }),
       );
+      // Again: a download of this video that failed in another tab deletes them.
+      await storePictures(cache, item, urls);
       // Asked again: they may have changed during a long download.
       const details = await detailOf(item.id);
       await inTurn(async () => {
@@ -252,8 +262,10 @@ export class OfflineSync {
         await storeCopy(cache, item, details);
       });
     } catch (e) {
-      // Nothing half-stored stays behind; the old copy (if any) is kept as it was.
-      const keep = new Set(replaces ? copyUrls(replaces) : []);
+      // Nothing half-stored stays behind. The copy there is now, if any, keeps its files: the old one, or a new one
+      // that another tab has finished.
+      const now = (await listCopies()).find((c) => c.id === item.id);
+      const keep = new Set(now ? copyUrls(now) : []);
       await deleteUrls(urls.filter((u) => !keep.has(u)));
       throw e;
     }
@@ -269,18 +281,15 @@ export class OfflineSync {
    * next try: another tab's copy may already name them.
    */
   private async refresh(cache: Cache, item: OfflineItem, copy: OfflineCopy): Promise<void> {
-    const before = new Set(copyUrls(copy));
-    const added = [item.thumbUrl, item.previewUrl].filter(
-      (u): u is string => !!u && !before.has(u),
-    );
-    for (const url of added) await store(cache, url);
+    const before = copyUrls(copy);
+    await storePictures(cache, item, before);
     const details = await detailOf(item.id);
     await inTurn(async () => {
       // Removed meanwhile: it stays removed (OFF-4.7).
-      if (!(await hasCopy(item.id))) return deleteUrls(added);
+      if (!(await hasCopy(item.id))) return deleteUrls(copyUrls(item));
       await storeCopy(cache, item, details);
       const now = new Set(copyUrls(item));
-      await deleteUrls([...before].filter((u) => !now.has(u)));
+      await deleteUrls(before.filter((u) => !now.has(u)));
     });
   }
 }
