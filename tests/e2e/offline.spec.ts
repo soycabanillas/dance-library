@@ -1,6 +1,6 @@
 // Home screen and offline (OFF-1 … OFF-5) in Chrome, WebKit, iPhone and Pixel emulation, with the service worker on.
-// "Offline" is Playwright's setOffline(true): the page and the worker can't reach the Mac. Only OFF-3.1's slow Mac
-// and OFF-3.16's stopped app are offline with the network on (slow-mac.ts).
+// "Offline" is Playwright's setOffline(true): the page and the worker can't reach the Mac. Only OFF-3.1's slow Mac,
+// OFF-3.16's stopped app and OFF-4.18's silent Mac are offline with the network on (slow-mac.ts).
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { OFFLINE_CACHE, type OfflineList } from '../../src/shared/offline.ts';
 import type { VideoDetail } from '../../src/shared/types.ts';
@@ -812,6 +812,53 @@ test('OFF-4.17: a video that fails does not stop the others, and the Offline pag
   );
   await expect(copies(page)).toHaveCount(1);
   await expect(copies(page)).toHaveAttribute('data-id', items[1]!.id);
+});
+
+test('OFF-4.1, OFF-4.18: the Mac goes silent before a file or in the middle of it: the sync stops, says so, and goes on when the Mac is back', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await reset(request, 0);
+  const id = await importIntoInbox(request, unique('Silent '), 2);
+  await markOnTheMac(request, [id]);
+  const mac = await slowMac(baseURL!);
+  const line = page.getByTestId('offline-sync');
+  const error = page.getByTestId('offline-sync-error');
+  /** Lets time pass on the page until `seen` holds: the seconds of silence, and those until it asks again. */
+  const passTimeUntil = (seen: () => Promise<void>) =>
+    expect(async () => {
+      await page.clock.fastForward(6_000);
+      await seen();
+    }).toPass({ timeout: 30_000 });
+  try {
+    await page.clock.install();
+    const video = new RegExp(`^/media/${id}/video`);
+    let release = [mac.hold(video)];
+    await keepCopiesHere(page, mac.url);
+    for (const progress of [0, 0.5]) {
+      await expect(line).toContainText('Downloading Silent ');
+      await expect
+        .poll(() => line.locator('progress').evaluate((p: HTMLProgressElement) => p.position))
+        .toBeCloseTo(progress, 1);
+      release.push(mac.hold(/^\/api\/health$/));
+      await passTimeUntil(() =>
+        expect(error).toHaveText("Couldn't update the offline copies; they'll be tried again", {
+          timeout: 500,
+        }),
+      );
+      await expect(copies(page)).toHaveCount(0);
+      for (const r of release) r();
+      // The next time it stops halfway; after that it doesn't stop.
+      release = progress ? [] : [mac.holdHalfway(video)];
+      if (!progress)
+        await passTimeUntil(() => expect(line.locator('progress')).toBeVisible({ timeout: 500 }));
+    }
+    await passTimeUntil(() => expect(copies(page)).toHaveCount(1, { timeout: 500 }));
+    await expect(error).toHaveCount(0);
+  } finally {
+    await mac.close();
+  }
 });
 
 test("OFF-4.9: when the phone's storage is full, the Offline page says so", async ({

@@ -826,6 +826,167 @@ describe('offline: the sync of this device', () => {
     connection.reportAnswer(new Response());
   });
 
+  describe('when nothing more arrives', () => {
+    /** Files the Mac goes silent on: before their first byte, or after some of them. */
+    let silent: Map<string, 'before the first byte' | 'in the middle'>;
+    /** Whether the Mac still answers when asked if it's there. */
+    let there: boolean;
+    /** Ends a silent file: its last bytes arrive. */
+    let goOn: () => void;
+    beforeEach(() => {
+      vi.useFakeTimers();
+      silent = new Map();
+      there = true;
+      // As in a browser, a request given up on fails, also when its first bytes are there.
+      stubFetch((path, init) => {
+        const res = mac.answer(path);
+        const how = path === '/api/health' && !there ? 'before the first byte' : silent.get(path);
+        if (!how) return Promise.resolve(res);
+        const gaveUp = (fail: (e: unknown) => void) =>
+          init?.signal?.addEventListener('abort', () =>
+            fail(new DOMException('Aborted', 'AbortError')),
+          );
+        if (how === 'before the first byte')
+          return new Promise((resolve, reject) => {
+            goOn = () => resolve(res);
+            gaveUp(reject);
+          });
+        return Promise.resolve(
+          new Response(
+            new ReadableStream({
+              start(c) {
+                c.enqueue(new TextEncoder().encode('{'));
+                goOn = () => c.close();
+                gaveUp((e) => c.error(e));
+              },
+            }),
+          ),
+        );
+      });
+    });
+    afterEach(() => {
+      connection.reportAnswer(new Response());
+      vi.useRealTimers();
+    });
+
+    for (const how of ['before the first byte', 'in the middle'] as const)
+      it(`OFF-4.7, OFF-4.18: the sync stops when the Mac goes silent ${how} of a file, and the copies stay`, async () => {
+        mac.items = [item('a')];
+        await sync.run();
+        const before = await listCopies();
+        const files = stored();
+        const changed = {
+          thumbUrl: '/media/a/thumb.jpg?v=2',
+          previewUrl: '/media/a/preview.mp4?v=2',
+          videoUrl: '/media/a/video.mp4?v=600',
+        };
+        mac.items = [item('a', changed), item('next')];
+        there = false;
+        // Whichever request it is: the list, a picture, the preview, the details or the video.
+        for (const path of ['/api/offline', ...Object.values(changed), '/api/videos/a']) {
+          silent = new Map([[path, how]]);
+          mac.asked = [];
+          connection.reportAnswer(new Response());
+          void sync.run();
+          await vi.advanceTimersByTimeAsync(60_000);
+          expect(sync.status, path).toMatchObject({ running: false, current: null });
+          expect(sync.status.error, path).toBe('failed');
+          expect(mac.asked.filter((p) => p.includes('next'))).toEqual([]);
+          expect(await listCopies(), path).toEqual(before);
+          expect(stored(), path).toEqual(files);
+        }
+        // The Mac is back: the next sync finishes.
+        silent.clear();
+        there = true;
+        await sync.run();
+        expect(sync.status.error).toBeNull();
+        expect(await listCopies()).toMatchObject([changed, { id: 'next' }]);
+      });
+
+    for (const how of ['before the first byte', 'in the middle'] as const)
+      it(`OFF-4.18: a download that stands still ${how} goes on while the Mac answers`, async () => {
+        mac.items = [item('a')];
+        silent.set('/media/a/video.mp4?v=1000', how);
+        const run = sync.run();
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(sync.status).toMatchObject({ running: true, current: { id: 'a' } });
+        expect(mac.asked).toContain('/api/health');
+        goOn();
+        await run;
+        expect(sync.status).toMatchObject({ running: false, error: null });
+        expect(await copies()).toEqual(['a']);
+        // Finished: the Mac isn't asked any more.
+        mac.asked = [];
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(mac.asked).toEqual([]);
+      });
+
+    it('OFF-4.18: a gap of 20 seconds in the connection does not cost the download, also when it comes back twice', async () => {
+      mac.items = [item('a')];
+      const video = '/media/a/video.mp4?v=1000';
+      silent.set(video, 'in the middle');
+      const real = fetch;
+      let network = true;
+      // Without a network the check fails at once.
+      stubFetch((path, init) =>
+        network || path !== '/api/health'
+          ? real(path, init)
+          : Promise.reject(new TypeError('Failed to fetch')),
+      );
+      const run = sync.run();
+      await vi.advanceTimersByTimeAsync(0);
+      for (let gap = 0; gap < 2; gap++) {
+        network = false;
+        await vi.advanceTimersByTimeAsync(20_000);
+        network = true;
+        await vi.advanceTimersByTimeAsync(10_000);
+      }
+      expect(sync.status).toMatchObject({ running: true, current: { id: 'a' } });
+      goOn();
+      await run;
+      expect(await copies()).toEqual(['a']);
+      expect(mac.asked.filter((p) => p === video)).toHaveLength(1);
+    });
+
+    it('OFF-4.18: a download whose bytes arrive while the Mac is asked goes on, whatever the answer', async () => {
+      mac.items = [item('a')];
+      const video = '/media/a/video.mp4?v=1000';
+      const real = fetch;
+      let more = () => {};
+      let end = () => {};
+      stubFetch((path, init) => {
+        if (path !== video) return real(path, init);
+        return Promise.resolve(
+          new Response(
+            new ReadableStream({
+              start(c) {
+                more = () => c.enqueue(new Uint8Array(10));
+                end = () => c.close();
+                init?.signal?.addEventListener('abort', () =>
+                  c.error(new DOMException('Aborted', 'AbortError')),
+                );
+              },
+            }),
+          ),
+        );
+      });
+      const run = sync.run();
+      await vi.advanceTimersByTimeAsync(0);
+      there = false;
+      // During the fourth check, the one after which the sync would give up.
+      const checks = () => mac.asked.filter((p) => p === '/api/health').length;
+      for (let s = 0; s < 60 && checks() < 4; s++) await vi.advanceTimersByTimeAsync(1_000);
+      expect(checks()).toBe(4);
+      more();
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(connection.isOffline()).toBe(true);
+      expect(sync.status).toMatchObject({ running: true, current: { id: 'a', received: 10 } });
+      end();
+      await run;
+      expect(await copies()).toEqual(['a']);
+    });
+  });
+
   it('OFF-4.19: a sync asked for during one that ends with an error starts after it, unless the Mac is gone', async () => {
     const lists = () => mac.asked.filter((p) => p === '/api/offline').length;
     // The phone is full while b downloads, and I stop keeping a: the next sync makes room.
