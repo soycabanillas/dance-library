@@ -74,7 +74,8 @@
   still in the library's folder, because only the library's database was lost, is used instead and never removed; the
   app's log names the drive's bad copy, and the next backup writes it again. So is one in the trash of this Mac, when an
   item of the backup's trash has it: the app knows it by its size, or, when the item's number doesn't say which file it
-  is, by its size and time, and only when one file and one video fit.
+  is, by its size and time, and only when one file and one video fit. When both places have the same
+  file, only the one in the trash stays.
 - `BAK-4.14` It only counts as a file that can't be read if the drive still answers right after it: the backup's
   `backup-manifest.json` can be read and says the same as before. If it doesn't (the drive was unplugged), if the Mac
   can't write the copy (its disk is full), or if not one `video.mp4` of the backup can be copied, the restore fails and

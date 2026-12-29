@@ -507,6 +507,38 @@ describe('a restore after only the library’s database was lost', () => {
       expect(inTrash(n, older)).toBe('older');
     });
 
+  it('BAK-4.21: the newer download stays the video’s, also when a backup that was cut short had copied it already', async () => {
+    const { n, id, item, path } = await downloadedAfter({ trashHere: true });
+    writeFileSync(inBackup(path, id), 'the newer');
+    expect(await restore(n, path)).toEqual({ count: 2, method: 'database' });
+    expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect([mine(n, id), inTrash(n, item)]).toEqual(['the newer', 'older']);
+    expect((await trash(n)).map((t) => t.id)).toEqual([item]);
+  });
+
+  for (const method of ['database', 'sidecars'] as const)
+    it(`BAK-4.15, BAK-4.13: a copy of an older file in the video’s own folder does not pass for the one that the drive can’t read (${method})`, async () => {
+      const { h, clock, id, b, older } = await onTwoDrives();
+      const newer = h.ctx.services.trash.trashFile(id);
+      await backup(h, b);
+      if (method === 'sidecars') rmSync(join(b, BACKUP_DIR_NAME, 'library.sqlite'));
+      const n = await withTrashOf(h, clock, [older]);
+      mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+      writeFileSync(n.ctx.paths.videoFile(id), 'older');
+      chmodSync(inBackup(b, id), 0o000);
+      const result = await restore(n, b);
+      expect(result.method).toBe(method);
+      expect(result.notCopied).toMatchObject([{ id, file: 'video.mp4' }]);
+      expect([mine(n, id), inTrash(n, older)]).toEqual([null, 'older']);
+      const states = (await trash(n)).map((t) => [t.id, t.fileMissing]);
+      if (method === 'database')
+        expect(states).toEqual([
+          [newer, true],
+          [older, undefined],
+        ]);
+      else expect(states.map(([, missing]) => missing)).toEqual([true]);
+    });
+
   it('BAK-4.22: an item whose size is not known gets the drive’s file, also when it is not the newest', async () => {
     const { h, clock, id, a, older } = await onTwoDrives();
     const newer = h.ctx.services.trash.trashFile(id);
