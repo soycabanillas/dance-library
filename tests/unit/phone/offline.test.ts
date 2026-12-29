@@ -888,7 +888,7 @@ describe('offline: the sync of this device', () => {
           mac.asked = [];
           connection.reportAnswer(new Response());
           void sync.run();
-          await vi.advanceTimersByTimeAsync(30_000);
+          await vi.advanceTimersByTimeAsync(60_000);
           expect(sync.status, path).toMatchObject({ running: false, current: null });
           expect(sync.status.error, path).toBe('failed');
           expect(mac.asked.filter((p) => p.includes('next'))).toEqual([]);
@@ -921,6 +921,33 @@ describe('offline: the sync of this device', () => {
         expect(mac.asked).toEqual([]);
       });
 
+    it('OFF-4.18: a gap of 20 seconds in the connection does not cost the download, also when it comes back twice', async () => {
+      mac.items = [item('a')];
+      const video = '/media/a/video.mp4?v=1000';
+      silent.set(video, 'in the middle');
+      const real = fetch;
+      let network = true;
+      // Without a network the check fails at once.
+      stubFetch((path, init) =>
+        network || path !== '/api/health'
+          ? real(path, init)
+          : Promise.reject(new TypeError('Failed to fetch')),
+      );
+      const run = sync.run();
+      await vi.advanceTimersByTimeAsync(0);
+      for (let gap = 0; gap < 2; gap++) {
+        network = false;
+        await vi.advanceTimersByTimeAsync(20_000);
+        network = true;
+        await vi.advanceTimersByTimeAsync(10_000);
+      }
+      expect(sync.status).toMatchObject({ running: true, current: { id: 'a' } });
+      goOn();
+      await run;
+      expect(await copies()).toEqual(['a']);
+      expect(mac.asked.filter((p) => p === video)).toHaveLength(1);
+    });
+
     it('OFF-4.18: a download whose bytes arrive while the Mac is asked goes on, whatever the answer', async () => {
       mac.items = [item('a')];
       const video = '/media/a/video.mp4?v=1000';
@@ -946,7 +973,10 @@ describe('offline: the sync of this device', () => {
       const run = sync.run();
       await vi.advanceTimersByTimeAsync(0);
       there = false;
-      while (!mac.asked.includes('/api/health')) await vi.advanceTimersByTimeAsync(1_000);
+      // During the fourth check, the one after which the sync would give up.
+      const checks = () => mac.asked.filter((p) => p === '/api/health').length;
+      for (let s = 0; s < 60 && checks() < 4; s++) await vi.advanceTimersByTimeAsync(1_000);
+      expect(checks()).toBe(4);
       more();
       await vi.advanceTimersByTimeAsync(6_000);
       expect(connection.isOffline()).toBe(true);

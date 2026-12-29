@@ -8,7 +8,7 @@ SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 ### Fixed
 
 - When the Mac falls asleep or goes silent while the phone is updating its offline copies, the phone now notices within
-  about half a minute. It stops, says so on the Offline page, and tries again when the Mac is back. Until now
+  about a minute. It stops, says so on the Offline page, and tries again when the Mac is back. Until now
   "Downloading …" could stay there and no other update started. A slow download still goes on while the Mac answers
   (OFF-4).
 

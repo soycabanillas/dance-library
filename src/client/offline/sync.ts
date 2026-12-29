@@ -43,6 +43,9 @@ const isQuota = (e: unknown) =>
   e instanceof QuotaError ||
   (e instanceof DOMException && (e.name === 'QuotaExceededError' || e.code === 22));
 
+/** Checks in a row without an answer before a request is given up: a short gap in the connection costs no download. */
+const UNANSWERED_CHECKS = 4;
+
 /**
  * Runs a request to the Mac, body included, and gives it up when the Mac is gone (OFF-4.18): each time nothing has
  * arrived for some seconds, it asks the Mac whether it's there. While it answers, a slow request goes on.
@@ -53,14 +56,17 @@ async function whileMacAnswers<T>(
 ): Promise<T> {
   const ctl = new AbortController();
   let arrivals = 0;
+  let unanswered = 0;
   let ended = false;
   let timer: ReturnType<typeof setTimeout>;
   const watch = () => {
     const before = arrivals;
-    const silent = () => !ended && arrivals === before;
     const check = async () => {
-      if (silent() && !(await checkConnection()) && silent()) ctl.abort();
-      else if (!ended) watch();
+      const gone = arrivals === before && !(await checkConnection()) && arrivals === before;
+      if (ended) return;
+      unanswered = gone ? unanswered + 1 : 0;
+      if (unanswered === UNANSWERED_CHECKS) ctl.abort();
+      else watch();
     };
     timer = setTimeout(() => void check(), REQUEST_TIMEOUT_MS);
   };
