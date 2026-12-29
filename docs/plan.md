@@ -258,10 +258,9 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | OFF-3.7   | Bug #45: the practice place isn't shown; By hand: full screen on iPhone                                                                                         |
 | OFF-3.9   | Bug #45: Settings and Add aren't disabled offline                                                                                                               |
 | OFF-4.4   | Bug #45: a new file of the same size isn't downloaded                                                                                                           |
-| OFF-4.7   | Bug #119: a copy removed while it is being refreshed comes back without its video                                                                               |
 | OFF-4.8   | Bug #119: a download cut off by closing the app can leave files behind                                                                                          |
 | OFF-4.18  | Bug #149: the sync waits for good when the Mac goes silent in the middle of a file; Later: #150: the message on the Offline page                                |
-| OFF-5.1   | Bug #44: the space used grows each time a thumbnail or preview changes; Later: #47: the space shown                                                             |
+| OFF-5.1   | Later: #47: the space shown                                                                                                                                     |
 | OFF-5.2   | By hand: README › Phones › "Check on your phones" step 4                                                                                                        |
 | OFF-5.3   | By hand: the real browsers' answer (README › Phones › "Check on your phones" step 4)                                                                            |
 | OFF-5.4   | Bug #45: a copy kept only for the practice list has no Remove; Later: #47: Remove on a copy kept as both (on a marked copy it is tested)                        |

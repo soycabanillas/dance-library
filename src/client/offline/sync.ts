@@ -42,8 +42,8 @@ const isQuota = (e: unknown) =>
   e instanceof QuotaError ||
   (e instanceof DOMException && (e.name === 'QuotaExceededError' || e.code === 22));
 
-/** Fetches `url` and stores it, counting bytes as they arrive. Returns the bytes stored. */
-async function store(cache: Cache, url: string, onBytes?: (n: number) => void): Promise<number> {
+/** Fetches `url` and stores it, counting bytes as they arrive. */
+async function store(cache: Cache, url: string, onBytes?: (n: number) => void): Promise<void> {
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok || !res.body) throw new Error(`${url}: ${res.status}`);
   let n = 0;
@@ -63,7 +63,6 @@ async function store(cache: Cache, url: string, onBytes?: (n: number) => void): 
     if (isQuota(e)) throw new QuotaError('quota');
     throw e;
   }
-  return n;
 }
 
 function copyOf(item: OfflineItem, detail: VideoDetail, bytes: number): OfflineCopy {
@@ -114,6 +113,23 @@ async function detailOf(id: string): Promise<{ detail: VideoDetail; json: string
   const json = await res.text();
   return { detail: JSON.parse(json) as VideoDetail, json };
 }
+
+/** Writes the details and then the copy's entry, with the space its files use (OFF-5.1). */
+async function storeCopy(
+  cache: Cache,
+  item: OfflineItem,
+  { detail, json }: { detail: VideoDetail; json: string },
+): Promise<void> {
+  let bytes = item.size;
+  for (const url of [item.thumbUrl, item.previewUrl])
+    if (url) bytes += (await (await cache.match(url))?.blob())?.size ?? 0;
+  bytes += await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
+  // Written last: from now on the copy counts.
+  await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
+}
+
+/** Whether this device still has a copy of the video: Remove on the Offline page may delete it during a sync. */
+const hasCopy = async (id: string) => (await listCopies()).some((c) => c.id === id);
 
 export class OfflineSync {
   status: SyncStatus = {
@@ -222,18 +238,19 @@ export class OfflineSync {
     this.set({ current: { id: item.id, title: item.title, received: 0, size: item.size } });
     try {
       // The large file last: a video whose small ones fail isn't downloaded for nothing at every sync.
-      let bytes = 0;
-      if (item.thumbUrl) bytes += await store(cache, item.thumbUrl);
-      if (item.previewUrl) bytes += await store(cache, item.previewUrl);
+      if (item.thumbUrl) await store(cache, item.thumbUrl);
+      if (item.previewUrl) await store(cache, item.previewUrl);
       await detailOf(item.id);
-      bytes += await store(cache, item.videoUrl, (n) =>
+      await store(cache, item.videoUrl, (n) =>
         this.set({ current: { id: item.id, title: item.title, received: n, size: item.size } }),
       );
       // Asked again: they may have changed during a long download.
-      const { detail, json } = await detailOf(item.id);
-      bytes += await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
-      // Written last: from now on the copy counts.
-      await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
+      const details = await detailOf(item.id);
+      await inTurn(async () => {
+        // The copy this one replaces was removed meanwhile: it stays removed (OFF-4.7).
+        if (replaces && !(await hasCopy(item.id))) return deleteUrls(urls);
+        await storeCopy(cache, item, details);
+      });
     } catch (e) {
       // Nothing half-stored stays behind; the old copy (if any) is kept as it was.
       const keep = new Set(replaces ? copyUrls(replaces) : []);
@@ -253,14 +270,18 @@ export class OfflineSync {
    */
   private async refresh(cache: Cache, item: OfflineItem, copy: OfflineCopy): Promise<void> {
     const before = new Set(copyUrls(copy));
-    let bytes = copy.bytes;
-    for (const url of [item.thumbUrl, item.previewUrl])
-      if (url && !before.has(url)) bytes += await store(cache, url);
-    const { detail, json } = await detailOf(item.id);
-    await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
-    await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
-    const now = new Set(copyUrls(item));
-    await deleteUrls([...before].filter((u) => !now.has(u)));
+    const added = [item.thumbUrl, item.previewUrl].filter(
+      (u): u is string => !!u && !before.has(u),
+    );
+    for (const url of added) await store(cache, url);
+    const details = await detailOf(item.id);
+    await inTurn(async () => {
+      // Removed meanwhile: it stays removed (OFF-4.7).
+      if (!(await hasCopy(item.id))) return deleteUrls(added);
+      await storeCopy(cache, item, details);
+      const now = new Set(copyUrls(item));
+      await deleteUrls([...before].filter((u) => !now.has(u)));
+    });
   }
 }
 

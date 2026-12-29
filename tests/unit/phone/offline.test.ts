@@ -485,6 +485,74 @@ describe('offline: the sync of this device', () => {
     expect(await copies()).toEqual(['a']);
   });
 
+  it('OFF-4.7: a copy removed on this device while the sync refreshes it does not come back, and leaves nothing', async () => {
+    const newThumb = item('a', { thumbUrl: '/media/a/thumb.jpg?v=2' });
+    /** Refreshes a's copy, and removes it when the sync gets to `when`. */
+    const removeAt = async (when: 'its details are asked for' | 'its entry is written') => {
+      caches = stubCaches();
+      mac.items = [item('a')];
+      await sync.run();
+      const [copy] = await listCopies();
+      const removals: Promise<void>[] = [];
+      mac.items = [newThumb];
+      stubFetch(async (path) => {
+        if (path === '/api/videos/a' && when === 'its details are asked for')
+          await removeCopy(copy!);
+        return mac.answer(path);
+      });
+      caches.full = (path) => {
+        if (path === '/offline-copies/a' && when === 'its entry is written' && !removals.length)
+          removals.push(removeCopy(copy!));
+        return false;
+      };
+      await sync.run();
+      await Promise.all(removals);
+      expect(mac.asked, when).toContain(newThumb.thumbUrl);
+      expect(sync.status, when).toMatchObject({ running: false, error: null });
+      expect(stored(), when).toEqual([]);
+    };
+    await removeAt('its details are asked for');
+    await removeAt('its entry is written');
+  });
+
+  it('OFF-4.4, OFF-4.7: a copy removed on this device while its new file downloads does not come back, and leaves nothing', async () => {
+    mac.items = [item('a')];
+    await sync.run();
+    const [copy] = await listCopies();
+    const videoUrl = '/media/a/video.mp4?v=600';
+    mac.items = [item('a', { videoUrl })];
+    stubFetch(async (path) => {
+      if (path === videoUrl) await removeCopy(copy!);
+      return mac.answer(path);
+    });
+    await sync.run();
+    expect(mac.asked).toContain(videoUrl);
+    expect(sync.status).toMatchObject({ running: false, error: null });
+    expect(stored()).toEqual([]);
+  });
+
+  it('OFF-5.1: the space a copy uses is what it stores now, also after its thumbnail and preview changed', async () => {
+    // The fake Mac's files have 100 bytes.
+    mac.items = [item('a', { size: 100 })];
+    await sync.run();
+    const details = (await (await caches.match('/api/videos/a'))!.text()).length;
+    const bytes = async () => (await listCopies())[0]!.bytes;
+    expect(await bytes()).toBe(300 + details);
+    for (const v of [2, 3]) {
+      const urls = {
+        thumbUrl: `/media/a/thumb.jpg?v=${v}`,
+        previewUrl: `/media/a/preview.mp4?v=${v}`,
+      };
+      mac.items = [item('a', { size: 100, ...urls })];
+      await sync.run();
+      expect(await bytes()).toBe(300 + details);
+    }
+    // The video has no preview any more.
+    mac.items = [item('a', { size: 100, thumbUrl: '/media/a/thumb.jpg?v=3', previewUrl: null })];
+    await sync.run();
+    expect(await bytes()).toBe(200 + details);
+  });
+
   it('OFF-4.8: a download that fails or is cut off leaves nothing stored, and is tried again at the next sync', async () => {
     for (const file of ['/media/a/preview.mp4?v=1', '/media/a/video.mp4?v=1000'])
       for (const how of ['error', 'cut off'] as const) {
