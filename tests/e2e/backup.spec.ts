@@ -30,13 +30,17 @@ function tempDrive(): string {
 // The app backs up by itself to the drive it was restored from, seconds later: often just as the test ends. So its
 // process has to be gone before the drive is deleted. Not in a `finally` of the test, where an error would hide the
 // test's own.
-test.afterEach(async () => {
+test.afterEach(async ({ context }) => {
+  await context.close(); // the app waits for the browser's open connections before it stops
   await Promise.all(
     apps.splice(0).map(async (app) => {
       if (app.exitCode !== null || app.signalCode !== null) return;
       const gone = once(app, 'exit');
       app.kill('SIGTERM');
+      // Still waiting for a connection: stopped by force, which leaves its temp library behind.
+      const force = setTimeout(() => app.kill('SIGKILL'), 5000);
       await gone;
+      clearTimeout(force);
     }),
   );
   for (const drive of drives.splice(0)) rmSync(drive, { recursive: true, force: true });
