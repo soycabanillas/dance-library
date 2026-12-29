@@ -58,6 +58,8 @@ async function store(cache: Cache, url: string, onBytes?: (n: number) => void): 
     }),
   );
   const headers = new Headers(res.headers);
+  // For `removeLeftovers`. The service worker's answers from storage have no date.
+  headers.set('date', new Date().toUTCString());
   try {
     await cache.put(url, new Response(counted, { status: 200, headers }));
   } catch (e) {
@@ -116,10 +118,13 @@ async function detailOf(id: string): Promise<{ detail: VideoDetail; json: string
   return { detail: JSON.parse(json) as VideoDetail, json };
 }
 
+const picturesOf = (item: OfflineItem): string[] =>
+  [item.thumbUrl, item.previewUrl].filter((u): u is string => !!u);
+
 /** Fetches the thumbnail and the preview, except those of `have` that are still stored. */
 async function storePictures(cache: Cache, item: OfflineItem, have: string[]): Promise<void> {
-  for (const url of [item.thumbUrl, item.previewUrl])
-    if (url && !(have.includes(url) && (await cache.match(url)))) await store(cache, url);
+  for (const url of picturesOf(item))
+    if (!(have.includes(url) && (await cache.match(url)))) await store(cache, url);
 }
 
 /** Writes the details and then the copy's entry, with the space its files use (OFF-5.1). */
@@ -129,8 +134,7 @@ async function storeCopy(
   { detail, json }: { detail: VideoDetail; json: string },
 ): Promise<void> {
   let bytes = item.size;
-  for (const url of [item.thumbUrl, item.previewUrl])
-    if (url) bytes += (await (await cache.match(url))?.blob())?.size ?? 0;
+  for (const url of picturesOf(item)) bytes += (await (await cache.match(url))?.blob())?.size ?? 0;
   bytes += await putJson(cache, `/api/videos/${item.id}`, JSON.parse(json));
   // Written last: from now on the copy counts.
   await putJson(cache, metaUrl(item.id), copyOf(item, detail, bytes));
@@ -259,6 +263,9 @@ export class OfflineSync {
       await inTurn(async () => {
         // The copy this one replaces was removed meanwhile: it stays removed (OFF-4.7).
         if (replaces && !(await hasCopy(item.id))) return deleteUrls(urls);
+        // Another tab may have deleted a file just now: then it's no copy, and the next sync tries again.
+        for (const url of [item.videoUrl, ...picturesOf(item)])
+          if (!(await cache.match(url))) throw new Error(`${url}: deleted`);
         await storeCopy(cache, item, details);
       });
     } catch (e) {
@@ -285,8 +292,8 @@ export class OfflineSync {
     await storePictures(cache, item, before);
     const details = await detailOf(item.id);
     await inTurn(async () => {
-      // Removed meanwhile: it stays removed (OFF-4.7).
-      if (!(await hasCopy(item.id))) return deleteUrls(copyUrls(item));
+      // Removed meanwhile: it stays removed (OFF-4.7). Only the pictures go: the video may be another tab's.
+      if (!(await hasCopy(item.id))) return deleteUrls(picturesOf(item));
       await storeCopy(cache, item, details);
       const now = new Set(copyUrls(item));
       await deleteUrls(before.filter((u) => !now.has(u)));

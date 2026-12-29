@@ -59,7 +59,7 @@ export async function removeLeftovers(): Promise<void> {
   for (const req of stored) {
     const { pathname, search } = new URL(req.url);
     if (named.has(pathname + search)) continue;
-    // When the Mac sent it. A file without a date is left alone.
+    // When it was stored (before 1.14.2, when the Mac sent it). A file without a date is left alone.
     const at = Date.parse((await cache.match(req))?.headers.get('date') ?? '');
     if (Date.now() - at > LEFTOVER_MS) await cache.delete(req);
   }
