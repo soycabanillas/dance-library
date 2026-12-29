@@ -713,9 +713,7 @@ export function createBackupService(ctx: AppContext) {
    * The videos that a backup's database has as a link only with their file in the trash, and the size of the newest one.
    * Not one that is missing a newer file (BAK-6.14). Read before the restore changes anything (BAK-4.21).
    */
-  function trashedInDatabase(
-    file: string,
-  ): Map<string, { item: number; size: number; sizes: number[] }> {
+  function trashedInDatabase(file: string): Map<string, { item: number; size: number }> {
     const db = new DatabaseSync(file, { readOnly: true });
     try {
       // Before 1.5.0 a library didn't know that a file is missing.
@@ -729,10 +727,7 @@ export function createBackupService(ctx: AppContext) {
            ORDER BY t.trashed_at, t.id`,
         )
         .all() as { id: string; item: number; size: number }[];
-      const files = new Map<string, { item: number; size: number; sizes: number[] }>();
-      for (const { id, item, size } of rows)
-        files.set(id, { item, size, sizes: [...(files.get(id)?.sizes ?? []), size] });
-      return files;
+      return new Map(rows.map(({ id, item, size }) => [id, { item, size }]));
     } finally {
       db.close();
     }
@@ -853,19 +848,8 @@ export function createBackupService(ctx: AppContext) {
         return 0;
       }
     };
-    /**
-     * The videos whose own folder has a copy of a file of the trash, as a restore could leave it, and not of the one that
-     * the drive has: it doesn't do for that one when the drive can't read it (BAK-4.15).
-     */
-    const leftover = new Set<string>();
-    const findLeftover = (id: string, size: number): boolean => {
-      const other = sizeOnDrive(id);
-      if (other === size || !ctx.services.trash.hasCopyOf(ctx.paths.videoFile(id))) return false;
-      if (other) leftover.add(id);
-      return true;
-    };
     if (inDatabase)
-      for (const [id, { item, size, sizes }] of trashedInDatabase(dbFile)) {
+      for (const [id, { item, size }] of trashedInDatabase(dbFile)) {
         const mine = ctx.paths.videoFile(id);
         const file = statSync(mine, { throwIfNoEntry: false });
         if (!ids.includes(id) || !file?.isFile()) continue;
@@ -876,11 +860,7 @@ export function createBackupService(ctx: AppContext) {
           (own ? compare(mine, inTrash) : null) ??
           compare(mine, join(videosDir, id, 'video.mp4')) ??
           file.size === size;
-        // Another one of its files in the trash. A backup that was cut short has the newer download on the drive too, but no
-        // item with its size.
-        const older =
-          findLeftover(id, file.size) || compare(mine, join(videosDir, id, 'video.mp4')) === true;
-        if (!same && !(older && sizes.includes(file.size))) newer.add(id);
+        if (!same) newer.add(id);
       }
     else
       for (const id of ids) {
@@ -892,7 +872,7 @@ export function createBackupService(ctx: AppContext) {
         const size = sizeOnDrive(id);
         const same =
           compare(mine, join(videosDir, id, 'video.mp4')) ?? (!size || file!.size === size);
-        if (!findLeftover(id, file!.size) && !same) newer.add(id);
+        if (!same) newer.add(id);
       }
     /** The older files that the drive can't read. Their videos aren't missing a file, but the restore says it (BAK-4.21). */
     const olderNotCopied: Omit<NotCopiedFile, 'title'>[] = [];
@@ -942,8 +922,6 @@ export function createBackupService(ctx: AppContext) {
         );
     };
     /** Copies what the drive can read of a video's folder (BAK-4.13). */
-    /** Those of `leftover` that the drive's file didn't replace. They go once the restore has succeeded. */
-    const toDrop: { id: string; path: string }[] = [];
     const copyFolder = (id: string) => {
       const src = join(videosDir, id);
       const dest = ctx.paths.videoDir(id);
@@ -972,9 +950,7 @@ export function createBackupService(ctx: AppContext) {
         if (f === 'video.mp4' && existsSync(join(dest, f))) videoFiles++;
         if (copied) continue;
         // One that was already here, from before this library's database was lost, does as well.
-        const isLeftover = leftover.has(id) && (f === 'video.mp4' || f === 'preview.mp4');
-        if (isLeftover && existsSync(join(dest, f))) toDrop.push({ id, path: join(dest, f) });
-        else if (existsSync(join(dest, f))) {
+        if (existsSync(join(dest, f))) {
           badOnDrive.push({ id, file: f, path: join(dest, f) });
           ctx.log.warn(
             { file: `videos/${id}/${f}` },
@@ -1255,10 +1231,6 @@ export function createBackupService(ctx: AppContext) {
     }
     for (const id of ids) {
       try {
-        const old = toDrop.filter((f) => f.id === id);
-        const file = ctx.paths.videoFile(id);
-        if (!old.some((f) => f.path === file) || ctx.services.trash.hasCopyOf(file))
-          for (const { path } of old) rmSync(path, { force: true });
         backToTrash(id);
       } catch (err) {
         // The library is restored. The file stays in the video's folder, where the Trash finds it too.
