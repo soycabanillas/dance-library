@@ -108,6 +108,22 @@ test('CLP-4: delete a video, find it in the trash, restore it; empty the trash',
   expect((await request.get(`/api/videos/${id}`)).status()).toBe(404);
 });
 
+test('CLP-4.11: a restore that fails says why, and the item stays', async ({ page, request }) => {
+  const name = unique('refused');
+  const id = await importIntoInbox(request, name);
+  await request.delete(`/api/videos/${id}`);
+  await page.route('**/api/trash/*/restore', (route) =>
+    route.fulfill({ status: 409, json: { error: 'conflict', message: 'It can’t be moved' } }),
+  );
+  await page.goto('/#/trash');
+  const item = page.getByTestId('trash-item').filter({ hasText: name });
+  await item.getByTestId('restore').click();
+  await expect(page.locator('.toast')).toHaveText('It can’t be moved');
+  await expect(item).toHaveCount(1);
+  // The next tests count the items of the trash.
+  expect((await request.post('/api/trash/empty')).ok()).toBe(true);
+});
+
 test('CLP-4.4, CLP-4.6, CLP-4.7, CLP-4.8: a file in the trash that is not on this Mac says so, cannot be restored, and is named before emptying', async ({
   page,
   request,

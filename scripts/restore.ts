@@ -46,6 +46,10 @@ try {
     console.log(
       `The drive couldn't read these files, still in the backup: ${r.notCopied.map((f) => `videos/${f.id}/${f.file} (${f.title})`).join(', ')}`,
     );
+  if (r.olderNotCopied)
+    console.log(
+      `The drive couldn't read an older file of these videos. They have a newer one, which replaces it on the drive at the next backup. That's why no backup drive is chosen now. If you want to try to save the older one, copy it from the drive first. Then choose your backup drive again: ${r.olderNotCopied.map((f) => `videos/${f.id}/${f.file} (${f.title})`).join(', ')}`,
+    );
 } finally {
   await ctx.close();
 }

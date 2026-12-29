@@ -830,10 +830,11 @@ describe('the next backups', () => {
     await expect(n.ctx.services.backup.restore(path)).rejects.toThrow('disk full');
     expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('mine');
     write.mockRestore();
+    // Once it works, that file is the video's, and the backup's older one is in the trash (BAK-4.21).
     await restore(n, path);
-    const [item] = n.ctx.services.trash.list();
-    n.ctx.services.trash.restore(item!.id);
     expect(await detail(n, id)).toMatchObject({ kind: 'local', status: 'ready' });
+    expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('mine');
+    expect(n.ctx.services.trash.list()).toMatchObject([{ videoId: id, videoHasFile: true }]);
   });
 
   for (const method of ['database', 'sidecars'] as const)
@@ -1206,13 +1207,14 @@ describe('the next backups', () => {
 
   it('BAK-6.3: a file that goes to the trash after a restore is still its item’s in the next one', async () => {
     const { id, path } = await backedUpInTrash();
-    unreadable(inBackup(path, id, 'video.mp4'));
+    // The backup's database has another size than its file's (a version before 1.7.2).
+    const db = new DatabaseSync(join(root(path), 'library.sqlite'));
+    db.exec('UPDATE trash_items SET size = 3');
+    db.close();
     const n = await harness();
-    mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
-    writeFileSync(n.ctx.paths.videoFile(id), 'downloaded later');
     await restore(n, path);
     const list = n.ctx.services.trash.list();
-    expect(list).toMatchObject([{ videoId: id, size: 'downloaded later'.length }]);
+    expect(list).toMatchObject([{ videoId: id, size: 'video.mp4'.length }]);
     const [entry] = list;
     // That library's database is lost too; its trash is still here.
     await backup(n, path);
@@ -1221,7 +1223,7 @@ describe('the next backups', () => {
     await restore(next, path);
     expect(next.ctx.services.trash.list()).toMatchObject([{ id: entry!.id, videoId: id }]);
     next.ctx.services.trash.restore(entry!.id);
-    expect(readFileSync(next.ctx.paths.videoFile(id), 'utf8')).toBe('downloaded later');
+    expect(readFileSync(next.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
   });
 
   it('BAK-6.3, LNK-5.3: an item in the trash has the size of its file, also when the database had another one', async () => {

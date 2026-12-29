@@ -1,5 +1,11 @@
 import type { AppContext } from '../context.ts';
-import type { InstagramStop, LanguageSetting, Quality, SignInBrowser } from '../../shared/types.ts';
+import type {
+  InstagramStop,
+  LanguageSetting,
+  NotCopiedFile,
+  Quality,
+  SignInBrowser,
+} from '../../shared/types.ts';
 
 export interface StoredSettings {
   quality: Quality;
@@ -43,6 +49,8 @@ export interface StoredSettings {
    * (BAK-4.13).
    */
   'library.badCopies': Record<string, string[]>;
+  /** The restore's `olderNotCopied`, until a backup drive is chosen (BAK-4.21). */
+  'library.olderNotCopied': NotCopiedFile[];
 }
 
 export const SETTING_DEFAULTS: StoredSettings = {
@@ -73,6 +81,7 @@ export const SETTING_DEFAULTS: StoredSettings = {
   'library.restoredFrom': {},
   'library.missingFiles': {},
   'library.badCopies': {},
+  'library.olderNotCopied': [],
 };
 
 export function createSettingsService(ctx: AppContext) {

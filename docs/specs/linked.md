@@ -36,8 +36,9 @@
 - `LNK-5.5` Restoring the trash item makes it local again.
 - `LNK-5.6` Videos without a source URL (Inbox imports) can't be switched.
 - `LNK-5.7` When a download or its shrinking failed, a new **Download** takes its place: the failed one leaves the Queue.
-  A failed download that is still there once its video has a file, and is tried again, downloads nothing: the file stays
-  as it is, the video plays, and the failed one leaves the Queue.
+  A failed download that is still there once its video has a file, or a failed shrink whose input is gone, does nothing
+  when it is tried again: the file stays as it is, the video plays, and the failed one leaves the Queue. What it had left
+  in the work folder is deleted if it can be.
 
 ### LNK-6 — Duplicates by source ID
 

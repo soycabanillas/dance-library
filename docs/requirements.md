@@ -119,14 +119,14 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **CLP-1** A clip editor where you mark **one or more parts** on the timeline, preview each one, and adjust it to the exact frame.
 - **CLP-2** Each part becomes a new video. It keeps the original's categories, tags, song, notes and source, and gets the title "Original title – part N" (editable). Markers inside a part move with it.
 - **CLP-3** The original goes to the **app's trash**. If it was in the practice list, its clips take its place there.
-- **CLP-4** _(changed in 1.8.0, 1.9.0)_ The trash shows how many days are left for each item. You can restore items, and they're deleted for good after **30 days** (or when you press "Empty now"). Restoring never deletes a file: one whose video has another file stays in the trash, which says so. While the video is only getting that file, the one in the trash isn't deleted after 30 days, and if the download fails after them, they start again. Normal deletes also go to the trash. An item whose file is no longer on this Mac says so and can't be restored; it stays, and so does the file in the backup, until you press "Empty now" or the video has a file again; for a deleted video, until that video leaves the trash.
+- **CLP-4** _(changed in 1.8.0, 1.9.0, 1.11.0)_ The trash shows how many days are left for each item. You can restore items, and they're deleted for good after **30 days** (or when you press "Empty now"). Restoring never deletes a file: one whose video has another file stays in the trash, which says so. Nor does a new file of a video ever replace one that is in the trash. While the video is only getting that file, the one in the trash isn't deleted after 30 days, and if the download fails after them, they start again. Normal deletes also go to the trash. An item whose file is no longer on this Mac says so and can't be restored; it stays, and so does the file in the backup, until you press "Empty now" or the video has a file again; for a deleted video, until that video leaves the trash.
 
 ### 3.9 Backup and restore
 
 - **BAK-1** You pick an external drive once. **Backups start by themselves when it's plugged in**, and there's also a "Back up now" button.
 - **BAK-2** _(changed in 1.4.0)_ Only new or changed videos are copied.
 - **BAK-3** _(changed in 1.4.0)_ The backup can be read **without the app**: each video sits next to a readable `.json` file holding its title, categories, tags, notes, song, markers, loops, practice position and source. There's also a copy of the app's database. Unplugging the drive in the middle of a backup never leaves half a file there.
-- **BAK-4** _(changed in 1.3.0, 1.4.0, 1.5.0, 1.8.0)_ **Restore** rebuilds the whole library from a backup, for example on a new Mac. When the library is empty and the chosen drive already has a backup, the app offers to restore it, and backups go on there afterwards. If the details of some videos are damaged there, or the drive can't read some files, the rest is restored and the app says what's missing. A file that was already in the library's folder is replaced only when the restore succeeds.
+- **BAK-4** _(changed in 1.3.0, 1.4.0, 1.5.0, 1.8.0, 1.11.0)_ **Restore** rebuilds the whole library from a backup, for example on a new Mac. When the library is empty and the chosen drive already has a backup, the app offers to restore it, and backups go on there afterwards. If the details of some videos are damaged there, or the drive can't read some files, the rest is restored and the app says what's missing. A file that was already in the library's folder is replaced only when the restore succeeds. A restore from the backup's database doesn't replace one that I downloaded after a backup in which the video was a link only: it stays the video's, and the older file stays in the trash.
 - **BAK-5** Shows when the last backup ran, and warns if there's been none for 7 days.
 - **BAK-6** _(changed in 1.3.0, 1.4.0, 1.5.0, 1.8.0)_ A deleted video is removed from the backup only after it leaves the app's trash (30 days). **A backup only loses the videos its own library deleted**, and only that library changes it: a new or different library never deletes or overwrites a backup that's already on the drive, and neither does a library restored from an older backup. A file that the library is missing, without having deleted it, stays in the backup.
 
@@ -282,6 +282,9 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **CLP-4, BAK-4** _(1.11.0)_: a file could still be written over by another one of the same video: one downloaded after the
+  backup, by a restore or by the older one put back from the trash, and a trashed one that an earlier restore had left in
+  its video's own folder. Now both files are kept.
 - **LNK-5** _(1.10.0)_: a failed download stayed in the Queue after a new one of the same video had worked, and its Retry
   wrote over the good file, or marked the video as an error. Now the new download takes its place.
 - **CLP-4** _(1.9.0)_: restoring the file of a video that I had downloaded again deleted that file for good, without a

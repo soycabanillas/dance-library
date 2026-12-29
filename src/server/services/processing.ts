@@ -1,5 +1,5 @@
 // Media work: download → shrink (SHR), thumbnails and previews (THM), link thumbnails (LNK-1), clips (CLP).
-import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AppContext } from '../context.ts';
 import { clipTitle, shiftIntoPart, shiftLoopsIntoPart, validateParts } from '../domain/clips.ts';
@@ -10,6 +10,7 @@ import {
   encodePlan,
   frameTimes,
   PREVIEW_MIN_MS,
+  type MediaInfo,
 } from '../domain/shrink.ts';
 import { badRequest, conflict, errorMessage } from '../errors.ts';
 import { newVideoId } from '../paths.ts';
@@ -148,16 +149,28 @@ export function createProcessingService(ctx: AppContext) {
     const info = await media().probe(p.input);
     const quality = ctx.services.settings.get('quality');
     const plan = encodePlan(info, quality);
+    // Nothing is written over a file of the trash (CLP-4.11).
+    ctx.services.trash.takeFromVideoFolder(v.id);
     mkdirSync(ctx.paths.videoDir(v.id), { recursive: true });
+    // Under another name until it's whole: a shrink that fails or is cut short leaves no `video.mp4` that would pass for
+    // the file of a trash item that has none on this Mac (CLP-4.6). The backups skip a `.part` file.
+    const shrunk = `${ctx.paths.videoFile(v.id)}.part`;
     await media().transcode(
       p.input,
-      ctx.paths.videoFile(v.id),
+      shrunk,
       plan,
       info.durationMs,
       (f) => ctl.progress(f * 0.9),
       ctl.signal,
     );
-    const out = await media().probe(ctx.paths.videoFile(v.id));
+    let out: MediaInfo;
+    try {
+      out = await media().probe(shrunk);
+      renameSync(shrunk, ctx.paths.videoFile(v.id));
+    } catch (e) {
+      rmSync(shrunk, { force: true });
+      throw e;
+    }
     const size = statSync(ctx.paths.videoFile(v.id)).size;
     videos().patch(v.id, {
       kind: 'local',

@@ -49,7 +49,8 @@
   backup there runs normally and writes the new ID (unless that backup is newer by then, BAK-6.12). The library that
   made that backup (the old Mac) is then refused there (BAK-6.7), also when the restore used the `video.json` files.
 - `BAK-4.8` A restore doesn't bring back the backup drive: the one chosen in this library before restoring stays
-  chosen; if there was none, none is, and no backup starts until I choose one.
+  chosen; if there was none, none is, and no backup starts until I choose one. Not after a restore that couldn't read an
+  older file (BAK-4.21).
 - `BAK-4.9` Backups made by earlier versions, without a library ID, still restore; and a backup with one keeps
   `formatVersion` 1, so the previous release can restore it.
 - `BAK-4.10` A video folder that the backup's database doesn't know (BAK-6.4) isn't restored, and stays in the backup.
@@ -86,7 +87,8 @@
   file and that it's still in the backup, with a "Download" button there if the video has a link (not for a clip, whose
   link is the whole original). A download that fails leaves the page like that, and the Queue says why; a new download
   takes the place of the failed one there. Once downloaded, it plays with the details, markers and loops it had. The
-  library knows that the file is missing until it has one again, also after another restore from any of its backups.
+  library knows that the file is missing until it has one again, also after another restore from any of its backups. This
+  isn't so for a video that has a newer file (BAK-4.21).
 - `BAK-4.17` A thumbnail or a preview that couldn't be copied is made again from the video by itself, at the same moment
   of the video as before. A video that is a link only, or whose `video.mp4` is missing too, shows no picture instead.
   A file put back from the trash without its preview gets a new one too.
@@ -96,7 +98,13 @@
   goes on without a word, and the app writes it again from the database, in the library and, with the next backup, on the
   drive.
 - `BAK-4.20` When a restore succeeds, the backup's copy replaces a file that was already in its video's folder, because
-  only the library's database was lost, unless the drive can't read that copy (BAK-4.13).
+  only the library's database was lost, unless the drive can't read that copy (BAK-4.13). It doesn't replace the newer
+  file of BAK-4.21.
+- `BAK-4.21` **Given** a video that is a link only in the backup, with its file in the trash, and that I downloaded again
+  after it, **when** only the library's database was lost and I restore from the backup's database, **then** the newer
+  file is the video's and plays, and the older one stays in the trash (CLP-4.9). The next backup copies the newer one,
+  like any changed file. When the drive can't read the older one and it isn't on this Mac either, the restore says so,
+  apart from the files of BAK-4.15, and that the next backup replaces it on the drive. After such a restore no backup drive is chosen, so no backup starts until I choose one. Settings shows this until I choose a backup drive, also after I leave the page. A preview of it that can't be read doesn't count: the app makes a new one.
 
 ### BAK-5 — Last backup and warning
 

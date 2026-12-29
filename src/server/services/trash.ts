@@ -436,6 +436,13 @@ export function createTrashService(ctx: AppContext) {
         throw conflict(
           'The video has another file, or is getting one: keep it as a link only first',
         );
+      if (!inVideoFolder(item)) {
+        try {
+          service.takeFromVideoFolder(item.video_id);
+        } catch (e) {
+          throw conflict(errorMessage(e));
+        }
+      }
       const dir = ctx.paths.trashItemDir(item.id);
       let failed = 0;
       if (v) {
@@ -461,6 +468,48 @@ export function createTrashService(ctx: AppContext) {
       ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
       // What that download left for another try.
       if (failed) rmSync(ctx.paths.workDir(item.video_id), { recursive: true, force: true });
+    },
+
+    /**
+     * Before a video without a file gets one: the newest item's own file may lie in the video's folder (`inVideoFolder`),
+     * where the new one would be written over it, and goes to its place in the trash. Throws when it can't be moved
+     * (CLP-4.11). Whatever the video's status: a shrink asks before it writes its file.
+     */
+    takeFromVideoFolder(videoId: string): void {
+      const v = ctx.services.videos.get(videoId);
+      const file = ctx.paths.videoFile(videoId);
+      if (!v || v.has_file || !existsSync(file)) return;
+      const item = ctx.db.get<TrashRow>(
+        "SELECT * FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY trashed_at DESC, id DESC LIMIT 1",
+        videoId,
+      );
+      if (!item) return;
+      const dir = ctx.paths.trashItemDir(item.id);
+      const dest = join(dir, 'video.mp4');
+      if (existsSync(dest)) return;
+      try {
+        mkdirSync(dir, { recursive: true });
+        renameSync(file, dest);
+      } catch (e) {
+        throw new Error(
+          `The video’s folder has a file of the Trash that can’t be moved: ${errorMessage(e)}`,
+          { cause: e },
+        );
+      }
+      // It may be another file than the item's row says, and after a restore its size is what tells it from another video's.
+      const { size } = statSync(dest);
+      if (size !== item.size)
+        ctx.db.run('UPDATE trash_items SET size = ? WHERE id = ?', size, item.id);
+      try {
+        const preview = ctx.paths.preview(videoId);
+        if (existsSync(preview)) renameSync(preview, join(dir, 'preview.mp4'));
+      } catch (err) {
+        // A new one is made when the file is restored.
+        ctx.log.warn(
+          { err: errorMessage(err), trashItem: item.id },
+          'trash: could not move a preview',
+        );
+      }
     },
 
     /**

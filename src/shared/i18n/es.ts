@@ -341,6 +341,9 @@ export const es: Record<MessageKey, string> = {
   'settings.notCopiedFiles': 'Siguen en la copia:',
   'settings.notCopiedHelp':
     'Si un vídeo se ha quedado sin archivo y tiene enlace, abre su página y descárgalo otra vez. Las miniaturas y vistas previas que falten se vuelven a hacer a partir del vídeo.',
+  'settings.olderNotCopied': 'El disco no pudo leer un archivo anterior de estos vídeos.',
+  'settings.olderNotCopiedHelp':
+    'Tienen uno más nuevo, que lo sustituye en el disco en la próxima copia. Por eso ahora no hay ningún disco de copia elegido. Si quieres intentar salvar el anterior, cópialo primero del disco. Después vuelve a elegir tu disco de copia.',
 
   'header.backupWarning': 'Sin copia desde hace 7 días',
 
