@@ -1631,6 +1631,8 @@ describe('the next backups', () => {
     const n = await harness();
     cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), { recursive: true });
     await restore(n, path);
+    // Restores before 1.15.0 left it there.
+    cpSync(join(n.ctx.paths.trashItemDir(item), 'video.mp4'), n.ctx.paths.videoFile(id));
     n.startQueue();
     n.ctx.services.videos.patch(id, { status: 'processing' });
     n.ctx.services.trash.emptyNow();

@@ -432,23 +432,80 @@ describe('a restore after only the library’s database was lost', () => {
         [older, undefined],
       ]);
       expect([inTrash(n, newer), inTrash(n, older)]).toEqual(['the newer', 'older']);
-      // The drive's copy may stay in the video's own folder until the item goes (BAK-6.3).
-      expect(mine(n, id)).toBe(newest === 'downloaded again' ? 'the newest of them' : 'older');
+      expect(mine(n, id)).toBe(newest === 'downloaded again' ? 'the newest of them' : null);
     });
 
-  it('BAK-4.22: a copy of an item’s file in the video’s own folder goes with that item, and is never another one’s', async () => {
+  /** A library that has lost only its database, with these files of the trash of `h`. */
+  async function withTrashOf(h: Harness, clock: FakeClock, items: number[]) {
+    const n = await harness({ clock });
+    for (const item of items)
+      cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), {
+        recursive: true,
+        preserveTimestamps: true,
+      });
+    return n;
+  }
+
+  it('BAK-4.22: a file that its item already has does not get to the drive that has the only copy of another one', async () => {
+    const { h, clock, id, a, b, older } = await onTwoDrives();
+    const newer = h.ctx.services.trash.trashFile(id);
+    await backup(h, a);
+    const n = await withTrashOf(h, clock, [older]);
+    await restore(n, a);
+    expect(mine(n, id)).toBeNull();
+    await backup(n, b);
+    expect(read(inBackup(b, id))).toBe('the newer');
+    expect((await trash(n)).map((t) => [t.id, t.fileMissing])).toEqual([
+      [newer, true],
+      [older, undefined],
+    ]);
+  });
+
+  it('BAK-4.22: a copy of an item’s file that an earlier version left in the video’s own folder goes with that item', async () => {
     const { h, clock, id, a, older } = await onTwoDrives();
     const newer = h.ctx.services.trash.trashFile(id);
     await backup(h, a);
-    const n = await harness({ clock });
-    cpSync(h.ctx.paths.trashItemDir(older), n.ctx.paths.trashItemDir(older), { recursive: true });
+    const n = await withTrashOf(h, clock, [older]);
     await restore(n, a);
-    expect(mine(n, id)).toBe('older');
+    writeFileSync(n.ctx.paths.videoFile(id), 'older');
     clock.advanceDays(31);
     n.ctx.services.trash.purgeExpired();
     expect(mine(n, id)).toBeNull();
     expect((await trash(n)).map((t) => [t.id, t.fileMissing])).toEqual([[newer, true]]);
   });
+
+  for (const here of ['newer', 'older'] as const)
+    it(`BAK-4.13, BAK-4.15: of two files in the trash, the restore says that the older one can’t be read ${here === 'newer' ? 'when only the newer one is' : 'only when it isn’t'} on this Mac`, async () => {
+      const { h, clock, id, a, older } = await onTwoDrives();
+      const newer = h.ctx.services.trash.trashFile(id);
+      await backup(h, a);
+      const n = await withTrashOf(h, clock, [here === 'newer' ? newer : older]);
+      for (const f of ['video.mp4', 'preview.mp4'])
+        if (existsSync(inBackup(a, id, f))) chmodSync(inBackup(a, id, f), 0o000);
+      const { notCopied = [] } = await restore(n, a);
+      expect(notCopied.some((f) => f.id === id && f.file === 'video.mp4')).toBe(here === 'newer');
+      expect((await trash(n)).map((t) => [t.id, t.fileMissing])).toEqual([
+        [newer, here === 'newer' ? undefined : true],
+        [older, here === 'newer' ? true : undefined],
+      ]);
+    });
+
+  for (const method of ['database', 'sidecars'] as const)
+    it(`BAK-4.21: a copy of an older file of the trash, left in the video’s own folder, is no newer download (${method})`, async () => {
+      const { h, clock, id, a, b, older } = await onTwoDrives();
+      const newer = h.ctx.services.trash.trashFile(id);
+      // The drive of the first test has the older one's copy, the other one the newer.
+      const path = method === 'database' ? a : b;
+      await backup(h, path);
+      if (method === 'sidecars') rmSync(join(path, BACKUP_DIR_NAME, 'library.sqlite'));
+      const n = await withTrashOf(h, clock, [newer, older]);
+      mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
+      writeFileSync(n.ctx.paths.videoFile(id), 'older');
+      expect(await restore(n, path)).toEqual({ count: 2, method });
+      expect(await detail(n, id)).toMatchObject({ kind: 'linked', status: 'linked' });
+      expect(mine(n, id)).toBeNull();
+      expect(inTrash(n, older)).toBe('older');
+    });
 
   it('BAK-4.22: an item whose size is not known gets the drive’s file, also when it is not the newest', async () => {
     const { h, clock, id, a, older } = await onTwoDrives();

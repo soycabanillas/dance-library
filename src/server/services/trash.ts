@@ -293,6 +293,36 @@ export function createTrashService(ctx: AppContext) {
       return { id, created: true };
     },
 
+    /** Whether the trash of this Mac has a file with this content, in any of its folders. */
+    hasCopyOf(path: string): boolean {
+      const size = statSync(path, { throwIfNoEntry: false })?.size;
+      return service.folders().some((folder) => {
+        const file = join(ctx.paths.trashItemDir(folder), 'video.mp4');
+        try {
+          return statSync(file).size === size && compare(path, file) === true;
+        } catch {
+          // There's no file, or the folder can't be opened.
+          return false;
+        }
+      });
+    },
+
+    /**
+     * After a restore: the drive's copy of a file that its item has already leaves the video's own folder (BAK-4.22). The next
+     * backup would write it over another file of the video, on a drive that may have the only copy.
+     */
+    dropCopyInVideoFolder(videoId: string): void {
+      const v = ctx.services.videos.get(videoId);
+      const file = ctx.paths.videoFile(videoId);
+      if (!v || v.has_file || !existsSync(file)) return;
+      const same = filesOf(videoId).some(
+        (t) => compare(file, join(ctx.paths.trashItemDir(t.id), 'video.mp4')) === true,
+      );
+      if (!same) return;
+      rmSync(file, { force: true });
+      rmSync(ctx.paths.preview(videoId), { force: true });
+    },
+
     /**
      * Whether the file of an item is still on this Mac (CLP-4.6): a restore may have brought the item back without it.
      * `untilEmptied`: emptying the trash is what gives the file up in the backups, so the item doesn't go by itself
