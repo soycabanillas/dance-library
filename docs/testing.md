@@ -119,10 +119,12 @@ If a test fails only on Linux, fix the cause (a path, a locale, a tool version);
 get CI green. A test may skip itself on Linux only when the tool it needs doesn't exist there, saying so in its skip
 note, and it must still run in `npm run verify` on the Mac.
 
-On Linux, Playwright's WebKit plays video through GStreamer (on the Mac, through AVFoundation, like Safari). Right
-after `play()` it may still be starting playback, and a pause sent then can be undone: WebKit fires `play` again by
-itself. So an E2E test that pauses a video right after playing it first calls `expectPlaying()`
-(`tests/e2e/helpers.ts`), which waits until the playhead moves.
+On Linux, Playwright's WebKit plays video through GStreamer (on the Mac, through AVFoundation, like Safari). There, a
+pause that arrives while the playhead is finishing a jump can be undone: WebKit fires `play` again by itself, with no
+`play()` from the page, also with a bare `<video>` (issue 107). The jump can be the A/B loop's, a seek, or a hidden one:
+the first play after a speed change starts with it. So an E2E test pauses only once the playhead is `PAST_JUMP` past its
+last jump: it first calls `expectPlaying()` (`tests/e2e/helpers.ts`), or, in a loop, waits for the middle of it. It
+pauses once and never tries again, so a pause that the app loses still fails the test.
 
 ## Screenshots
 
