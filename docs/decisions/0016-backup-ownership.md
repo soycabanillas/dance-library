@@ -60,7 +60,8 @@ A backup made the drive look like the library: it removed every video folder the
 - **A file downloaded after the backup stays** (1.11.0): the backup's database says that the video was a link only, with
   its file in the trash, and the library's folder has a file with another content. Then that one is the video's, and the
   older one goes to the trash. The restore compares them before it changes anything, with the file in the trash of this
-  Mac or else with the drive's copy. A rebuild from the `video.json` files doesn't do this (#139).
+  Mac or else with the drive's copy. Since 1.15.0 a rebuild from the `video.json` files does the same, with the drive's
+  copy only: without one it can't tell, and the file goes to the trash.
   When neither can be read, the next backup would replace the drive's copy within 30 seconds of the restore. So the restore
   leaves no backup drive chosen, and none starts until I choose one. Making that drive wait 24 hours instead was built and
   dropped before its release: restarts, failed reads, renamed drives and copied folders each ended the wait too early.

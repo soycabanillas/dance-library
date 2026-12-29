@@ -126,7 +126,7 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **BAK-1** You pick an external drive once. **Backups start by themselves when it's plugged in**, and there's also a "Back up now" button.
 - **BAK-2** _(changed in 1.4.0)_ Only new or changed videos are copied.
 - **BAK-3** _(changed in 1.4.0)_ The backup can be read **without the app**: each video sits next to a readable `.json` file holding its title, categories, tags, notes, song, markers, loops, practice position and source. There's also a copy of the app's database. Unplugging the drive in the middle of a backup never leaves half a file there.
-- **BAK-4** _(changed in 1.3.0, 1.4.0, 1.5.0, 1.8.0, 1.11.0)_ **Restore** rebuilds the whole library from a backup, for example on a new Mac. When the library is empty and the chosen drive already has a backup, the app offers to restore it, and backups go on there afterwards. If the details of some videos are damaged there, or the drive can't read some files, the rest is restored and the app says what's missing. A file that was already in the library's folder is replaced only when the restore succeeds. A restore from the backup's database doesn't replace one that I downloaded after a backup in which the video was a link only: it stays the video's, and the older file stays in the trash.
+- **BAK-4** _(changed in 1.3.0, 1.4.0, 1.5.0, 1.8.0, 1.11.0, 1.15.0)_ **Restore** rebuilds the whole library from a backup, for example on a new Mac. When the library is empty and the chosen drive already has a backup, the app offers to restore it, and backups go on there afterwards. If the details of some videos are damaged there, or the drive can't read some files, the rest is restored and the app says what's missing. A file that was already in the library's folder is replaced only when the restore succeeds. It doesn't replace one that I downloaded after a backup in which the video was a link only: that one stays the video's, and the older file stays in the trash. An item in the trash never gets another file of its video in place of its own.
 - **BAK-5** Shows when the last backup ran, and warns if there's been none for 7 days.
 - **BAK-6** _(changed in 1.3.0, 1.4.0, 1.5.0, 1.8.0)_ A deleted video is removed from the backup only after it leaves the app's trash (30 days). **A backup only loses the videos its own library deleted**, and only that library changes it: a new or different library never deletes or overwrites a backup that's already on the drive, and neither does a library restored from an older backup. A file that the library is missing, without having deleted it, stays in the backup.
 
@@ -282,6 +282,9 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **BAK-4** _(1.15.0)_: a rebuild from the `video.json` files still replaced a newer download with the drive's older file.
+  And a restore could give an item in the trash a newer file of its video: the item stopped waiting for its own, and
+  30 days later the next backup deleted that one, the only copy, from its drive.
 - **OFF-3** _(1.14.0)_: with the Mac on and its app not running, the phone address answers with an empty error page, and
   the phone could show that page instead of the stored app. Now the phone treats that answer as offline.
 - **OFF-5** _(1.13.0)_: the app asked the phone to protect its copies only when the device switch was turned on by hand.

@@ -1205,7 +1205,7 @@ describe('the next backups', () => {
     });
   });
 
-  it('BAK-6.3: a file that goes to the trash after a restore is still its item’s in the next one', async () => {
+  it('BAK-6.3, BAK-4.22: a file that goes to the trash after a restore is still its item’s in the next one', async () => {
     const { id, path } = await backedUpInTrash();
     // The backup's database has another size than its file's (a version before 1.7.2).
     const db = new DatabaseSync(join(root(path), 'library.sqlite'));
@@ -1214,14 +1214,20 @@ describe('the next backups', () => {
     const n = await harness();
     await restore(n, path);
     const list = n.ctx.services.trash.list();
-    expect(list).toMatchObject([{ videoId: id, size: 'video.mp4'.length }]);
+    // The size says that it's another file, so it has an item of its own.
+    const both = [
+      { videoId: id, size: 'video.mp4'.length },
+      { videoId: id, size: 3, fileMissing: true },
+    ];
+    expect(list).toMatchObject(both);
     const [entry] = list;
+    expect(entry).not.toHaveProperty('fileMissing');
     // That library's database is lost too; its trash is still here.
     await backup(n, path);
     const next = await harness();
     cpSync(n.ctx.paths.trash, next.ctx.paths.trash, { recursive: true });
     await restore(next, path);
-    expect(next.ctx.services.trash.list()).toMatchObject([{ id: entry!.id, videoId: id }]);
+    expect(next.ctx.services.trash.list()).toMatchObject([{ ...both[0], id: entry!.id }, both[1]!]);
     next.ctx.services.trash.restore(entry!.id);
     expect(readFileSync(next.ctx.paths.videoFile(id), 'utf8')).toBe('video.mp4');
   });
@@ -1331,11 +1337,7 @@ describe('the next backups', () => {
       expect(readFileSync(bad, 'utf8')).toBe('video.mp4');
     });
 
-  for (const unclear of [
-    'two folders fit it',
-    'it may be another video’s in the backup',
-    'its video has a later download on this Mac',
-  ] as const)
+  for (const unclear of ['two folders fit it', 'it may be another video’s in the backup'] as const)
     it(`BAK-4.13: a rebuild leaves a file of the trash of this Mac where it is when ${unclear}`, async () => {
       const h = await harness();
       const id = local(h, 'Kept', { source_url: URL });
@@ -1358,21 +1360,11 @@ describe('the next backups', () => {
         utimesSync(file, 1_750_000_000, 1_750_000_000);
         return file;
       });
-      if (unclear.startsWith('its video')) {
-        mkdirSync(n.ctx.paths.videoDir(id), { recursive: true });
-        writeFileSync(n.ctx.paths.videoFile(id), 'downloaded later');
-      }
       const result = await restore(n, path);
       const [item] = n.ctx.services.trash.list();
       expect(unclear.startsWith('two') ? [7, 8] : [7]).not.toContain(item!.id);
-      if (unclear.startsWith('its video')) {
-        expect(result.notCopied).toBeUndefined();
-        n.ctx.services.trash.restore(item!.id);
-        expect(readFileSync(n.ctx.paths.videoFile(id), 'utf8')).toBe('downloaded later');
-      } else {
-        expect(result.notCopied).toMatchObject([{ id, file: 'video.mp4' }]);
-        expect(item).toMatchObject({ fileMissing: true });
-      }
+      expect(result.notCopied).toMatchObject([{ id, file: 'video.mp4' }]);
+      expect(item).toMatchObject({ fileMissing: true });
       for (const f of left) expect(readFileSync(f, 'utf8')).toBe('x'.repeat(size));
     });
 
@@ -1639,6 +1631,8 @@ describe('the next backups', () => {
     const n = await harness();
     cpSync(h.ctx.paths.trashItemDir(item), n.ctx.paths.trashItemDir(item), { recursive: true });
     await restore(n, path);
+    // Restores before 1.15.0 left it there.
+    cpSync(join(n.ctx.paths.trashItemDir(item), 'video.mp4'), n.ctx.paths.videoFile(id));
     n.startQueue();
     n.ctx.services.videos.patch(id, { status: 'processing' });
     n.ctx.services.trash.emptyNow();

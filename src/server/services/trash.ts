@@ -15,6 +15,7 @@ import type { AppContext } from '../context.ts';
 import { daysLeft, isExpired } from '../domain/trash.ts';
 import { badRequest, conflict, errorMessage, notFound } from '../errors.ts';
 import type { TrashItem } from '../../shared/types.ts';
+import { compare } from './drive-copy.ts';
 import { mediaUrls, type VideoRow } from './video-rows.ts';
 
 interface TrashRow {
@@ -42,33 +43,47 @@ export function createTrashService(ctx: AppContext) {
     for (const f of readdirSync(fromDir)) renameSync(join(fromDir, f), join(toDir, f));
   }
 
-  /** Whether it's the newest file of its video in the trash. By the date: a restore may have changed the numbers. */
-  function isNewest(item: Pick<TrashRow, 'id' | 'video_id'>): boolean {
-    const newest = ctx.db.get<{ id: number }>(
-      "SELECT id FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY trashed_at DESC, id DESC LIMIT 1",
-      item.video_id,
+  /** The files of a video in the trash, the newest first. By the date: a restore may have changed the numbers. */
+  function filesOf(videoId: string): TrashRow[] {
+    return ctx.db.all<TrashRow>(
+      "SELECT * FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY trashed_at DESC, id DESC",
+      videoId,
     );
-    return newest?.id === item.id;
+  }
+
+  const hasOwnFile = (item: Pick<TrashRow, 'id'>) =>
+    existsSync(join(ctx.paths.trashItemDir(item.id), 'video.mp4'));
+
+  /**
+   * The item without its file whose file lies in the video's own folder: the one with its size (BAK-4.22). When no item has
+   * that size, which a version before 1.7.2 could have wrong, the newest one.
+   */
+  function ownerInVideoFolder(videoId: string): TrashRow | undefined {
+    const size = statSync(ctx.paths.videoFile(videoId), { throwIfNoEntry: false })?.size;
+    if (size === undefined) return undefined;
+    const items = filesOf(videoId);
+    const sameSize = items.filter((t) => t.size === size);
+    return (sameSize.length > 0 ? sameSize : items.slice(0, 1)).find((t) => !hasOwnFile(t));
   }
 
   /**
-   * A restore before 1.5.0, or one that couldn't move the file, left the newest one of a video kept as a link only in
-   * the video's own folder. Not while a shrink runs: the file there may be its new one.
+   * A restore before 1.5.0, or one that couldn't move the file, left the one of a video kept as a link only in the video's
+   * own folder. Not while a shrink runs: the file there may be its new one.
    */
   function inVideoFolder(item: Pick<TrashRow, 'id' | 'video_id'>): boolean {
     const v = ctx.services.videos.get(item.video_id);
     if (!v || v.has_file || v.status === 'processing') return false;
-    if (existsSync(join(ctx.paths.trashItemDir(item.id), 'video.mp4'))) return false;
-    return isNewest(item) && existsSync(ctx.paths.videoFile(item.video_id));
+    return ownerInVideoFolder(item.video_id)?.id === item.id;
   }
 
   /**
-   * A restore over a trash that was still on this Mac also left the newest item's file in the video's own folder. Another
-   * file there, by its size, isn't the item's.
+   * A restore over a trash that was still on this Mac also left a copy of an item's file in the video's own folder. Another
+   * file there, by its size, isn't the item's, nor is one that an item without its file waits for.
    */
   function copyInVideoFolder(item: Pick<TrashRow, 'id' | 'video_id'>): boolean {
     const v = ctx.services.videos.get(item.video_id);
-    if (!v || v.has_file || v.status === 'processing' || !isNewest(item)) return false;
+    if (!v || v.has_file || v.status === 'processing') return false;
+    if (ownerInVideoFolder(item.video_id)) return false;
     const size = (path: string) => statSync(path, { throwIfNoEntry: false })?.size;
     const mine = size(join(ctx.paths.trashItemDir(item.id), 'video.mp4'));
     return mine !== undefined && mine === size(ctx.paths.videoFile(item.video_id));
@@ -245,6 +260,53 @@ export function createTrashService(ctx: AppContext) {
           ctx.log.warn({ err: errorMessage(err), trashItem: id }, 'trash: could not check a size');
         }
       }
+    },
+
+    /**
+     * The item that a file which a restore found belongs to, for a video with its file in the trash (BAK-4.22): one with its
+     * size, or one whose size isn't known. An item that has its file already only if it's the same one, as far as both can be
+     * read. Another file of the video gets an item of its own, from now on.
+     */
+    itemForFile(videoId: string, path: string, size: number): { id: number; created: boolean } {
+      const items = filesOf(videoId);
+      const own =
+        items.find((t) => t.size === size && !hasOwnFile(t)) ??
+        items.find(
+          (t) =>
+            t.size === size &&
+            compare(path, join(ctx.paths.trashItemDir(t.id), 'video.mp4')) !== false,
+        ) ??
+        items.find((t) => t.size === 0 && !hasOwnFile(t));
+      if (own) {
+        if (own.size !== size)
+          ctx.db.run('UPDATE trash_items SET size = ? WHERE id = ?', size, own.id);
+        return { id: own.id, created: false };
+      }
+      const id = ctx.db.run(
+        "INSERT INTO trash_items (id, kind, video_id, title, reason, size, trashed_at) VALUES (?, 'file', ?, ?, 'link-only', ?, ?)",
+        service.freeItemId(),
+        videoId,
+        ctx.services.videos.require(videoId).title,
+        size,
+        now().toISOString(),
+      ).lastInsertRowid;
+      return { id, created: true };
+    },
+
+    /**
+     * After a restore: the drive's copy of a file that its item has already leaves the video's own folder (BAK-4.22). The next
+     * backup would write it over another file of the video, on a drive that may have the only copy.
+     */
+    dropCopyInVideoFolder(videoId: string): void {
+      const v = ctx.services.videos.get(videoId);
+      const file = ctx.paths.videoFile(videoId);
+      if (!v || v.has_file || !existsSync(file)) return;
+      const same = filesOf(videoId).some(
+        (t) => compare(file, join(ctx.paths.trashItemDir(t.id), 'video.mp4')) === true,
+      );
+      if (!same) return;
+      rmSync(file, { force: true });
+      rmSync(ctx.paths.preview(videoId), { force: true });
     },
 
     /**
@@ -471,7 +533,7 @@ export function createTrashService(ctx: AppContext) {
     },
 
     /**
-     * Before a video without a file gets one: the newest item's own file may lie in the video's folder (`inVideoFolder`),
+     * Before a video without a file gets one: an item's own file may lie in the video's folder (`ownerInVideoFolder`),
      * where the new one would be written over it, and goes to its place in the trash. Throws when it can't be moved
      * (CLP-4.11). Whatever the video's status: a shrink asks before it writes its file.
      */
@@ -479,14 +541,10 @@ export function createTrashService(ctx: AppContext) {
       const v = ctx.services.videos.get(videoId);
       const file = ctx.paths.videoFile(videoId);
       if (!v || v.has_file || !existsSync(file)) return;
-      const item = ctx.db.get<TrashRow>(
-        "SELECT * FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY trashed_at DESC, id DESC LIMIT 1",
-        videoId,
-      );
+      const item = ownerInVideoFolder(videoId);
       if (!item) return;
       const dir = ctx.paths.trashItemDir(item.id);
       const dest = join(dir, 'video.mp4');
-      if (existsSync(dest)) return;
       try {
         mkdirSync(dir, { recursive: true });
         renameSync(file, dest);
