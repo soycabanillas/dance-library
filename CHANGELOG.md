@@ -3,6 +3,13 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.14.3] - 2026-12-29
+
+### Fixed
+
+- "Keep offline" for several videos at once now says how many it really keeps. It also counted the linked videos, which
+  can't be kept offline (OFF-2).
+
 ## [1.14.2] - 2026-12-29
 
 ### Fixed
