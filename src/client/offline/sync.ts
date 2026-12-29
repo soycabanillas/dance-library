@@ -11,7 +11,7 @@ import {
   type SyncAction,
 } from '../../shared/offline.ts';
 import type { VideoDetail } from '../../shared/types.ts';
-import { checkConnection, isOffline } from './connection.ts';
+import { checkConnection, isOffline, REQUEST_TIMEOUT_MS } from './connection.ts';
 import {
   copyUrls,
   deleteUrls,
@@ -43,14 +43,55 @@ const isQuota = (e: unknown) =>
   e instanceof QuotaError ||
   (e instanceof DOMException && (e.name === 'QuotaExceededError' || e.code === 22));
 
+/**
+ * Runs a request to the Mac, body included, and gives it up when the Mac is gone (OFF-4.18): each time nothing has
+ * arrived for some seconds, it asks the Mac whether it's there. While it answers, a slow request goes on.
+ * `request` passes the signal to `fetch` and calls `heard` when something arrives.
+ */
+async function whileMacAnswers<T>(
+  request: (signal: AbortSignal, heard: () => void) => Promise<T>,
+): Promise<T> {
+  const ctl = new AbortController();
+  let arrivals = 0;
+  let ended = false;
+  let timer: ReturnType<typeof setTimeout>;
+  const watch = () => {
+    const before = arrivals;
+    const silent = () => !ended && arrivals === before;
+    const check = async () => {
+      if (silent() && !(await checkConnection()) && silent()) ctl.abort();
+      else if (!ended) watch();
+    };
+    timer = setTimeout(() => void check(), REQUEST_TIMEOUT_MS);
+  };
+  watch();
+  try {
+    return await request(ctl.signal, () => arrivals++);
+  } finally {
+    ended = true;
+    clearTimeout(timer!);
+  }
+}
+
 /** Fetches `url` and stores it, counting bytes as they arrive. */
-async function store(cache: Cache, url: string, onBytes?: (n: number) => void): Promise<void> {
-  const res = await fetch(url, { cache: 'no-store' });
+const store = (cache: Cache, url: string, onBytes?: (n: number) => void): Promise<void> =>
+  whileMacAnswers((signal, heard) => storeFrom(cache, url, signal, heard, onBytes));
+
+async function storeFrom(
+  cache: Cache,
+  url: string,
+  signal: AbortSignal,
+  heard: () => void,
+  onBytes?: (n: number) => void,
+): Promise<void> {
+  const res = await fetch(url, { cache: 'no-store', signal });
+  heard();
   if (!res.ok || !res.body) throw new Error(`${url}: ${res.status}`);
   let n = 0;
   const counted = res.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, ctl) {
+        heard();
         n += chunk.byteLength;
         onBytes?.(n);
         ctl.enqueue(chunk);
@@ -111,10 +152,13 @@ async function putJson(cache: Cache, url: string, data: unknown): Promise<number
 }
 
 async function detailOf(id: string): Promise<{ detail: VideoDetail; json: string }> {
-  const res = await fetch(`/api/videos/${encodeURIComponent(id)}`, { cache: 'no-store' });
-  // From this device's own copy: the Mac didn't answer (OFF-4.18).
-  if (!res.ok || res.headers.has(OFFLINE_HEADER)) throw new Error(`details ${id}: ${res.status}`);
-  const json = await res.text();
+  const json = await whileMacAnswers(async (signal) => {
+    const url = `/api/videos/${encodeURIComponent(id)}`;
+    const res = await fetch(url, { cache: 'no-store', signal });
+    // From this device's own copy: the Mac didn't answer (OFF-4.18).
+    if (!res.ok || res.headers.has(OFFLINE_HEADER)) throw new Error(`details ${id}: ${res.status}`);
+    return res.text();
+  });
   return { detail: JSON.parse(json) as VideoDetail, json };
 }
 
@@ -200,9 +244,11 @@ export class OfflineSync {
 
   /** Returns whether every video was downloaded or refreshed. Throws when the sync can't go on. */
   private async once(): Promise<boolean> {
-    const res = await fetch('/api/offline', { cache: 'no-store' });
-    if (!res.ok) throw new Error(`offline list: ${res.status}`);
-    const list = (await res.json()) as OfflineList;
+    const list = await whileMacAnswers(async (signal) => {
+      const res = await fetch('/api/offline', { cache: 'no-store', signal });
+      if (!res.ok) throw new Error(`offline list: ${res.status}`);
+      return (await res.json()) as OfflineList;
+    });
     const actions = planOfflineSync(list.items, await listCopies(), list);
     const cache = await caches.open(OFFLINE_CACHE);
     await removeLeftovers();

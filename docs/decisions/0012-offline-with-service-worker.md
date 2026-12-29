@@ -28,6 +28,8 @@ minute at 720p, so the top 10 of the practice list is a few hundred MB.
   real route) is written last, and only videos with a `meta` entry count as offline. A download that
   fails deletes what it had stored. Closing the app gives it no chance to: a sync deletes the files that no copy names
   once they are a day old (since 1.14.2). Younger ones may belong to a download in another tab, which the page can't see.
+  When nothing arrives for 6 to 12 seconds, the page asks `/api/health` and cancels the request if the Mac doesn't answer
+  (OFF-4.18, since 1.14.4); while it answers, a slow download has no time limit.
 - **The worker serves stored media with Range support.** Safari's video element sends `Range` requests and needs
   `206` answers with `Content-Range`. The worker reads the stored response as a `Blob` and answers with a slice of it
   (`parseRange`, a pure function, unit-tested: `bytes=a-b`, `bytes=a-`, `bytes=-n`; past the end → 416; malformed or

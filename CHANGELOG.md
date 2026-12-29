@@ -3,6 +3,15 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.14.4] - 2026-12-29
+
+### Fixed
+
+- When the Mac falls asleep or goes silent while the phone is updating its offline copies, the phone now notices within
+  about half a minute. It stops, says so on the Offline page, and tries again when the Mac is back. Until now
+  "Downloading …" could stay there and no other update started. A slow download still goes on while the Mac answers
+  (OFF-4).
+
 ## [1.14.3] - 2026-12-29
 
 ### Fixed
