@@ -29,9 +29,9 @@ do it when the user asks for it, or after a failed deploy with their OK.
    file" (CLP-4.9). That version deletes such a file for good after its 30 days, some at its first start, although the
    download may still fail, and the next backup deletes it from the drives. First they let those downloads finish or
    fail (resuming the paused ones on the Queue page), or copy the library's `.trash` folder to another place. Tell
-   them also not to press "Restore" there on an item whose video has another file or is getting one (the file in the
-   Trash is deleted, or the download is written over it), nor "Retry" on the failed download of a video whose file
-   they restored (it is written over that file).
+   them also to press "Restore" there on a file in the Trash only if its video has no file and the Queue shows no
+   "Download" or "Shrink" of it, also none that failed. Otherwise the file is lost: at once, or when that work writes
+   the new file over it, also after "Retry". If the Queue shows one, they wait until 1.9.0 or later runs again.
 3. **If no migration was added** since that release, run `npm run rollback`. Nothing is lost.
 4. **If a migration was added**, the script stops (exit 2) and lists what changed in the library since the deploy.
    **Ask the user**, with that list:
