@@ -42,16 +42,19 @@ const FRAME_SIDE = 320;
 const FILE_JOBS = "'transcode', 'preview', 'clip'";
 
 export function createProcessingService(ctx: AppContext) {
-  /** Videos whose frames are being taken from their file without a job, and for how many requests. */
-  const reading = new Map<string, number>();
-  async function whileReading<T>(id: string, work: () => Promise<T>): Promise<T> {
-    reading.set(id, (reading.get(id) ?? 0) + 1);
+  /**
+   * Videos whose file is in use without a job of their own, and by how many: frames taken for a request, and the clips that
+   * a cut is making, whose job is the original's and goes with it when that one is deleted for good.
+   */
+  const inUse = new Map<string, number>();
+  async function whileUsing<T>(id: string, work: () => Promise<T>): Promise<T> {
+    inUse.set(id, (inUse.get(id) ?? 0) + 1);
     try {
       return await work();
     } finally {
-      const others = reading.get(id)! - 1;
-      if (others) reading.set(id, others);
-      else reading.delete(id);
+      const others = inUse.get(id)! - 1;
+      if (others) inUse.set(id, others);
+      else inUse.delete(id);
     }
   }
 
@@ -292,66 +295,68 @@ export function createProcessingService(ctx: AppContext) {
         id,
       );
       created.push(id);
-      mkdirSync(ctx.paths.videoDir(id), { recursive: true });
-      await media().cut(
-        ctx.paths.videoFile(orig.id),
-        ctx.paths.videoFile(id),
-        part.startMs,
-        part.endMs,
-        (f) => ctl.progress((i + f) / parts.length),
-        ctl.signal,
-      );
-      const out = await media().probe(ctx.paths.videoFile(id));
-      videos().patch(id, {
-        has_file: 1,
-        width: out.width,
-        height: out.height,
-        fps: out.fps,
-        duration_ms: out.durationMs,
-        file_size: statSync(ctx.paths.videoFile(id)).size,
+      await whileUsing(id, async () => {
+        mkdirSync(ctx.paths.videoDir(id), { recursive: true });
+        await media().cut(
+          ctx.paths.videoFile(orig.id),
+          ctx.paths.videoFile(id),
+          part.startMs,
+          part.endMs,
+          (f) => ctl.progress((i + f) / parts.length),
+          ctl.signal,
+        );
+        const out = await media().probe(ctx.paths.videoFile(id));
+        videos().patch(id, {
+          has_file: 1,
+          width: out.width,
+          height: out.height,
+          fps: out.fps,
+          duration_ms: out.durationMs,
+          file_size: statSync(ctx.paths.videoFile(id)).size,
+        });
+        ctx.db.tx(() => {
+          for (const valueId of categories) {
+            ctx.db.run(
+              'INSERT OR IGNORE INTO video_categories (video_id, value_id) VALUES (?, ?)',
+              id,
+              valueId,
+            );
+          }
+          for (const tagId of ctx.services.categories.ensureTags(tags)) {
+            ctx.db.run(
+              'INSERT OR IGNORE INTO video_tags (video_id, tag_id) VALUES (?, ?)',
+              id,
+              tagId,
+            );
+          }
+          const ts = ctx.adapters.clock.now().toISOString();
+          for (const m of shiftIntoPart(markers, part)) {
+            ctx.db.run(
+              'INSERT INTO markers (video_id, time_ms, label, kind, created_at) VALUES (?, ?, ?, ?, ?)',
+              id,
+              m.timeMs,
+              m.label,
+              m.kind,
+              ts,
+            );
+          }
+          for (const l of shiftLoopsIntoPart(loops, part)) {
+            ctx.db.run(
+              'INSERT INTO loops (video_id, name, start_ms, end_ms, created_at) VALUES (?, ?, ?, ?, ?)',
+              id,
+              l.name,
+              l.startMs,
+              l.endMs,
+              ts,
+            );
+          }
+        });
+        videos().refreshSearch([id]);
+        await makeThumb(id, autoThumbTimeMs(out.durationMs));
+        const win = autoPreviewWindow(out.durationMs);
+        await makePreview(id, win.startMs, win.durationMs);
+        videos().patch(id, { status: 'ready' });
       });
-      ctx.db.tx(() => {
-        for (const valueId of categories) {
-          ctx.db.run(
-            'INSERT OR IGNORE INTO video_categories (video_id, value_id) VALUES (?, ?)',
-            id,
-            valueId,
-          );
-        }
-        for (const tagId of ctx.services.categories.ensureTags(tags)) {
-          ctx.db.run(
-            'INSERT OR IGNORE INTO video_tags (video_id, tag_id) VALUES (?, ?)',
-            id,
-            tagId,
-          );
-        }
-        const ts = ctx.adapters.clock.now().toISOString();
-        for (const m of shiftIntoPart(markers, part)) {
-          ctx.db.run(
-            'INSERT INTO markers (video_id, time_ms, label, kind, created_at) VALUES (?, ?, ?, ?, ?)',
-            id,
-            m.timeMs,
-            m.label,
-            m.kind,
-            ts,
-          );
-        }
-        for (const l of shiftLoopsIntoPart(loops, part)) {
-          ctx.db.run(
-            'INSERT INTO loops (video_id, name, start_ms, end_ms, created_at) VALUES (?, ?, ?, ?, ?)',
-            id,
-            l.name,
-            l.startMs,
-            l.endMs,
-            ts,
-          );
-        }
-      });
-      videos().refreshSearch([id]);
-      await makeThumb(id, autoThumbTimeMs(out.durationMs));
-      const win = autoPreviewWindow(out.durationMs);
-      await makePreview(id, win.startMs, win.durationMs);
-      videos().patch(id, { status: 'ready' });
     }
     const inPractice = orig.practice_position !== null;
     if (inPractice) ctx.services.practice.replace(orig.id, created);
@@ -376,16 +381,11 @@ export function createProcessingService(ctx: AppContext) {
      * doesn't tell: it may stay 'processing' with no work left, after a restore or a cut that failed.
      */
     usesFile(id: string): boolean {
-      if (reading.has(id)) return true;
-      const works = (types: string, videoId: string) =>
-        !!ctx.db.get(
-          `SELECT 1 FROM jobs WHERE video_id = ? AND type IN (${types}) AND status IN ('queued','running','paused')`,
-          videoId,
-        );
-      if (works(FILE_JOBS, id)) return true;
-      // A clip being cut has no job of its own: that one is the original's.
-      const v = videos().get(id);
-      return !!v?.parent_id && v.status === 'processing' && works("'clip'", v.parent_id);
+      const job = ctx.db.get(
+        `SELECT 1 FROM jobs WHERE video_id = ? AND type IN (${FILE_JOBS}) AND status IN ('queued','running','paused')`,
+        id,
+      );
+      return !!job || inUse.has(id);
     },
 
     /** "Use this frame" (THM-1). */
@@ -393,7 +393,7 @@ export function createProcessingService(ctx: AppContext) {
       const v = videos().require(id);
       if (!v.has_file || !v.duration_ms) throw badRequest('Video has no file');
       const at = Math.max(0, Math.min(timeMs, v.duration_ms - 1));
-      await whileReading(id, () => makeThumb(id, at));
+      await whileUsing(id, () => makeThumb(id, at));
     },
 
     /** 12 evenly spread frames to choose a thumbnail from (THM-1). */
@@ -403,7 +403,7 @@ export function createProcessingService(ctx: AppContext) {
       mkdirSync(ctx.paths.framesDir(id), { recursive: true });
       const times = frameTimes(v.duration_ms);
       const stamp = Date.now();
-      await whileReading(id, async () => {
+      await whileUsing(id, async () => {
         for (const [i, t] of times.entries()) {
           await media().extractFrame(
             ctx.paths.videoFile(id),

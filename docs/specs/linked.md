@@ -41,8 +41,9 @@
   in the work folder is deleted if it can be.
 - `LNK-5.8` **Keep as link only** can't be chosen while the app works with the video's file: it's shrinking it, making its
   thumbnail or preview, or cutting it into clips, or that work waits in the Queue. The button is off while the video's
-  status is "Shrinking" and that work is still running or waiting; a video left on "Shrinking" with no work left can be
-  kept as a link only. Otherwise the server refuses it, the page says why, and the file and the work go on as they were.
+  status is "Shrinking" and that work is still running or waiting. While the button is on and the app works with the file,
+  the server refuses it, the page says why, and the file and the work go on as they were. A video left on "Shrinking" with
+  no work left can be kept as a link only.
 
 ### LNK-6 — Duplicates by source ID
 

@@ -278,6 +278,29 @@ describe('switching between link and download', () => {
       await h.drain();
       const clip = h.ctx.db.get<{ id: string }>('SELECT id FROM videos WHERE parent_id = ?', id)!;
       expect(await detail(clip.id)).toMatchObject({ status: 'processing', fileInUse: false });
+      // Another cut of the same original makes new clips, and doesn't touch this one.
+      const work = hold('cut');
+      await h.api('POST', `/api/videos/${id}/clips`, { parts: [{ startMs: 0, endMs: 1000 }] });
+      await work.started;
+      await allowed(clip.id);
+      work.go();
+      await h.drain();
+    });
+
+    it('LNK-5.8: a new clip still counts when its original is deleted for good during the cut', async () => {
+      const id = await addOne('https://www.youtube.com/watch?v=chapter0038', 'download');
+      const work = hold('extractFrame');
+      await h.api('POST', `/api/videos/${id}/clips`, { parts: [{ startMs: 0, endMs: 1000 }] });
+      await work.started;
+      const clip = h.ctx.db.get<{ id: string }>('SELECT id FROM videos WHERE parent_id = ?', id)!;
+      // The job goes with the original, but the work goes on.
+      await h.api('DELETE', `/api/videos/${id}`);
+      await h.api('POST', '/api/trash/empty');
+      expect(h.ctx.db.all('SELECT 1 FROM jobs WHERE type = ?', 'clip')).toEqual([]);
+      expect((await detail(clip.id)).fileInUse).toBe(true);
+      await refused(clip.id);
+      work.go();
+      await vi.waitFor(async () => expect((await detail(clip.id)).status).toBe('ready'), 20_000);
       await allowed(clip.id);
     });
 
