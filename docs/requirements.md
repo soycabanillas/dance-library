@@ -69,7 +69,7 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **SHR-1** Every new video is shrunk to **720p**. The short side becomes 720 px, so vertical phone videos stay vertical. The format is H.264 video with AAC audio, which plays in every browser, including on phones later. That's about **10 MB per minute**.
 - **SHR-2** The original frame rate is kept up to 60 fps, which makes slow motion smoother. Anything higher is reduced to 60 fps.
 - **SHR-3** Videos that are already small are never enlarged.
-- **SHR-4** Shrinking runs in the background, one video at a time. Each video can be played as soon as it's done, and its status is shown.
+- **SHR-4** _(changed in 1.18.0)_ Shrinking runs in the background, one video at a time. Each video can be played as soon as it's done, and its status is shown. A video that has its whole file and that nothing works on any more never stays on "Shrinking": it becomes ready.
 - **SHR-5** Quality is a setting (480p / 720p / 1080p). Changing it affects future videos only.
 
 ### 3.3 Organizing
@@ -282,6 +282,8 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **SHR-4** _(1.18.0)_: after a restore, or a cut that failed or was cut short, a video could stay on "Shrinking" for good
+  although it had its whole file. Now it becomes ready, and the pictures it lacks are made.
 - **LNK-5** _(1.17.0)_: "Keep as link only" could be chosen while the app was still making the video's pictures from its
   file. That work then failed and left the video with an error. Now it can't be chosen until the work ends.
 - **CLP-4** _(1.16.0)_: a restore, or a file that couldn't be deleted, could leave a file in the trash's folder that the app

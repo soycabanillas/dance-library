@@ -289,6 +289,7 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | PRC-1.1   | Later: #40: the Library's bulk "Add to practice list" (the API is tested)                                                                                       |
 | PRC-1.3   | Bug #38: a row dragged down lands one place short; Later: #40: the remove controls (the API is tested)                                                          |
 | PRC-2.3   | Later: #40: "Open in browser" and no player in practice mode (the linked panel is tested)                                                                       |
+| SHR-4     | In progress (claude/stuck-shrinking-171-4bec63)                                                                                                                 |
 | SHR-4.2   | Bug #26: a linked video being downloaded shows no status on its page; Later: #29: the status on the card and page                                               |
 | SHR-5.1   | Later: #29: choosing 480p or 1080p in Settings (the setting's effect is tested)                                                                                 |
 | THM-1.1   | Bug #39: a video processed again keeps its earlier thumbnail time                                                                                               |
