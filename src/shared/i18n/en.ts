@@ -153,6 +153,8 @@ export const en = {
   'video.openOriginal': 'Open original',
   'video.download': 'Download',
   'video.keepLinkOnly': 'Keep as link only',
+  'video.fileInUse':
+    'The app is still working with this video’s file, or that work waits in the Queue. Try again when it has finished.',
   'video.keepLinkOnlyConfirm':
     'Move the video file to the trash and keep only the link, details and markers?',
   'video.restoreFile': 'The video file is in the trash. Restore it from the Trash page.',

@@ -430,6 +430,8 @@ export function createTrashService(ctx: AppContext) {
       const v = ctx.services.videos.require(id);
       if (!v.has_file) throw badRequest('This video has no local file');
       if (!v.source_url) throw badRequest('Only videos with a source link can be kept as links');
+      if (ctx.services.processing.usesFile(id))
+        throw new AppError(409, 'file_in_use', 'The app is still working with this video’s file');
       const ts = now().toISOString();
       const itemId = ctx.db.run(
         "INSERT INTO trash_items (id, kind, video_id, title, reason, size, trashed_at) VALUES (?, 'file', ?, ?, 'link-only', ?, ?)",
