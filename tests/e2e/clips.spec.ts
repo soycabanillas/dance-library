@@ -447,6 +447,43 @@ test('LNK-5.8: "Keep as link only" waits until the app has finished working with
   expect((await request.post('/api/trash/empty')).ok()).toBe(true);
 });
 
+test('SHR-4.5: the grid and the video page show the pictures of a ready video once they are made', async ({
+  page,
+  request,
+}) => {
+  const name = unique('pictures');
+  const id = await importIntoInbox(request, name, 2);
+  // The server's answer while a ready video still waits for its pictures.
+  let coming = true;
+  const waiting = { thumbUrl: null, previewUrl: null, picturesComing: true };
+  let asked = 0;
+  await page.route(`**/api/videos/${id}`, async (route) => {
+    asked++;
+    const response = await route.fetch();
+    const video = (await response.json()) as object;
+    await route.fulfill({ json: { ...video, ...(coming ? waiting : {}) } });
+  });
+  await page.route('**/api/videos?**', async (route) => {
+    const response = await route.fetch();
+    const list = (await response.json()) as VideoPage;
+    const items = list.items.map((v) => (v.id === id && coming ? { ...v, ...waiting } : v));
+    await route.fulfill({ json: { ...list, items } });
+  });
+  await page.goto('/#/');
+  const card = page.locator(`[data-testid="video-card"][data-id="${id}"]`);
+  await expect(card).toBeVisible();
+  await expect(card.locator('.thumb img')).toHaveCount(0);
+  coming = false;
+  await expect(card.locator('.thumb img')).toBeVisible();
+
+  coming = true;
+  await page.goto(`/#/video/${id}`);
+  // It plays meanwhile, and the page looks again by itself.
+  await expect(page.getByTestId('player-video')).toBeVisible();
+  const before = asked;
+  await expect.poll(() => asked).toBeGreaterThan(before);
+});
+
 test('CLP-4: the video page keeps still while the video loads, so "Move to trash" is not missed', async ({
   page,
   request,

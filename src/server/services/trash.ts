@@ -126,8 +126,8 @@ export function createTrashService(ctx: AppContext) {
 
   /**
    * Whether a new file of the video is on its way, also when it's there and its pictures are still being made. Its jobs
-   * say it, not the video's status: that one stays as it was when a failed download waits again after a retry, and may stay
-   * 'processing' after a restore, which drops the jobs.
+   * say it, not the video's status: that one stays as it was when a failed download waits again after a retry, and may say
+   * 'processing' with no job left until the app settles it (SHR-4.4).
    */
   function getsFile(v: VideoRow): boolean {
     return !!ctx.db.get(

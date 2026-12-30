@@ -264,7 +264,7 @@ describe('switching between link and download', () => {
     });
 
     it('LNK-5.8: a video left as "Shrinking" with nothing working on it can be kept as a link only', async () => {
-      // As a restore can leave a new download, whose jobs it drops.
+      // Before the app settles it, as it does when a restore ends (SHR-4.4).
       const id = await addOne('https://www.youtube.com/watch?v=chapter0036', 'download');
       h.ctx.services.videos.patch(id, { status: 'processing' });
       expect((await detail(id)).fileInUse).toBe(false);

@@ -12,7 +12,7 @@ import { api, ApiError } from '../api.ts';
 import { CategoryPicker } from '../components/CategoryPicker.tsx';
 import { Player, type PlayerHandle } from '../components/Player.tsx';
 import { TagInput } from '../components/TagInput.tsx';
-import { useInterval, useLoad, useToast } from '../hooks.ts';
+import { changesSoon, useInterval, useLoad, useToast } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
 import { useOffline } from '../offline/context.tsx';
 import { href, navigate } from '../router.ts';
@@ -40,7 +40,7 @@ export function VideoPage({ id, practice }: { id: string; practice: boolean }) {
       .catch(() => setNav(null));
   }, [id, practice]);
 
-  const busy = !!video && !['ready', 'linked', 'error'].includes(video.status);
+  const busy = !offline && !!video && changesSoon(video);
   useInterval(() => void reload(), 2000, busy);
 
   if (error)

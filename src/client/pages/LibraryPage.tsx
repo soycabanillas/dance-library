@@ -4,7 +4,7 @@ import { api } from '../api.ts';
 import { EMPTY_FILTERS, Filters, type FilterState } from '../components/Filters.tsx';
 import { OfflineLibrary } from '../components/OfflineLibrary.tsx';
 import { VideoCard } from '../components/VideoCard.tsx';
-import { useInterval, useReconnect, useToast } from '../hooks.ts';
+import { changesSoon, useInterval, useReconnect, useToast } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
 import { useOffline } from '../offline/context.tsx';
 
@@ -99,8 +99,8 @@ export function LibraryPage({ view }: { view: 'all' | 'new' }) {
   }, [reload]);
   useReconnect(() => void reload());
 
-  // Refresh while videos are still being downloaded or shrunk (SHR-4 status).
-  const busy = items.some((v) => !['ready', 'linked', 'error'].includes(v.status));
+  // Refresh while videos are still being downloaded or shrunk (SHR-4 status), or get their pictures.
+  const busy = !offline && items.some(changesSoon);
   useInterval(() => void reload(), 2500, busy);
 
   const loadMore = async () => {

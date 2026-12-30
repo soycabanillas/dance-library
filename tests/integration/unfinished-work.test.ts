@@ -208,6 +208,84 @@ describe('a video with its whole file that nothing works on', () => {
     await hasPictures(h, id);
   });
 
+  it('SHR-4.5: pictures that still waited when the backup was made are made after the restore', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Social');
+    failOnce(h, 'makePreview');
+    const work = hold(h, 'extractFrame');
+    await cut(h, id);
+    await work.started;
+    h.ctx.services.queue.pauseQueue('process', true);
+    work.go();
+    const clip = (await grid(h)).find((v) => v.id !== id)!;
+    await vi.waitFor(() => plays(h, clip.id), 10_000);
+    const after = await restored(h);
+    await after.api('POST', '/api/queues/process/resume');
+    await after.drain();
+    await plays(after, clip.id);
+    await hasPictures(after, clip.id);
+  });
+
+  it('SHR-4.5: a waiting preview does not take the place of a thumbnail that is missing too', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'New');
+    h.ctx.services.queue.pauseQueue('process', true);
+    await h.api('POST', `/api/videos/${id}/preview`, { startMs: 0, durationMs: 2000 });
+    rmSync(h.ctx.paths.thumb(id));
+    h.ctx.services.videos.patch(id, { status: 'processing', thumb_version: 0 });
+    h.ctx.services.processing.finishStopped();
+    // Asked twice, it isn't queued twice.
+    h.ctx.services.processing.finishStopped();
+    expect(await jobs(h)).toHaveLength(2);
+    h.ctx.services.queue.pauseQueue('process', false);
+    await h.drain();
+    await hasPictures(h, id);
+  });
+
+  it('SHR-4.5: while its pictures are on their way, the grid and the page are told, so that they look again', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'New');
+    const told = async () => [
+      (await grid(h))[0]!.picturesComing,
+      (await detail(h, id)).picturesComing,
+    ];
+    expect(await told()).toEqual([undefined, undefined]);
+    const work = hold(h, 'makePreview');
+    rmSync(h.ctx.paths.preview(id));
+    h.ctx.services.videos.patch(id, { status: 'processing', preview_version: 0 });
+    h.ctx.services.processing.finishStopped();
+    await work.started;
+    expect(await told()).toEqual([true, true]);
+    // Nothing comes while the Queue is paused, however long that is.
+    h.ctx.services.queue.pauseQueue('process', true);
+    expect(await told()).toEqual([undefined, undefined]);
+    h.ctx.services.queue.pauseQueue('process', false);
+    work.go();
+    await h.drain();
+    expect(await told()).toEqual([undefined, undefined]);
+  });
+
+  it('SHR-4.4: a clip whose frames are read while its cut fails becomes ready too', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Social');
+    failOnce(h, 'makePreview');
+    const cutting = hold(h, 'extractFrame');
+    await cut(h, id);
+    await cutting.started;
+    const clip = (await grid(h)).find((v) => v.id !== id)!;
+    let read = () => {};
+    const reading = new Promise<void>((resolve) => (read = resolve));
+    held.push(() => read());
+    cutting.spy.mockImplementationOnce(() => reading);
+    const frames = h.api('POST', `/api/videos/${clip.id}/frames`);
+    await vi.waitFor(() => expect(cutting.spy).toHaveBeenCalledTimes(2));
+    cutting.go();
+    await vi.waitFor(() => plays(h, clip.id), 10_000);
+    read();
+    await frames;
+    await h.drain();
+  });
+
   it('SHR-4.6: one whose own work runs, waits, is paused or can be tried again stays as it is', async () => {
     const h = await harness();
     const id = await importTestVideo(h, 'New');
@@ -297,6 +375,25 @@ describe('a cut that runs again', () => {
     expect(made.markers.map((m) => [m.timeMs, m.label])).toEqual([[500, 'in part 2']]);
     const practice = await h.api<VideoCard[]>('GET', '/api/practice');
     expect(practice.map((v) => v.id)).toEqual([one!.id, two!.id]);
+  });
+
+  it('CLP-2.3: a finished part that I put in the practice list keeps its place there', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Social');
+    const other = makeVideo(h, 'Other');
+    await h.api('POST', '/api/practice', { ids: [other, id] });
+    failOnce(h, 'cut', 2);
+    await cut(h, id);
+    await h.drain();
+    const [one, two] = h.ctx.db
+      .all<{ id: string }>('SELECT id FROM videos WHERE parent_id = ? ORDER BY rowid', id)
+      .map((r) => r.id);
+    h.ctx.services.practice.add([one!]);
+    h.ctx.services.practice.moveToTop(one!);
+    await h.api('POST', `/api/jobs/${clipJob(h)}/retry`);
+    await h.drain();
+    const practice = await h.api<VideoCard[]>('GET', '/api/practice');
+    expect(practice.map((v) => v.id)).toEqual([one, other, two]);
   });
 
   it('CLP-2.3: after the app stopped normally or the cut was paused, no part is made twice', async () => {

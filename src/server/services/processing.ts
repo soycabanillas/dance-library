@@ -55,6 +55,8 @@ export function createProcessingService(ctx: AppContext) {
    * a cut is making, whose job is the original's and goes with it when that one is deleted for good.
    */
   const inUse = new Map<string, number>();
+  /** The part that a cut is making now. */
+  const beingCut = new Set<string>();
   async function whileUsing<T>(id: string, work: () => Promise<T>): Promise<T> {
     inUse.set(id, (inUse.get(id) ?? 0) + 1);
     try {
@@ -394,12 +396,22 @@ export function createProcessingService(ctx: AppContext) {
       const id = again ?? newVideoId();
       if (again) videos().patch(id, { status: 'processing', error: null });
       else createPart(id, i, part);
-      await whileUsing(id, () => cutPart(id, i, part));
+      beingCut.add(id);
+      try {
+        await whileUsing(id, () => cutPart(id, i, part));
+      } finally {
+        beingCut.delete(id);
+      }
     }
     // Not one that was deleted since an earlier run.
     const created = made.map((m) => m.id).filter((id) => videos().get(id)?.deleted_at === null);
     const inPractice = orig.practice_position !== null;
-    if (inPractice) ctx.services.practice.replace(orig.id, created);
+    // One that I put in the list myself keeps its place there (CLP-2.3).
+    if (inPractice)
+      ctx.services.practice.replace(
+        orig.id,
+        created.filter((id) => videos().require(id).practice_position === null),
+      );
     ctx.services.trash.trashVideo(orig.id, 'clipped');
     return created.join(',');
   }
@@ -423,43 +435,51 @@ export function createProcessingService(ctx: AppContext) {
     );
   }
 
-  /** Makes a video ready that has its file, and queues the pictures it lacks (SHR-4.4, SHR-4.5). */
-  function makeReady(v: VideoRow): void {
+  /** Queues the pictures that a video lacks, except those that a `preview` job in the Queue makes (SHR-4.5). */
+  function makeLacking(v: VideoRow): void {
+    const open = ctx.db
+      .all<{ payload: string }>(
+        "SELECT payload FROM jobs WHERE video_id = ? AND type = 'preview' AND status <> 'done'",
+        v.id,
+      )
+      .map((j) => JSON.parse(j.payload) as Partial<PreviewPayload>);
     const lacks = {
-      thumb: v.thumb_version === 0 || !existsSync(ctx.paths.thumb(v.id)),
-      preview: v.preview_version === 0 || !existsSync(ctx.paths.preview(v.id)),
+      thumb:
+        (v.thumb_version === 0 || !existsSync(ctx.paths.thumb(v.id))) && !open.some((p) => p.thumb),
+      preview:
+        (v.preview_version === 0 || !existsSync(ctx.paths.preview(v.id))) &&
+        !open.some((p) => p.preview !== false),
     } satisfies PreviewPayload;
-    const queued = ctx.db.get(
-      "SELECT 1 FROM jobs WHERE video_id = ? AND type = 'preview' AND status <> 'done'",
-      v.id,
-    );
-    ctx.db.tx(() => {
-      if ((lacks.thumb || lacks.preview) && !queued)
-        ctx.services.queue.enqueue('preview', v.id, lacks);
-      videos().patch(v.id, { status: 'ready', error: null });
-    });
+    if (lacks.thumb || lacks.preview) ctx.services.queue.enqueue('preview', v.id, lacks);
   }
 
   const service = {
     /**
      * Settles the videos that nothing works on any more and whose status doesn't say so: one with its whole file becomes
-     * ready (SHR-4.4), and an unfinished part of a cut an error (CLP-2.3). Never touches a video file.
+     * ready (SHR-4.4), and an unfinished part of a cut an error (CLP-2.3). Never touches a video file. A ready one can lack
+     * pictures too: a restore drops the job that was going to make them.
      */
     finishStopped(): void {
       // `has_file` is only set once a file is whole.
       const left = ctx.db.all<VideoRow>(
         `SELECT * FROM videos v WHERE kind = 'local'
-           AND ((has_file = 1 AND duration_ms IS NOT NULL AND status <> 'ready')
+           AND ((has_file = 1 AND duration_ms IS NOT NULL
+               AND (status <> 'ready' OR thumb_version = 0 OR preview_version = 0))
              OR (has_file = 0 AND status = 'processing'))
            AND NOT EXISTS (SELECT 1 FROM jobs j
              WHERE j.video_id = v.id AND j.type = 'transcode' AND j.status = 'error')`,
       );
       for (const v of left) {
-        if (inUse.has(v.id) || hasWork(v.id)) continue;
+        if (beingCut.has(v.id) || hasWork(v.id)) continue;
         try {
           if (!v.has_file) {
             if (!cutGoesOn(v.id)) videos().patch(v.id, { status: 'error', error: null });
-          } else if (existsSync(ctx.paths.videoFile(v.id))) makeReady(v);
+          } else if (existsSync(ctx.paths.videoFile(v.id))) {
+            ctx.db.tx(() => {
+              makeLacking(v);
+              if (v.status !== 'ready') videos().patch(v.id, { status: 'ready', error: null });
+            });
+          }
         } catch (err) {
           ctx.log.error({ err: errorMessage(err), videoId: v.id }, 'could not settle a video');
         }
@@ -507,6 +527,20 @@ export function createProcessingService(ctx: AppContext) {
         id,
       );
       return !!job || inUse.has(id);
+    },
+
+    /**
+     * Whether pictures that a ready video lacks are on their way, so that a page showing it looks again. Not while the
+     * Queue is paused: that may take days.
+     */
+    picturesComing(v: VideoRow): boolean {
+      if (v.status !== 'ready' || !v.has_file || (v.thumb_version > 0 && v.preview_version > 0))
+        return false;
+      if (ctx.services.settings.get('queue.process.paused')) return false;
+      return !!ctx.db.get(
+        "SELECT 1 FROM jobs WHERE video_id = ? AND type = 'preview' AND status IN ('queued', 'running')",
+        v.id,
+      );
     },
 
     /** "Use this frame" (THM-1). */

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { VideoCard } from '../shared/types.ts';
 import { onConnection } from './offline/connection.ts';
 
 /** Loads data and exposes reload(). */
@@ -69,4 +70,9 @@ export function useToast(): [string | null, (msg: string) => void] {
     timer.current = setTimeout(() => setMsg(null), 3500);
   }, []);
   return [msg, show];
+}
+
+/** The app still works on this video, so a page that shows it looks again: also for pictures it lacks (SHR-4.5). */
+export function changesSoon(v: Pick<VideoCard, 'status' | 'picturesComing'>): boolean {
+  return !['ready', 'linked', 'error'].includes(v.status) || !!v.picturesComing;
 }

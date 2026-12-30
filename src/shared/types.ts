@@ -23,6 +23,8 @@ export interface VideoCard {
   recordedAt: string | null;
   sourceSite: SourceSite | 'file' | null;
   error: string | null;
+  /** It's ready, and a thumbnail or preview that it lacks is on its way (SHR-4.5). */
+  picturesComing?: true;
 }
 
 export interface CategoryRef {
