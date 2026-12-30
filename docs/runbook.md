@@ -179,8 +179,11 @@ the desktop app asks you to run the commands in Terminal, in `~/Developer/DanceV
    start, also while its video is only getting a new file, which may still fail; the next backup then deletes it from
    the drives. While it runs, don't press "Restore" on a video's file in the Trash: if the video has another file, or
    gets one later from the Queue, the restored file is lost without a word. Once 1.9.0 or later runs again, look in
-   the Trash. If a file you want is gone, put its `video.mp4` from the copy in the Inbox, and it comes in as a new
-   video. Never put the copied folders back in the library: they could replace newer files. Then delete the copy.
+   the Trash. If a file you want is gone, look for it in the copy: in `videos/<ID>`, with the ID that the address of
+   the video's page ends with, and in the numbered folders of `.trash`, playing each `video.mp4` (they have no
+   titles). Put a copy of that file in the Inbox, named as you want the video's title: it comes in as a new video.
+   Never put the copied folders back in the library: they could replace newer files. Delete the copy only when every
+   file you wanted plays in the app.
 3. No migration: `npm run rollback` goes back at once. Nothing is lost.
 4. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
    before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current
