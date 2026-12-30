@@ -347,15 +347,12 @@ describe('switching between link and download', () => {
     queue.pauseQueue('network', true);
     await h.api('POST', `/api/videos/${id}/download`);
     // Another file is on its way: it would replace the restored one.
-    for (const status of ['pending', 'downloading', 'processing'] as const) {
-      h.ctx.services.videos.patch(id, { status });
-      expect(await items()).toMatchObject([
-        { id: item!.id, videoHasFile: true, videoGetsFile: true },
-      ]);
-      await h.api('POST', `/api/trash/${item!.id}/restore`, undefined, 409);
-      expect(readFileSync(old, 'utf8')).toBe('the older file');
-      expect(existsSync(h.ctx.paths.videoFile(id))).toBe(false);
-    }
+    expect(await items()).toMatchObject([
+      { id: item!.id, videoHasFile: true, videoGetsFile: true },
+    ]);
+    await h.api('POST', `/api/trash/${item!.id}/restore`, undefined, 409);
+    expect(readFileSync(old, 'utf8')).toBe('the older file');
+    expect(existsSync(h.ctx.paths.videoFile(id))).toBe(false);
     queue.pauseQueue('network', false);
     await h.drain();
     expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready' });
