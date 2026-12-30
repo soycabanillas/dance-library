@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
+import type { VideoCard } from '../shared/types.ts';
 import { onConnection } from './offline/connection.ts';
 
 /** Loads data and exposes reload(). */
@@ -10,7 +18,7 @@ export function useLoad<T>(
   error: string | null;
   loading: boolean;
   reload: () => Promise<void>;
-  setData: (v: T) => void;
+  setData: Dispatch<SetStateAction<T | undefined>>;
 } {
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -69,4 +77,14 @@ export function useToast(): [string | null, (msg: string) => void] {
     timer.current = setTimeout(() => setMsg(null), 3500);
   }, []);
   return [msg, show];
+}
+
+/** The video as the page has it, with only its pictures from a newer answer: whatever is being played or typed stays. */
+export function withPicturesOf<V extends VideoCard>(video: V, newer: VideoCard | null): V {
+  const { picturesComing: _, ...rest } = video;
+  return {
+    ...rest,
+    ...(newer && { thumbUrl: newer.thumbUrl, previewUrl: newer.previewUrl }),
+    ...(newer?.picturesComing && { picturesComing: true }),
+  } as V;
 }

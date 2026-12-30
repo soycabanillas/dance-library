@@ -10,6 +10,7 @@ import type {
   CategoryRef,
   Loop,
   Marker,
+  VideoCard,
   VideoDetail,
   VideoPage,
   VideoQuery,
@@ -80,6 +81,11 @@ export function createVideosService(ctx: AppContext) {
       'SELECT id, group_id AS groupId, parent_id AS parentId FROM category_values',
     );
   }
+
+  const card = (r: VideoRow): VideoCard => ({
+    ...toCard(r),
+    ...(ctx.services.processing.picturesComing(r) ? { picturesComing: true as const } : {}),
+  });
 
   const service = {
     /** The version of the next thumbnail or preview of a video that has this one (`nextVersion`). */
@@ -169,7 +175,7 @@ export function createVideosService(ctx: AppContext) {
         limit,
         offset,
       );
-      return { items: rows.map(toCard), total, offset, limit };
+      return { items: rows.map(card), total, offset, limit };
     },
 
     categoryRefs(id: string): CategoryRef[] {
@@ -212,7 +218,7 @@ export function createVideosService(ctx: AppContext) {
       const r = service.require(id);
       const { videoUrl } = mediaUrls(r);
       return {
-        ...toCard(r),
+        ...card(r),
         notes: r.notes,
         songTitle: r.song_title,
         songArtist: r.song_artist,

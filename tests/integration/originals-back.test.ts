@@ -484,8 +484,14 @@ describe('the original of a video without its file', () => {
     await h.api('POST', `/api/jobs/${job!.id}/retry`);
     await h.drain();
     expect(spy).toHaveBeenCalledTimes(2);
+    // The clip has its file. Before 1.18.0, the first try left a video that never had one (CLP-2.3).
+    h.ctx.services.videos.create({
+      kind: 'local',
+      status: 'error',
+      title: 'Long – part 1',
+      parent_id: long,
+    });
     await h.api('POST', '/api/trash/empty');
-    // The clip has its file, and the first try left a video that never had one.
     const files = h.ctx.db.all('SELECT has_file, file_missing FROM videos ORDER BY has_file');
     expect(files).toEqual([
       { has_file: 0, file_missing: 0 },

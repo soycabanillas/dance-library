@@ -264,7 +264,7 @@ describe('switching between link and download', () => {
     });
 
     it('LNK-5.8: a video left as "Shrinking" with nothing working on it can be kept as a link only', async () => {
-      // As a restore can leave a new download, whose jobs it drops.
+      // Before the app settles it, as it does when a restore ends (SHR-4.4).
       const id = await addOne('https://www.youtube.com/watch?v=chapter0036', 'download');
       h.ctx.services.videos.patch(id, { status: 'processing' });
       expect((await detail(id)).fileInUse).toBe(false);
@@ -277,7 +277,8 @@ describe('switching between link and download', () => {
       await h.api('POST', `/api/videos/${id}/clips`, { parts: [{ startMs: 0, endMs: 1000 }] });
       await h.drain();
       const clip = h.ctx.db.get<{ id: string }>('SELECT id FROM videos WHERE parent_id = ?', id)!;
-      expect(await detail(clip.id)).toMatchObject({ status: 'processing', fileInUse: false });
+      // It got its preview after all (SHR-4.5), and that work is over.
+      expect(await detail(clip.id)).toMatchObject({ status: 'ready', fileInUse: false });
       // Another cut of the same original makes new clips, and doesn't touch this one.
       const work = hold('cut');
       await h.api('POST', `/api/videos/${id}/clips`, { parts: [{ startMs: 0, endMs: 1000 }] });

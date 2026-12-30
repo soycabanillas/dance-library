@@ -15,6 +15,13 @@
 - `CLP-2.1` Each part becomes a new local video titled "<original title> – part N" (editable before cutting), with
   the original's categories, tags, song, notes, source and recorded date.
 - `CLP-2.2` Markers (and saved loops) inside a part move to the clip with their times shifted by the part's start.
+- `CLP-2.3` A cut that stopped and runs again goes on where it was: finished parts are kept, not made twice, and the
+  unfinished part is cut again in the same video. A finished part that I changed or deleted in the meantime stays as I
+  left it, and isn't made again. If I deleted the unfinished part, it's made again as a new video, and the deleted one
+  stays in the trash. If the cut failed, the unfinished part says "Error" until I retry. At the next start, a
+  part without a file that an earlier cut left on "Shrinking" says "Error" too, and I can delete it. An
+  unfinished part whose cut will never run again says "Error" too, for example when the original was deleted for good
+  while the cut was paused.
 
 ### CLP-3 — Original to trash, practice list
 

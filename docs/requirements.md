@@ -69,7 +69,7 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **SHR-1** Every new video is shrunk to **720p**. The short side becomes 720 px, so vertical phone videos stay vertical. The format is H.264 video with AAC audio, which plays in every browser, including on phones later. That's about **10 MB per minute**.
 - **SHR-2** The original frame rate is kept up to 60 fps, which makes slow motion smoother. Anything higher is reduced to 60 fps.
 - **SHR-3** Videos that are already small are never enlarged.
-- **SHR-4** Shrinking runs in the background, one video at a time. Each video can be played as soon as it's done, and its status is shown.
+- **SHR-4** _(changed in 1.18.0)_ Shrinking runs in the background, one video at a time. Each video can be played as soon as it's done, and its status is shown. A video that has its whole file and that nothing works on any more never stays on "Shrinking": it becomes ready.
 - **SHR-5** Quality is a setting (480p / 720p / 1080p). Changing it affects future videos only.
 
 ### 3.3 Organizing
@@ -117,7 +117,7 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 ### 3.8 Cutting clips and trash
 
 - **CLP-1** A clip editor where you mark **one or more parts** on the timeline, preview each one, and adjust it to the exact frame.
-- **CLP-2** Each part becomes a new video. It keeps the original's categories, tags, song, notes and source, and gets the title "Original title – part N" (editable). Markers inside a part move with it.
+- **CLP-2** _(changed in 1.18.0)_ Each part becomes a new video. It keeps the original's categories, tags, song, notes and source, and gets the title "Original title – part N" (editable). Markers inside a part move with it. A cut that stopped and runs again goes on where it was, without making a part twice.
 - **CLP-3** The original goes to the **app's trash**. If it was in the practice list, its clips take its place there.
 - **CLP-4** _(changed in 1.8.0, 1.9.0, 1.11.0, 1.16.0)_ The trash shows how many days are left for each item. You can restore items, and they're deleted for good after **30 days** (or when you press "Empty now"). Restoring never deletes a file: one whose video has another file stays in the trash, which says so. Nor does a new file of a video ever replace one that is in the trash. While the video is only getting that file, the one in the trash isn't deleted after 30 days, and if the download fails after them, they start again. Normal deletes also go to the trash. An item whose file is no longer on this Mac says so and can't be restored; it stays, and so does the file in the backup, until you press "Empty now" or the video has a file again; for a deleted video, until that video leaves the trash. A file that is in the trash's folder without an item, as a restore can leave one, shows there too: I can add it to the library as a new video, or delete it with "Empty now".
 
@@ -282,6 +282,10 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **SHR-4** _(1.18.0)_: after a restore, or a cut that failed or was cut short, a video could stay on "Shrinking" for good
+  although it had its whole file. Now it becomes ready, and the pictures it lacks are made.
+- **CLP-2** _(1.18.0)_: a cut that stopped and ran again, for example after a deploy, made its finished parts twice and left
+  the unfinished one on "Shrinking" for good. Now it goes on where it was.
 - **LNK-5** _(1.17.0)_: "Keep as link only" could be chosen while the app was still making the video's pictures from its
   file. That work then failed and left the video with an error. Now it can't be chosen until the work ends.
 - **CLP-4** _(1.16.0)_: a restore, or a file that couldn't be deleted, could leave a file in the trash's folder that the app

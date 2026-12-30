@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CategoryGroup, SortKey, Tag, VideoCard as Card } from '../../shared/types.ts';
-import { api } from '../api.ts';
+import { api, ApiError } from '../api.ts';
 import { EMPTY_FILTERS, Filters, type FilterState } from '../components/Filters.tsx';
 import { OfflineLibrary } from '../components/OfflineLibrary.tsx';
 import { VideoCard } from '../components/VideoCard.tsx';
-import { useInterval, useReconnect, useToast } from '../hooks.ts';
+import { useInterval, useReconnect, useToast, withPicturesOf } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
 import { useOffline } from '../offline/context.tsx';
 
@@ -35,6 +35,12 @@ function defaults(): ViewState {
     filters: EMPTY_FILTERS,
     showFilters: window.innerWidth >= 1024,
   };
+}
+
+/** `null` for a video that was deleted for good; any other error is thrown. */
+function gone(e: unknown): null {
+  if (e instanceof ApiError && e.status === 404) return null;
+  throw e;
 }
 
 /** Library grid (BRW-1…BRW-4), New view (ADD-8), bulk edit (ORG-7). */
@@ -102,6 +108,35 @@ export function LibraryPage({ view }: { view: 'all' | 'new' }) {
   // Refresh while videos are still being downloaded or shrunk (SHR-4 status).
   const busy = items.some((v) => !['ready', 'linked', 'error'].includes(v.status));
   useInterval(() => void reload(), 2500, busy);
+
+  /** Shows the pictures made since (SHR-4.5), in all the pages loaded so far; the grid stays where it is. */
+  const showNewPictures = async () => {
+    const n = seq.current;
+    const offsets = Array.from({ length: Math.ceil(items.length / PAGE) }, (_, i) => i * PAGE);
+    try {
+      const pages = await Promise.all(offsets.map(query));
+      const newer = new Map<string, Card | null>(
+        pages.flatMap((p) => p.items).map((v) => [v.id, v]),
+      );
+      // The list may have moved since it was loaded: those are asked for one by one. `null`: it's gone.
+      const moved = items.filter((v) => v.picturesComing && !newer.has(v.id));
+      for (const { id } of moved) newer.set(id, await api.video(id).catch(gone));
+      if (n !== seq.current) return;
+      setItems((cur) =>
+        cur.map((v) => {
+          const answer = newer.get(v.id);
+          return v.picturesComing && answer !== undefined ? withPicturesOf(v, answer) : v;
+        }),
+      );
+    } catch {
+      // The next one may answer.
+    }
+  };
+  useInterval(
+    () => void showNewPictures(),
+    2500,
+    !offline && !busy && items.some((v) => v.picturesComing),
+  );
 
   const loadMore = async () => {
     const page = await query(items.length);

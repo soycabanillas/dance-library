@@ -126,8 +126,8 @@ export function createTrashService(ctx: AppContext) {
 
   /**
    * Whether a new file of the video is on its way, also when it's there and its pictures are still being made. Its jobs
-   * say it, not the video's status: that one stays as it was when a failed download waits again after a retry, and may stay
-   * 'processing' after a restore, which drops the jobs.
+   * say it, not the video's status: that one stays as it was when a failed download waits again after a retry, and may say
+   * 'processing' with no job left until the app settles it (SHR-4.4).
    */
   function getsFile(v: VideoRow): boolean {
     return !!ctx.db.get(
@@ -231,6 +231,8 @@ export function createTrashService(ctx: AppContext) {
         ctx.log.error({ err: errorMessage(err), trashItem: item.id }, 'trash: could not delete');
       }
     }
+    // A paused cut goes away with its original, and leaves its unfinished part (CLP-2.3).
+    if (count > 0) ctx.services.processing.finishStopped();
     return count;
   }
 
@@ -500,6 +502,8 @@ export function createTrashService(ctx: AppContext) {
         ctx.db.run('UPDATE videos SET deleted_at = NULL WHERE id = ?', item.video_id);
         ctx.db.run('DELETE FROM trash_items WHERE id = ?', item.id);
         ctx.services.videos.touch([item.video_id]);
+        // The work it had when it was deleted may be over.
+        ctx.services.processing.finishStopped();
         return;
       }
       if (service.fileState(item).fileMissing)
