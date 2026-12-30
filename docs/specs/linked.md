@@ -39,6 +39,9 @@
   A failed download that is still there once its video has a file, or a failed shrink whose input is gone, does nothing
   when it is tried again: the file stays as it is, the video plays, and the failed one leaves the Queue. What it had left
   in the work folder is deleted if it can be.
+- `LNK-5.8` **Keep as link only** can't be chosen while the app works with the video's file: it's shrinking it, making its
+  thumbnail or preview, or cutting it into clips, or that work waits in the Queue. The button is off while the video's
+  status is "Shrinking". Otherwise the server refuses it, the page says why, and the file and the work go on as they were.
 
 ### LNK-6 — Duplicates by source ID
 

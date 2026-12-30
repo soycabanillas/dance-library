@@ -145,7 +145,7 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **LNK-2** Linked videos are full library members. They have categories, tags, notes, song and markers; they appear in search, filters, bulk edit and the practice list; YouTube chapters become markers. A "link" badge sets them apart from downloaded videos.
 - **LNK-3** "**Open in browser**" opens the source. Clicking a marker on a linked YouTube video opens YouTube at that time (`t=` parameter). Instagram opens the post.
 - **LNK-4** Downloaded videos keep their source link and also have "Open original".
-- **LNK-5** _(changed in 1.10.0)_ Switch both ways, keeping all metadata and markers:
+- **LNK-5** _(changed in 1.10.0, 1.17.0)_ Switch both ways, keeping all metadata and markers:
   - **Download:** linked → downloaded (shrunk as usual). It takes the place of one that failed, which can't be tried again over the new file.
   - **Keep as link only:** downloaded → linked. The local file goes to the app trash, to save space.
 - **LNK-6** Duplicates are detected by source ID across linked and downloaded videos.
@@ -282,6 +282,8 @@ where it is, marked with the version, and listed under "Changes" below. The rule
 
 ### Changes
 
+- **LNK-5** _(1.17.0)_: "Keep as link only" could be chosen while the app was still making the video's pictures from its
+  file. That work then failed and left the video with an error. Now it can't be chosen until the work ends.
 - **CLP-4** _(1.16.0)_: a restore, or a file that couldn't be deleted, could leave a file in the trash's folder that the app
   never showed or deleted. Now the Trash page shows it, and I decide what to do with it.
 - **BAK-4** _(1.15.0)_: a rebuild from the `video.json` files still replaced a newer download with the drive's older file.

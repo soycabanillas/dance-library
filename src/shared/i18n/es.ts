@@ -154,6 +154,8 @@ export const es: Record<MessageKey, string> = {
   'video.openOriginal': 'Abrir el original',
   'video.download': 'Descargar',
   'video.keepLinkOnly': 'Dejar solo el enlace',
+  'video.fileInUse':
+    'La app todavía está trabajando con el archivo de este vídeo, o ese trabajo espera en la Cola. Inténtalo de nuevo cuando termine.',
   'video.keepLinkOnlyConfirm':
     '¿Mover el archivo de vídeo a la papelera y conservar solo el enlace, los detalles y las marcas?',
   'video.restoreFile':

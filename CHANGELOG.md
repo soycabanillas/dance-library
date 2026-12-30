@@ -3,6 +3,14 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.17.0] - 2026-12-30
+
+### Changed
+
+- "Keep as link only" can't be chosen while the app works with the video's file: while it shrinks it, makes its thumbnail or
+  preview, or cuts it into clips, or while that work waits in the Queue. Before, the file was moved away under that work,
+  which failed and left the video with an error (LNK-5).
+
 ## [1.16.0] - 2026-12-29
 
 ### Changed

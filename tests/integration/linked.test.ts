@@ -151,6 +151,139 @@ describe('switching between link and download', () => {
     expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
   });
 
+  describe('LNK-5.8: while the app works with the file', () => {
+    // A test that fails lets the work go too, or the app would wait for it to end.
+    const held: (() => void)[] = [];
+    afterEach(() => held.splice(0).forEach((go) => go()));
+
+    /** Holds the next call of a media tool, which is then waiting inside its work, until `go`. */
+    function hold(tool: 'extractFrame' | 'makePreview' | 'cut') {
+      const { media } = h.ctx.adapters;
+      const real = media[tool].bind(media) as (...args: unknown[]) => Promise<void>;
+      let go = () => {};
+      const released = new Promise<void>((resolve) => (go = resolve));
+      held.push(() => go());
+      let begun = () => {};
+      const started = new Promise<void>((resolve) => (begun = resolve));
+      vi.spyOn(media, tool as 'cut').mockImplementationOnce(async (...args) => {
+        begun();
+        await released;
+        await real(...args);
+      });
+      return { go: () => go(), started };
+    }
+    const refused = async (id: string) => {
+      const res = await h.api<{ error: string }>(
+        'POST',
+        `/api/videos/${id}/keep-link-only`,
+        undefined,
+        409,
+      );
+      expect(res.error).toBe('file_in_use');
+      expect(existsSync(h.ctx.paths.videoFile(id))).toBe(true);
+      expect(await h.api<TrashItem[]>('GET', '/api/trash')).toEqual([]);
+    };
+    const allowed = async (id: string) =>
+      expect(await h.api<VideoDetail>('POST', `/api/videos/${id}/keep-link-only`)).toMatchObject({
+        kind: 'linked',
+        error: null,
+      });
+
+    for (const tool of ['extractFrame', 'makePreview'] as const)
+      it(`LNK-5.8: a new download that has its file but not yet its pictures cannot be kept as a link only (${tool})`, async () => {
+        const id = await addOne('https://www.youtube.com/watch?v=chapter0030', 'link');
+        const work = hold(tool);
+        await h.api('POST', `/api/videos/${id}/download`);
+        await work.started;
+        expect(await detail(id)).toMatchObject({ kind: 'local', status: 'processing' });
+        await refused(id);
+        work.go();
+        await h.drain();
+        expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+        await allowed(id);
+      });
+
+    it('LNK-5.8: nor one whose preview is made again, whether that runs, waits or is paused', async () => {
+      const id = await addOne('https://www.youtube.com/watch?v=chapter0031', 'download');
+      const { queue } = h.ctx.services;
+      const work = hold('makePreview');
+      const { jobId } = await h.api<{ jobId: number }>('POST', `/api/videos/${id}/preview`, {
+        startMs: 0,
+        durationMs: 2000,
+      });
+      await work.started;
+      expect((await detail(id)).status).toBe('ready');
+      await refused(id);
+      for (const status of ['queued', 'paused']) {
+        h.ctx.db.run('UPDATE jobs SET status = ? WHERE id = ?', status, jobId);
+        await refused(id);
+      }
+      work.go();
+      await h.drain();
+      // One that failed isn't working, and another video's work doesn't matter.
+      h.ctx.db.run("UPDATE jobs SET status = 'error' WHERE id = ?", jobId);
+      const other = await importTestVideo(h, 'Other');
+      queue.pauseQueue('process', true);
+      queue.enqueue('preview', other);
+      await allowed(id);
+    });
+
+    it('LNK-5.8: nor one that is cut into clips, and the cut goes on', async () => {
+      const id = await addOne('https://www.youtube.com/watch?v=chapter0032', 'download');
+      const work = hold('cut');
+      await h.api('POST', `/api/videos/${id}/clips`, {
+        parts: [{ startMs: 0, endMs: 1000 }],
+      });
+      await work.started;
+      await refused(id);
+      work.go();
+      await h.drain();
+      const { items } = await h.api<VideoPage>('GET', '/api/videos');
+      expect(items).toHaveLength(1);
+      expect(await detail(items[0]!.id)).toMatchObject({ parentId: id, status: 'ready' });
+    });
+
+    it('LNK-5.8: nor one whose frames are read, to choose a thumbnail from', async () => {
+      const id = await addOne('https://www.youtube.com/watch?v=chapter0035', 'download');
+      const work = hold('extractFrame');
+      const frames = h.api<{ frames: unknown[] }>('POST', `/api/videos/${id}/frames`);
+      await work.started;
+      await refused(id);
+      work.go();
+      expect((await frames).frames).toHaveLength(12);
+      await allowed(id);
+    });
+
+    it('LNK-5.8: nor a new clip that has its file but not yet its pictures', async () => {
+      const id = await addOne('https://www.youtube.com/watch?v=chapter0034', 'download');
+      const work = hold('extractFrame');
+      await h.api('POST', `/api/videos/${id}/clips`, { parts: [{ startMs: 0, endMs: 1000 }] });
+      await work.started;
+      // The job is the original's.
+      const clip = h.ctx.db.get<{ id: string }>('SELECT id FROM videos WHERE parent_id = ?', id)!;
+      expect((await detail(clip.id)).videoUrl).not.toBeNull();
+      await refused(clip.id);
+      work.go();
+      await h.drain();
+      expect(await detail(clip.id)).toMatchObject({ status: 'ready', error: null });
+      await allowed(clip.id);
+    });
+
+    it('LNK-5.8: nor one whose thumbnail is made with "Use this frame"', async () => {
+      const id = await addOne('https://www.youtube.com/watch?v=chapter0033', 'download');
+      const work = hold('extractFrame');
+      const chosen = h.api('POST', `/api/videos/${id}/thumbnail`, { timeMs: 500 });
+      await work.started;
+      await refused(id);
+      work.go();
+      await chosen;
+      // Also when it fails, it has ended.
+      vi.spyOn(h.ctx.adapters.media, 'extractFrame').mockRejectedValueOnce(new Error('disk full'));
+      await h.api('POST', `/api/videos/${id}/thumbnail`, { timeMs: 500 }, 500);
+      await allowed(id);
+    });
+  });
+
   it('CLP-4.9: a file in the trash whose video was downloaded again is never restored over it, nor deleted', async () => {
     const id = await addOne('https://www.youtube.com/watch?v=chapter0016', 'download');
     await h.api('POST', `/api/videos/${id}/keep-link-only`);

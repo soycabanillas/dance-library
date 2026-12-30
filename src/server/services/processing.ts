@@ -38,7 +38,23 @@ const THUMB_SIDE = 640;
 const LINK_THUMB_SIDE = 480;
 const FRAME_SIDE = 320;
 
+/** The jobs that read or write a video's own file. */
+const FILE_JOBS = "'transcode', 'preview', 'clip'";
+
 export function createProcessingService(ctx: AppContext) {
+  /** Videos whose frames are being taken from their file without a job, and for how many requests. */
+  const reading = new Map<string, number>();
+  async function whileReading<T>(id: string, work: () => Promise<T>): Promise<T> {
+    reading.set(id, (reading.get(id) ?? 0) + 1);
+    try {
+      return await work();
+    } finally {
+      const others = reading.get(id)! - 1;
+      if (others) reading.set(id, others);
+      else reading.delete(id);
+    }
+  }
+
   const media = () => ctx.adapters.media;
   const videos = () => ctx.services.videos;
 
@@ -355,11 +371,22 @@ export function createProcessingService(ctx: AppContext) {
       });
     },
 
+    /** Whether the app works with the video's file, or will: moved away then, that work would fail (LNK-5.8). */
+    usesFile(id: string): boolean {
+      const job = ctx.db.get(
+        `SELECT 1 FROM jobs WHERE video_id = ? AND type IN (${FILE_JOBS}) AND status IN ('queued','running','paused')`,
+        id,
+      );
+      // A clip being cut has no job of its own: that one is the original's.
+      return !!job || reading.has(id) || videos().get(id)?.status === 'processing';
+    },
+
     /** "Use this frame" (THM-1). */
     async thumbnailAt(id: string, timeMs: number): Promise<void> {
       const v = videos().require(id);
       if (!v.has_file || !v.duration_ms) throw badRequest('Video has no file');
-      await makeThumb(id, Math.max(0, Math.min(timeMs, v.duration_ms - 1)));
+      const at = Math.max(0, Math.min(timeMs, v.duration_ms - 1));
+      await whileReading(id, () => makeThumb(id, at));
     },
 
     /** 12 evenly spread frames to choose a thumbnail from (THM-1). */
@@ -369,14 +396,16 @@ export function createProcessingService(ctx: AppContext) {
       mkdirSync(ctx.paths.framesDir(id), { recursive: true });
       const times = frameTimes(v.duration_ms);
       const stamp = Date.now();
-      for (const [i, t] of times.entries()) {
-        await media().extractFrame(
-          ctx.paths.videoFile(id),
-          t,
-          ctx.paths.frame(id, i + 1),
-          FRAME_SIDE,
-        );
-      }
+      await whileReading(id, async () => {
+        for (const [i, t] of times.entries()) {
+          await media().extractFrame(
+            ctx.paths.videoFile(id),
+            t,
+            ctx.paths.frame(id, i + 1),
+            FRAME_SIDE,
+          );
+        }
+      });
       return times.map((timeMs, i) => ({
         timeMs,
         url: `/media/${id}/frames/frame-${String(i + 1).padStart(2, '0')}.jpg?v=${stamp}`,

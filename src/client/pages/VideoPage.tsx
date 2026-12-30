@@ -8,7 +8,7 @@ import {
   type Marker,
   type VideoDetail,
 } from '../../shared/types.ts';
-import { api } from '../api.ts';
+import { api, ApiError } from '../api.ts';
 import { CategoryPicker } from '../components/CategoryPicker.tsx';
 import { Player, type PlayerHandle } from '../components/Player.tsx';
 import { TagInput } from '../components/TagInput.tsx';
@@ -727,6 +727,13 @@ function Actions({
 }) {
   const t = useT();
   const run = (p: Promise<unknown>) => void p.then(onChange).catch((e: Error) => toast(e.message));
+  const keepLinkOnly = () =>
+    run(
+      api.keepLinkOnly(video.id).catch((e: Error) => {
+        const inUse = e instanceof ApiError && e.code === 'file_in_use';
+        throw inUse ? new Error(t('video.fileInUse')) : e;
+      }),
+    );
   const canDownload =
     video.kind === 'linked' &&
     !!video.sourceUrl &&
@@ -769,9 +776,8 @@ function Actions({
         <button
           type="button"
           data-testid="keep-link-only"
-          onClick={() =>
-            window.confirm(t('video.keepLinkOnlyConfirm')) && run(api.keepLinkOnly(video.id))
-          }
+          disabled={video.status === 'processing'}
+          onClick={() => window.confirm(t('video.keepLinkOnlyConfirm')) && keepLinkOnly()}
         >
           {t('video.keepLinkOnly')}
         </button>

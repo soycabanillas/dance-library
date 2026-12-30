@@ -407,6 +407,43 @@ test('CLP-4.12: after a rollback, with a server that does not know such files, t
   await expect(page.getByTestId('trash-files')).toHaveCount(0);
 });
 
+test('LNK-5.8: "Keep as link only" waits until the app has finished working with the file', async ({
+  page,
+  request,
+}) => {
+  const [id] = await addLinks(request, ['https://www.youtube.com/watch?v=stillinuse1'], 'download');
+  const button = page.getByTestId('keep-link-only');
+  // The server's answer while a new download has its file but not yet its pictures.
+  let shrinking = true;
+  await page.route(`**/api/videos/${id}`, async (route) => {
+    const response = await route.fetch();
+    const video = (await response.json()) as object;
+    await route.fulfill({ json: shrinking ? { ...video, status: 'processing' } : video });
+  });
+  await page.goto(`/#/video/${id}`);
+  await expect(button).toBeDisabled();
+  shrinking = false;
+  // The page looks again by itself.
+  await expect(button).toBeEnabled();
+
+  page.on('dialog', (d) => void d.accept());
+  expect((await request.post('/api/queues/process/pause')).ok()).toBe(true);
+  try {
+    const preview = { startMs: 0, durationMs: 2000 };
+    expect((await request.post(`/api/videos/${id}/preview`, { data: preview })).ok()).toBe(true);
+    await button.click();
+    await expect(page.locator('.toast')).toContainText('still working with this video’s file');
+    await expect(page.getByTestId('video-page')).toHaveAttribute('data-kind', 'local');
+  } finally {
+    await request.post('/api/queues/process/resume');
+  }
+  await waitForQueue(request);
+  await button.click();
+  await expect(page.getByTestId('video-page')).toHaveAttribute('data-kind', 'linked');
+  // The next tests count the items of the trash.
+  expect((await request.post('/api/trash/empty')).ok()).toBe(true);
+});
+
 test('CLP-4: the video page keeps still while the video loads, so "Move to trash" is not missed', async ({
   page,
   request,
