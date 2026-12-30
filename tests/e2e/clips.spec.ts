@@ -451,6 +451,8 @@ test('SHR-4.5: the grid and the video page show the pictures of a ready video on
   page,
   request,
 }) => {
+  // It waits for several rounds of the pages' own refresh.
+  test.setTimeout(90_000);
   const name = unique('pictures');
   const id = await importIntoInbox(request, name, 2);
   // The server's answer while a ready video still waits for its pictures; `down`: it answers with an error.
@@ -466,17 +468,18 @@ test('SHR-4.5: the grid and the video page show the pictures of a ready video on
     await route.fulfill({ json: { ...video, ...(coming ? waiting : {}) } });
   });
   // A library of 130 videos: the last one, on the second page of the grid, is this one.
+  let others = 129;
   await page.route('**/api/videos?**', async (route) => {
     asked++;
     if (down) return route.fulfill({ status: 500, json: { error: 'internal' } });
     const response = await request.get(`/api/videos?q=${name}`);
     const [video] = ((await response.json()) as VideoPage).items;
-    const all = Array.from({ length: 130 }, (_, i) =>
-      i < 129 ? { ...video!, id: `other${i}` } : { ...video!, ...(coming ? waiting : {}) },
+    const all = Array.from({ length: others + 1 }, (_, i) =>
+      i < others ? { ...video!, id: `other${i}` } : { ...video!, ...(coming ? waiting : {}) },
     );
     const offset = Number(new URL(route.request().url()).searchParams.get('offset') ?? 0);
     const items = all.slice(offset, offset + 120);
-    await route.fulfill({ json: { items, total: 130, offset, limit: 120 } });
+    await route.fulfill({ json: { items, total: all.length, offset, limit: 120 } });
   });
   /** Waits until the page has asked again, and got an error. */
   const looksAgain = async () => {
@@ -498,15 +501,29 @@ test('SHR-4.5: the grid and the video page show the pictures of a ready video on
   await expect(page.getByTestId('video-card')).toHaveCount(130);
   await expect(card).toBeInViewport();
 
+  // The last of a full page, which a new video then moves to the next one.
+  others = 119;
+  coming = true;
+  await page.reload();
+  await expect(page.getByTestId('video-card')).toHaveCount(120);
+  await expect(card.locator('.thumb img')).toHaveCount(0);
+  others = 120;
+  const full = asked;
+  await expect.poll(() => asked).toBeGreaterThan(full + 1);
+  coming = false;
+  await expect(card.locator('.thumb img')).toBeVisible();
+
   coming = true;
   await page.goto(`/#/video/${id}`);
   // It plays meanwhile, and what I'm doing there stays.
   await expect(page.getByTestId('player-video')).toBeVisible();
   await page.getByTestId('player-video').evaluate((v) => (v.dataset.same = 'yes'));
+  const preview = page.locator(`video[src*="/media/${id}/preview"]`);
+  await expect(preview).toHaveCount(0);
   await looksAgain();
+  await expect(preview).toHaveCount(0);
   coming = false;
-  const last = asked;
-  await expect.poll(() => asked).toBeGreaterThan(last);
+  await expect(preview).toBeVisible();
   await expect(page.getByTestId('player-video')).toHaveAttribute('data-same', 'yes');
   await expect(page.getByTestId('video-error')).toHaveCount(0);
 });

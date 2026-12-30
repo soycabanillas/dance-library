@@ -2,7 +2,13 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { QueueState, VideoCard, VideoDetail, VideoPage } from '../../src/shared/types.ts';
+import type {
+  QueueState,
+  TrashItem,
+  VideoCard,
+  VideoDetail,
+  VideoPage,
+} from '../../src/shared/types.ts';
 import { createHarness, importTestVideo, type Harness } from '../helpers/harness.ts';
 import { makeVideo } from '../helpers/fixtures.ts';
 
@@ -273,6 +279,53 @@ describe('a video with its whole file that nothing works on', () => {
     expect(await told()).toEqual([undefined, undefined]);
   });
 
+  it('SHR-4.5, THM-1.2, THM-2.3: what I choose while the missing pictures are made is kept', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'New', { seconds: 6 });
+    const missing = () =>
+      h.ctx.db.run(
+        'UPDATE videos SET thumb_version = 0, thumb_time_ms = NULL, preview_version = 0, preview_start_ms = NULL WHERE id = ?',
+        id,
+      );
+    missing();
+    let work = hold(h, 'makePreview');
+    h.ctx.services.processing.finishStopped();
+    await work.started;
+    await h.api('POST', `/api/videos/${id}/preview`, { startMs: 3000, durationMs: 2000 });
+    work.go();
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ previewStartMs: 3000, previewDurationMs: 2000 });
+    expect(work.spy).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), 3000, 2000);
+
+    // The preview chosen while the thumbnail before it is made, and the thumbnail itself.
+    missing();
+    work = hold(h, 'extractFrame');
+    h.ctx.services.processing.finishStopped();
+    await work.started;
+    await h.api('POST', `/api/videos/${id}/preview`, { startMs: 2500, durationMs: 2000 });
+    const chosen = h.api('POST', `/api/videos/${id}/thumbnail`, { timeMs: 4000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    work.go();
+    await chosen;
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ thumbTimeMs: 4000, previewStartMs: 2500 });
+    // The last frame written is the chosen one.
+    expect(work.spy.mock.lastCall?.[1]).toBe(4000);
+  });
+
+  it('SHR-4.5: a thumbnail made after a failed try clears the old error', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'New');
+    h.ctx.services.videos.patch(id, { thumb_version: 0 });
+    failOnce(h, 'extractFrame');
+    h.ctx.services.processing.finishStopped();
+    await h.drain();
+    expect(await detail(h, id)).toMatchObject({ status: 'ready', error: 'disk full' });
+    await h.api('POST', `/api/jobs/${(await jobs(h))[0]!.id}/retry`);
+    await h.drain();
+    await plays(h, id);
+  });
+
   it('SHR-4.4: a clip whose frames are read while its cut fails becomes ready too', async () => {
     const h = await harness();
     const id = await importTestVideo(h, 'Social');
@@ -476,6 +529,42 @@ describe('a cut that runs again', () => {
     expect(after[0]!.id).toBe(one!.id);
     expect(after[1]!.id).not.toBe(two!.id);
     expect((await detail(h, two!.id)).deletedAt).not.toBeNull();
+  });
+
+  it('CLP-2.3: an unfinished part says "Error" when its paused cut goes away with the original', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Social');
+    const work = hold(h, 'cut', 2);
+    await cut(h, id);
+    await work.started;
+    h.ctx.services.queue.pauseJob(clipJob(h));
+    work.go();
+    const two = (await grid(h)).find((v) => v.title === 'Social – part 2')!;
+    await vi.waitFor(() => expect(h.ctx.services.processing.usesFile(two.id)).toBe(false));
+    await h.api('DELETE', `/api/videos/${id}`);
+    await h.api('POST', '/api/trash/empty');
+    expect((await grid(h)).map((v) => [v.title, v.status])).toEqual([
+      ['Social – part 1', 'ready'],
+      ['Social – part 2', 'error'],
+    ]);
+  });
+
+  it('CLP-2.3: so does one that I deleted while its cut was paused, when I restore it after the cut', async () => {
+    const h = await harness();
+    const id = await importTestVideo(h, 'Social');
+    const work = hold(h, 'cut', 2);
+    await cut(h, id);
+    await work.started;
+    h.ctx.services.queue.pauseJob(clipJob(h));
+    work.go();
+    const two = (await grid(h)).find((v) => v.title === 'Social – part 2')!;
+    await vi.waitFor(() => expect(h.ctx.services.processing.usesFile(two.id)).toBe(false));
+    await h.api('DELETE', `/api/videos/${two.id}`);
+    h.ctx.services.queue.resumeJob(clipJob(h));
+    await h.drain();
+    const item = (await h.api<TrashItem[]>('GET', '/api/trash')).find((t) => t.videoId === two.id)!;
+    await h.api('POST', `/api/trash/${item.id}/restore`);
+    expect((await detail(h, two.id)).status).toBe('error');
   });
 
   it('CLP-2.3: a part without a file that an earlier cut left on "Shrinking" says "Error" at the next start and can be deleted', async () => {

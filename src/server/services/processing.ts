@@ -71,22 +71,47 @@ export function createProcessingService(ctx: AppContext) {
   const media = () => ctx.adapters.media;
   const videos = () => ctx.services.videos;
 
-  async function makeThumb(id: string, timeMs: number): Promise<void> {
-    await media().extractFrame(ctx.paths.videoFile(id), timeMs, ctx.paths.thumb(id), THUMB_SIDE);
-    const v = videos().require(id);
-    videos().patch(id, {
-      thumb_version: videos().nextPictureVersion(v.thumb_version),
-      thumb_time_ms: Math.round(timeMs),
-    });
+  /** The thumbnail being made of each video. The next one of the same video waits, so the last one asked for stays. */
+  const thumbs = new Map<string, Promise<void>>();
+
+  /** At `timeMs`, or at the moment the video has, else the automatic one (THM-1.1). */
+  async function makeThumb(id: string, timeMs?: number): Promise<void> {
+    const before = thumbs.get(id);
+    const make = async () => {
+      await before?.catch(() => {});
+      const was = videos().require(id);
+      const at =
+        timeMs ??
+        (was.thumb_time_ms !== null && was.thumb_time_ms < was.duration_ms!
+          ? was.thumb_time_ms
+          : autoThumbTimeMs(was.duration_ms!));
+      await media().extractFrame(ctx.paths.videoFile(id), at, ctx.paths.thumb(id), THUMB_SIDE);
+      const v = videos().require(id);
+      videos().patch(id, {
+        thumb_version: videos().nextPictureVersion(v.thumb_version),
+        thumb_time_ms: Math.round(at),
+      });
+    };
+    const making = make();
+    thumbs.set(id, making);
+    try {
+      await making;
+    } finally {
+      if (thumbs.get(id) === making) thumbs.delete(id);
+    }
   }
 
   async function makePreview(id: string, startMs: number, durationMs: number): Promise<void> {
+    const was = videos().require(id);
     await media().makePreview(ctx.paths.videoFile(id), ctx.paths.preview(id), startMs, durationMs);
     const v = videos().require(id);
+    // One chosen meanwhile stays: its own job, which waits, makes it (THM-2.3).
+    const same =
+      v.preview_start_ms === was.preview_start_ms &&
+      v.preview_duration_ms === was.preview_duration_ms;
     videos().patch(id, {
       preview_version: videos().nextPictureVersion(v.preview_version),
-      preview_start_ms: startMs,
-      preview_duration_ms: durationMs,
+      ...(same ? { preview_start_ms: startMs, preview_duration_ms: durationMs } : {}),
     });
   }
 
@@ -211,12 +236,7 @@ export function createProcessingService(ctx: AppContext) {
       file_size: size,
       recorded_at: v.recorded_at ?? (info.creationTime ? info.creationTime.slice(0, 10) : null),
     });
-    await makeThumb(
-      v.id,
-      v.thumb_time_ms !== null && v.thumb_time_ms < out.durationMs
-        ? v.thumb_time_ms
-        : autoThumbTimeMs(out.durationMs),
-    );
+    await makeThumb(v.id);
     ctl.progress(0.95);
     const custom = v.preview_start_ms !== null && v.preview_start_ms + 500 < out.durationMs;
     const win = custom
@@ -259,17 +279,23 @@ export function createProcessingService(ctx: AppContext) {
     const p = ctl.payload<Partial<PreviewPayload>>();
     const v = videos().require(job.video_id!);
     if (!v.has_file || !v.duration_ms) throw new Error('Video has no file');
-    if (p.thumb) await makeThumb(v.id, v.thumb_time_ms ?? autoThumbTimeMs(v.duration_ms));
-    if (p.preview === false) return;
+    if (p.thumb) await makeThumb(v.id);
+    if (p.preview !== false) await remakePreview(v.id, v.duration_ms);
+    // Of an earlier try.
+    const { status, error } = videos().require(v.id);
+    if (status === 'ready' && error) videos().patch(v.id, { error: null });
+  }
+
+  /** At the window the video has now: it may have been chosen while the thumbnail was made. */
+  async function remakePreview(id: string, durationMs: number): Promise<void> {
+    const v = videos().require(id);
     // A video shorter than the shortest preview has one as long as itself.
     const length = Math.max(PREVIEW_MIN_MS, v.preview_duration_ms);
     const win =
       v.preview_start_ms === null
-        ? autoPreviewWindow(v.duration_ms)
-        : clampPreviewWindow(v.duration_ms, v.preview_start_ms, length);
-    await makePreview(v.id, win.startMs, win.durationMs);
-    // Of an earlier try.
-    if (v.status === 'ready' && v.error) videos().patch(v.id, { error: null });
+        ? autoPreviewWindow(durationMs)
+        : clampPreviewWindow(durationMs, v.preview_start_ms, length);
+    await makePreview(id, win.startMs, win.durationMs);
   }
 
   /** The unfinished part of a cut that ran before, to cut it again; not one that was deleted or got a file since. */
@@ -387,7 +413,7 @@ export function createProcessingService(ctx: AppContext) {
         saveMade();
       });
       videos().refreshSearch([id]);
-      await makeThumb(id, autoThumbTimeMs(out.durationMs));
+      await makeThumb(id);
       const win = autoPreviewWindow(out.durationMs);
       await makePreview(id, win.startMs, win.durationMs);
       videos().patch(id, { status: 'ready' });

@@ -80,7 +80,7 @@ export function useToast(): [string | null, (msg: string) => void] {
 }
 
 /** The video as the page has it, with only its pictures from a newer answer: whatever is being played or typed stays. */
-export function withPicturesOf<V extends VideoCard>(video: V, newer: VideoCard | undefined): V {
+export function withPicturesOf<V extends VideoCard>(video: V, newer: VideoCard | null): V {
   const { picturesComing: _, ...rest } = video;
   return {
     ...rest,

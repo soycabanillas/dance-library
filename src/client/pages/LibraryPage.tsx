@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CategoryGroup, SortKey, Tag, VideoCard as Card } from '../../shared/types.ts';
-import { api } from '../api.ts';
+import { api, ApiError } from '../api.ts';
 import { EMPTY_FILTERS, Filters, type FilterState } from '../components/Filters.tsx';
 import { OfflineLibrary } from '../components/OfflineLibrary.tsx';
 import { VideoCard } from '../components/VideoCard.tsx';
@@ -35,6 +35,12 @@ function defaults(): ViewState {
     filters: EMPTY_FILTERS,
     showFilters: window.innerWidth >= 1024,
   };
+}
+
+/** `null` for a video that was deleted for good; any other error is thrown. */
+function gone(e: unknown): null {
+  if (e instanceof ApiError && e.status === 404) return null;
+  throw e;
 }
 
 /** Library grid (BRW-1…BRW-4), New view (ADD-8), bulk edit (ORG-7). */
@@ -109,10 +115,18 @@ export function LibraryPage({ view }: { view: 'all' | 'new' }) {
     const offsets = Array.from({ length: Math.ceil(items.length / PAGE) }, (_, i) => i * PAGE);
     try {
       const pages = await Promise.all(offsets.map(query));
+      const newer = new Map<string, Card | null>(
+        pages.flatMap((p) => p.items).map((v) => [v.id, v]),
+      );
+      // The list may have moved since it was loaded: those are asked for one by one. `null`: it's gone.
+      const moved = items.filter((v) => v.picturesComing && !newer.has(v.id));
+      for (const { id } of moved) newer.set(id, await api.video(id).catch(gone));
       if (n !== seq.current) return;
-      const newer = new Map(pages.flatMap((p) => p.items).map((v) => [v.id, v]));
       setItems((cur) =>
-        cur.map((v) => (v.picturesComing ? withPicturesOf(v, newer.get(v.id)) : v)),
+        cur.map((v) => {
+          const answer = newer.get(v.id);
+          return v.picturesComing && answer !== undefined ? withPicturesOf(v, answer) : v;
+        }),
       );
     } catch {
       // The next one may answer.
