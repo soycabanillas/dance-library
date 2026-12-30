@@ -268,6 +268,8 @@ export function createProcessingService(ctx: AppContext) {
         ? autoPreviewWindow(v.duration_ms)
         : clampPreviewWindow(v.duration_ms, v.preview_start_ms, length);
     await makePreview(v.id, win.startMs, win.durationMs);
+    // Of an earlier try.
+    if (v.status === 'ready' && v.error) videos().patch(v.id, { error: null });
   }
 
   /** The unfinished part of a cut that ran before, to cut it again; not one that was deleted or got a file since. */
@@ -530,15 +532,16 @@ export function createProcessingService(ctx: AppContext) {
     },
 
     /**
-     * Whether pictures that a ready video lacks are on their way, so that a page showing it looks again. Not while the
-     * Queue is paused: that may take days.
+     * Whether pictures that a ready video lacks are on their way, so that a page showing it looks again. Not while they
+     * wait in a paused Queue: that may take days.
      */
     picturesComing(v: VideoRow): boolean {
       if (v.status !== 'ready' || !v.has_file || (v.thumb_version > 0 && v.preview_version > 0))
         return false;
-      if (ctx.services.settings.get('queue.process.paused')) return false;
+      // One that runs already goes on in a paused Queue.
+      const paused = ctx.services.settings.get('queue.process.paused');
       return !!ctx.db.get(
-        "SELECT 1 FROM jobs WHERE video_id = ? AND type = 'preview' AND status IN ('queued', 'running')",
+        `SELECT 1 FROM jobs WHERE video_id = ? AND type = 'preview' AND status IN (${paused ? "'running'" : "'queued', 'running'"})`,
         v.id,
       );
     },

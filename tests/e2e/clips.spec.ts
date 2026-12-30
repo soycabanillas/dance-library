@@ -453,35 +453,62 @@ test('SHR-4.5: the grid and the video page show the pictures of a ready video on
 }) => {
   const name = unique('pictures');
   const id = await importIntoInbox(request, name, 2);
-  // The server's answer while a ready video still waits for its pictures.
+  // The server's answer while a ready video still waits for its pictures; `down`: it answers with an error.
   let coming = true;
-  const waiting = { thumbUrl: null, previewUrl: null, picturesComing: true };
+  let down = false;
   let asked = 0;
+  const waiting = { thumbUrl: null, previewUrl: null, picturesComing: true };
   await page.route(`**/api/videos/${id}`, async (route) => {
     asked++;
+    if (down) return route.fulfill({ status: 500, json: { error: 'internal' } });
     const response = await route.fetch();
     const video = (await response.json()) as object;
     await route.fulfill({ json: { ...video, ...(coming ? waiting : {}) } });
   });
+  // A library of 130 videos: the last one, on the second page of the grid, is this one.
   await page.route('**/api/videos?**', async (route) => {
-    const response = await route.fetch();
-    const list = (await response.json()) as VideoPage;
-    const items = list.items.map((v) => (v.id === id && coming ? { ...v, ...waiting } : v));
-    await route.fulfill({ json: { ...list, items } });
+    asked++;
+    if (down) return route.fulfill({ status: 500, json: { error: 'internal' } });
+    const response = await request.get(`/api/videos?q=${name}`);
+    const [video] = ((await response.json()) as VideoPage).items;
+    const all = Array.from({ length: 130 }, (_, i) =>
+      i < 129 ? { ...video!, id: `other${i}` } : { ...video!, ...(coming ? waiting : {}) },
+    );
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset') ?? 0);
+    const items = all.slice(offset, offset + 120);
+    await route.fulfill({ json: { items, total: 130, offset, limit: 120 } });
   });
+  /** Waits until the page has asked again, and got an error. */
+  const looksAgain = async () => {
+    down = true;
+    const before = asked;
+    await expect.poll(() => asked).toBeGreaterThan(before + 1);
+    down = false;
+  };
+
   await page.goto('/#/');
+  await page.getByTestId('video-card').nth(119).scrollIntoViewIfNeeded();
   const card = page.locator(`[data-testid="video-card"][data-id="${id}"]`);
-  await expect(card).toBeVisible();
+  await card.scrollIntoViewIfNeeded();
   await expect(card.locator('.thumb img')).toHaveCount(0);
+  await looksAgain();
   coming = false;
   await expect(card.locator('.thumb img')).toBeVisible();
+  // The grid is where it was, with all it had loaded.
+  await expect(page.getByTestId('video-card')).toHaveCount(130);
+  await expect(card).toBeInViewport();
 
   coming = true;
   await page.goto(`/#/video/${id}`);
-  // It plays meanwhile, and the page looks again by itself.
+  // It plays meanwhile, and what I'm doing there stays.
   await expect(page.getByTestId('player-video')).toBeVisible();
-  const before = asked;
-  await expect.poll(() => asked).toBeGreaterThan(before);
+  await page.getByTestId('player-video').evaluate((v) => (v.dataset.same = 'yes'));
+  await looksAgain();
+  coming = false;
+  const last = asked;
+  await expect.poll(() => asked).toBeGreaterThan(last);
+  await expect(page.getByTestId('player-video')).toHaveAttribute('data-same', 'yes');
+  await expect(page.getByTestId('video-error')).toHaveCount(0);
 });
 
 test('CLP-4: the video page keeps still while the video loads, so "Move to trash" is not missed', async ({

@@ -4,7 +4,7 @@ import { api } from '../api.ts';
 import { EMPTY_FILTERS, Filters, type FilterState } from '../components/Filters.tsx';
 import { OfflineLibrary } from '../components/OfflineLibrary.tsx';
 import { VideoCard } from '../components/VideoCard.tsx';
-import { changesSoon, useInterval, useReconnect, useToast } from '../hooks.ts';
+import { useInterval, useReconnect, useToast, withPicturesOf } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
 import { useOffline } from '../offline/context.tsx';
 
@@ -99,9 +99,30 @@ export function LibraryPage({ view }: { view: 'all' | 'new' }) {
   }, [reload]);
   useReconnect(() => void reload());
 
-  // Refresh while videos are still being downloaded or shrunk (SHR-4 status), or get their pictures.
-  const busy = !offline && items.some(changesSoon);
+  // Refresh while videos are still being downloaded or shrunk (SHR-4 status).
+  const busy = items.some((v) => !['ready', 'linked', 'error'].includes(v.status));
   useInterval(() => void reload(), 2500, busy);
+
+  /** Shows the pictures made since (SHR-4.5), in all the pages loaded so far; the grid stays where it is. */
+  const showNewPictures = async () => {
+    const n = seq.current;
+    const offsets = Array.from({ length: Math.ceil(items.length / PAGE) }, (_, i) => i * PAGE);
+    try {
+      const pages = await Promise.all(offsets.map(query));
+      if (n !== seq.current) return;
+      const newer = new Map(pages.flatMap((p) => p.items).map((v) => [v.id, v]));
+      setItems((cur) =>
+        cur.map((v) => (v.picturesComing ? withPicturesOf(v, newer.get(v.id)) : v)),
+      );
+    } catch {
+      // The next one may answer.
+    }
+  };
+  useInterval(
+    () => void showNewPictures(),
+    2500,
+    !offline && !busy && items.some((v) => v.picturesComing),
+  );
 
   const loadMore = async () => {
     const page = await query(items.length);

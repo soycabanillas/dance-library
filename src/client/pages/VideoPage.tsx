@@ -12,7 +12,7 @@ import { api, ApiError } from '../api.ts';
 import { CategoryPicker } from '../components/CategoryPicker.tsx';
 import { Player, type PlayerHandle } from '../components/Player.tsx';
 import { TagInput } from '../components/TagInput.tsx';
-import { changesSoon, useInterval, useLoad, useToast } from '../hooks.ts';
+import { useInterval, useLoad, useToast, withPicturesOf } from '../hooks.ts';
 import { useT } from '../i18n.tsx';
 import { useOffline } from '../offline/context.tsx';
 import { href, navigate } from '../router.ts';
@@ -40,8 +40,18 @@ export function VideoPage({ id, practice }: { id: string; practice: boolean }) {
       .catch(() => setNav(null));
   }, [id, practice]);
 
-  const busy = !offline && !!video && changesSoon(video);
+  const busy = !!video && !['ready', 'linked', 'error'].includes(video.status);
   useInterval(() => void reload(), 2000, busy);
+  // It may be playing: only its new pictures are shown (SHR-4.5), and an answer that doesn't come changes nothing.
+  useInterval(
+    () =>
+      void api
+        .video(id)
+        .then((v) => setData((cur) => (cur?.id === v.id ? withPicturesOf(cur, v) : cur)))
+        .catch(() => {}),
+    2000,
+    !offline && !!video?.picturesComing,
+  );
 
   if (error)
     return (

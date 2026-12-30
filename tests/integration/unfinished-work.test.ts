@@ -205,6 +205,7 @@ describe('a video with its whole file that nothing works on', () => {
     expect(job).toMatchObject({ type: 'preview', videoId: id, status: 'error' });
     await h.api('POST', `/api/jobs/${job!.id}/retry`);
     await h.drain();
+    await plays(h, id);
     await hasPictures(h, id);
   });
 
@@ -256,11 +257,18 @@ describe('a video with its whole file that nothing works on', () => {
     h.ctx.services.processing.finishStopped();
     await work.started;
     expect(await told()).toEqual([true, true]);
-    // Nothing comes while the Queue is paused, however long that is.
+    // Work that runs goes on when the Queue is paused; work that waits there may take days.
     h.ctx.services.queue.pauseQueue('process', true);
+    expect(await told()).toEqual([true, true]);
+    work.go();
+    await vi.waitFor(async () => expect(await told()).toEqual([undefined, undefined]), 10_000);
+    rmSync(h.ctx.paths.preview(id));
+    h.ctx.services.videos.patch(id, { preview_version: 0 });
+    h.ctx.services.processing.finishStopped();
+    expect(await jobs(h)).toMatchObject([{ type: 'preview', status: 'queued' }]);
     expect(await told()).toEqual([undefined, undefined]);
     h.ctx.services.queue.pauseQueue('process', false);
-    work.go();
+    expect(await told()).toEqual([true, true]);
     await h.drain();
     expect(await told()).toEqual([undefined, undefined]);
   });
