@@ -28,6 +28,7 @@ import type {
   Settings,
   TailscaleDetection,
   Tag,
+  TrashFiles,
   TrashItem,
   UploadInfo,
   VideoCard,
@@ -42,9 +43,12 @@ import { TransferError, type UploadTransport } from './upload/queue.ts';
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** The server's name for the error, for a text in the app's language. */
+  readonly code: string | null;
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -68,8 +72,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const text = await res.text();
   const data: unknown = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    const msg = (data as { message?: string } | null)?.message ?? res.statusText;
-    throw new ApiError(res.status, msg);
+    const { message, error } = (data ?? {}) as { message?: string; error?: string };
+    throw new ApiError(res.status, message ?? res.statusText, error ?? null);
   }
   return data as T;
 }
@@ -177,7 +181,15 @@ export const api = {
 
   trash: () => get<TrashItem[]>('/api/trash'),
   restore: (id: number) => post<{ ok: true }>(`/api/trash/${id}/restore`),
-  emptyTrash: () => post<{ purged: number }>('/api/trash/empty'),
+  /** None with a server of before 1.16.0, as after a rollback. */
+  trashFiles: () =>
+    get<TrashFiles>('/api/trash/files').catch((e: unknown): TrashFiles => {
+      if (e instanceof ApiError && e.status === 404) return { files: [], libraryEmpty: false };
+      throw e;
+    }),
+  addTrashFile: (id: number, title: string) =>
+    post<{ videoId: string }>(`/api/trash/files/${id}/add`, { title }),
+  emptyTrash: (files: number[]) => post<{ purged: number }>('/api/trash/empty', { files }),
 
   add: (text: string, mode: AddMode) =>
     post<{ results: AddResultItem[] }>('/api/add', { text, mode }),

@@ -28,7 +28,10 @@ answer in this chat; make a copy of what you replace first.
    (a desktop-app session asks the user to run these in Terminal, in `~/Developer/DanceVideos`):
    `node scripts/restore.ts --from "<backup folder>" --to "<library folder>"`, preferably into an empty folder; then
    `sh scripts/launchd/install-login-item.sh`.
-3. Check: the video count in Diagnostics, a few videos play, categories and markers are there.
+3. Check: the video count in Diagnostics, a few videos play, categories and markers are there. The Trash page may list
+   "Files without a video": the restore couldn't tell whose they are, and each may be the only copy. Tell the user to add
+   them to the library before pressing "Empty now", which deletes them (CLP-4.12 to CLP-4.15). If the library is
+   empty, restore the backup before adding any of them: with a video in the library, a restore is refused.
    Without a usable `library.sqlite`, the library is rebuilt from the `video.json` files, and videos whose `video.json`
    is missing or damaged are left out: Settings and the script list their folders. Offer to put their `video.mp4` in the
    Inbox. If the drive fails to read a `video.json` then, the restore fails and leaves the library empty: try again.

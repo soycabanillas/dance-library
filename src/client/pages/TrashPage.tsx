@@ -1,14 +1,55 @@
+import { useState } from 'react';
+import type { TrashFile } from '../../shared/types.ts';
 import { formatBytes } from '../../shared/format.ts';
-import { api } from '../api.ts';
+import { api, ApiError } from '../api.ts';
 import { useLoad, useToast } from '../hooks.ts';
-import { useT } from '../i18n.tsx';
+import { useI18n } from '../i18n.tsx';
 
-/** App trash with days left, restore and "Empty now" (CLP-4). */
+/** App trash with days left, restore, "Empty now", and the files that no item has (CLP-4). */
 export function TrashPage() {
-  const t = useT();
-  const { data, reload } = useLoad(() => api.trash(), []);
+  const { t, locale } = useI18n();
+  const { data: loaded, reload } = useLoad(
+    () =>
+      Promise.all([
+        api.trash(),
+        // The items show and can be restored also when these can't be listed.
+        api.trashFiles().catch(() => ({ files: [], libraryEmpty: false, failed: true })),
+      ]),
+    [],
+  );
   const [toast, showToast] = useToast();
-  if (!data) return <p className="muted">{t('common.loading')}</p>;
+  const [adding, setAdding] = useState(false);
+  if (!loaded) return <p className="muted">{t('common.loading')}</p>;
+  const [data, left] = loaded;
+  const { files, libraryEmpty } = left;
+  const listFailed = 'failed' in left;
+  const restoreFirst = files.length > 0 && libraryEmpty;
+  const date = (f: TrashFile) =>
+    new Date(f.date).toLocaleDateString(locale, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  const whyNot = (e: Error): string => {
+    const code = e instanceof ApiError ? e.code : null;
+    if (code === 'not_a_video') return t('trash.files.notVideo');
+    if (code === 'not_read') return t('trash.files.notRead', { reason: e.message });
+    if (code === 'not_moved') return t('trash.files.notMoved', { reason: e.message });
+    if (code === 'not_found') return t('trash.files.gone');
+    return e.message;
+  };
+  const add = (f: TrashFile) => {
+    const question = [t('trash.files.libraryEmpty'), t('trash.files.addConfirm')].join('\n\n');
+    if (restoreFirst && !window.confirm(question)) return;
+    const title = t('trash.files.newTitle', { date: date(f) });
+    setAdding(true);
+    void api
+      .addTrashFile(f.id, title)
+      .then(() => showToast(t('trash.files.added', { title })))
+      .catch((e: Error) => showToast(whyNot(e)))
+      .then(reload)
+      .finally(() => setAdding(false));
+  };
   const reasonKey = (r: string) =>
     r === 'clipped'
       ? 'trash.reason.clipped'
@@ -19,6 +60,8 @@ export function TrashPage() {
   const emptyQuestion = [
     t('trash.emptyConfirm'),
     ...(onlyInBackup > 0 ? [t('trash.emptyConfirmBackup', { count: onlyInBackup })] : []),
+    ...(files.length > 0 ? [t('trash.emptyConfirmFiles', { count: files.length })] : []),
+    ...(restoreFirst ? [t('trash.files.libraryEmpty')] : []),
   ].join('\n\n');
   return (
     <div data-testid="trash-page">
@@ -28,16 +71,19 @@ export function TrashPage() {
         <button
           type="button"
           className="danger"
-          disabled={!data.length}
+          disabled={adding || (!data.length && !files.length)}
           data-testid="empty-trash"
-          onClick={() => window.confirm(emptyQuestion) && void api.emptyTrash().then(reload)}
+          onClick={() =>
+            window.confirm(emptyQuestion) &&
+            void api.emptyTrash(files.map((f) => f.id)).then(reload)
+          }
         >
           {t('trash.emptyNow')}
         </button>
       </div>
       <p className="muted">{t('trash.help')}</p>
       {data.length === 0 ? (
-        <p className="muted">{t('trash.empty')}</p>
+        !files.length && !listFailed && <p className="muted">{t('trash.empty')}</p>
       ) : (
         <ul className="list panel practice-list" data-testid="trash-list">
           {data.map((item) => (
@@ -90,6 +136,42 @@ export function TrashPage() {
             </li>
           ))}
         </ul>
+      )}
+      {listFailed && (
+        <p className="muted" data-testid="trash-files-failed">
+          {t('trash.files.notListed')}
+        </p>
+      )}
+      {files.length > 0 && (
+        <section data-testid="trash-files">
+          <h2>{t('trash.files.title')}</h2>
+          <p className="muted">{t('trash.files.help')}</p>
+          {restoreFirst && (
+            <p data-testid="trash-library-empty">
+              <strong>{t('trash.files.libraryEmpty')}</strong>
+            </p>
+          )}
+          <ul className="list panel practice-list">
+            {files.map((f) => (
+              <li key={f.id} data-testid="trash-file">
+                <span className="grow">
+                  <strong>{t('trash.files.name', { date: date(f) })}</strong>
+                  <div className="muted" style={{ fontSize: '0.85rem' }}>
+                    {formatBytes(f.size)}
+                  </div>
+                </span>
+                <button
+                  type="button"
+                  disabled={adding}
+                  onClick={() => add(f)}
+                  data-testid="add-trash-file"
+                >
+                  {t('trash.files.add')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {toast && <div className="toast">{toast}</div>}
     </div>

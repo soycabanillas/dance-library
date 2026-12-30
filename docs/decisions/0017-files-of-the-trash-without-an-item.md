@@ -1,7 +1,7 @@
 # 0017 — Whose file it is in the Trash, after a restore
 
-- **Status:** accepted · 2026-12-29 (BAK-4, CLP-4; issues #139, #142 and #144). The sizes are built in 1.15.0; the list on
-  the Trash page comes in its own release (#142).
+- **Status:** accepted · 2026-12-29 (BAK-4, CLP-4; issues #139, #142 and #144). The sizes are built in 1.15.0, the list on
+  the Trash page in 1.16.0.
 
 ## Context
 

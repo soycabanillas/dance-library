@@ -60,3 +60,17 @@
 - `CLP-4.11` A trashed file that lies in its video's own folder goes to its place in the trash before the video gets
   another file (downloaded, imported again or restored from the trash). If it can't be moved, nothing is written over it:
   the download, import or restore fails and says why.
+- `CLP-4.12` **Given** a video file in the trash's folder that no item has (a restore left it there, or it couldn't be
+  deleted with its item), **then** the Trash page shows it below the items, under "Files without a video", with its size
+  and its date. It says that the app doesn't know which video each one is from, and that it may be the only copy. Such a
+  file has no days left and isn't deleted after 30 days. Without such files, the page is as before.
+- `CLP-4.13` "Add to the library" makes such a file a new video: the same file, not shrunk again, with a new thumbnail and
+  preview, the title "Video from the trash" with the file's date, and no link, categories or other details. If the file
+  can't be read as a video, or can't be moved, it stays where it is and the page says why.
+- `CLP-4.14` "Empty now" deletes those files too, and its question says how many there are. The button works also when they
+  are all there is. One that still can't be deleted stays on the page. "Empty now" on a phone with the previous app,
+  which doesn't show them, leaves them alone.
+- `CLP-4.15` **Given** a library without any videos, also none in the trash, **when** the Trash page shows files without a
+  video, **then** it says: "This library is empty. If you have a backup, restore it first: it may know which videos these
+  files are from. After adding one here, you can't restore until the library is empty again." "Add to the library" then
+  asks before it adds one, and the question of "Empty now" says this too.
