@@ -203,7 +203,6 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | BRW-1.2   | Bug #25: the grid drops back to its first page while a video is busy; Later: #29: loading the next page as you scroll                                           |
 | BRW-4.1   | Bug #24: titles that start with an accented letter sort after Z                                                                                                 |
 | CLP-1.1   | Bug #36: a frame-exact start or end is rounded to 0.1 s when its field loses focus; Later: #40: the editor's controls (cutting is tested)                       |
-| CLP-2.1   | Bug #35: a cut that stops part-way and runs again makes its finished parts twice                                                                                |
 | CLP-3.2   | Bug #35: the clips don't take a practice place set while the cut runs                                                                                           |
 | COL-1.1   | Later: #53: the browser and profile fields in Settings (the setting and its default are tested)                                                                 |
 | COL-1.5   | By hand: `DL_LIVE_ACCOUNTS=1 npm run test:live` reads your real Chrome sign-in (other tests never read a browser)                                               |
@@ -289,7 +288,6 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | PRC-1.1   | Later: #40: the Library's bulk "Add to practice list" (the API is tested)                                                                                       |
 | PRC-1.3   | Bug #38: a row dragged down lands one place short; Later: #40: the remove controls (the API is tested)                                                          |
 | PRC-2.3   | Later: #40: "Open in browser" and no player in practice mode (the linked panel is tested)                                                                       |
-| SHR-4     | In progress (claude/stuck-shrinking-171-4bec63)                                                                                                                 |
 | SHR-4.2   | Bug #26: a linked video being downloaded shows no status on its page; Later: #29: the status on the card and page                                               |
 | SHR-5.1   | Later: #29: choosing 480p or 1080p in Settings (the setting's effect is tested)                                                                                 |
 | THM-1.1   | Bug #39: a video processed again keeps its earlier thumbnail time                                                                                               |

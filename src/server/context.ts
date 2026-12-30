@@ -116,6 +116,8 @@ export function createContext(opts: {
     startBackground() {
       if (background) return;
       background = true;
+      // Before the queue starts. A restore ends here too (SHR-4.4).
+      ctx.services.processing.finishStopped();
       ctx.services.queue.start();
       ctx.services.inbox.start(config.inboxScanMs);
       const purge = () => {

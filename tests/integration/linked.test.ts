@@ -277,7 +277,8 @@ describe('switching between link and download', () => {
       await h.api('POST', `/api/videos/${id}/clips`, { parts: [{ startMs: 0, endMs: 1000 }] });
       await h.drain();
       const clip = h.ctx.db.get<{ id: string }>('SELECT id FROM videos WHERE parent_id = ?', id)!;
-      expect(await detail(clip.id)).toMatchObject({ status: 'processing', fileInUse: false });
+      // It got its preview after all (SHR-4.5), and that work is over.
+      expect(await detail(clip.id)).toMatchObject({ status: 'ready', fileInUse: false });
       // Another cut of the same original makes new clips, and doesn't touch this one.
       const work = hold('cut');
       await h.api('POST', `/api/videos/${id}/clips`, { parts: [{ startMs: 0, endMs: 1000 }] });

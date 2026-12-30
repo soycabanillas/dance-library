@@ -3,6 +3,17 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.18.0] - 2026-12-30
+
+### Changed
+
+- A video that has its whole file no longer stays on "Shrinking" for good after a restore, or after a cut that failed or
+  was cut short. It becomes ready and plays, and the app makes the thumbnail or preview it lacks. Videos that are stuck
+  already are put right when the app starts (SHR-4).
+- A cut that stopped and runs again, for example after a deploy or a Retry, goes on where it was. Before, it made the finished
+  clips a second time. A finished clip that you changed or deleted meanwhile stays as you left it. A clip that couldn't
+  be finished says "Error" until you retry the cut (CLP-2).
+
 ## [1.17.0] - 2026-12-30
 
 ### Changed

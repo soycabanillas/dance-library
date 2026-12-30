@@ -167,7 +167,10 @@ has its file or was deleted for good.
 A/B loop by time checks). Markers and loops are saved through the API.
 
 **Clips (CLP):** clip editor sends parts → `clip` job cuts each part (frame-exact re-encode) → new videos
-copy metadata and shifted markers → original goes to app trash; practice list position replaced by clips.
+copy metadata and shifted markers → original goes to app trash; practice list position replaced by clips. The job's
+payload remembers the video of each part it has begun and whether it's finished, so a cut that runs again goes on from
+there (CLP-2.3). When the app starts, when a restore ends and when a cut stops early, `processing.finishStopped` settles
+the videos that nothing works on any more: with a whole file they become ready (SHR-4.4), without one they're an error.
 
 **Backup (BAK):** drive watcher notices the chosen drive → backup copies new/changed video folders, rewrites
 sidecars, snapshots the DB with `VACUUM INTO`, removes folders only for videos purged from the app trash (their IDs are

@@ -32,6 +32,14 @@ export interface PreviewPayload {
 
 export interface ClipPayload {
   parts: ClipPart[];
+  /** The video of each part that the cut has begun, in the order of `parts`: a cut that runs again goes on from here. */
+  made?: MadePart[];
+}
+
+interface MadePart {
+  id: string;
+  /** It got its file. From then on it's a video like any other, and the cut leaves it alone (CLP-2.3). */
+  finished: boolean;
 }
 
 const THUMB_SIDE = 640;
@@ -253,13 +261,31 @@ export function createProcessingService(ctx: AppContext) {
     if (p.preview === false) return;
     // A video shorter than the shortest preview has one as long as itself.
     const length = Math.max(PREVIEW_MIN_MS, v.preview_duration_ms);
-    const win = clampPreviewWindow(v.duration_ms, v.preview_start_ms ?? 0, length);
+    const win =
+      v.preview_start_ms === null
+        ? autoPreviewWindow(v.duration_ms)
+        : clampPreviewWindow(v.duration_ms, v.preview_start_ms, length);
     await makePreview(v.id, win.startMs, win.durationMs);
   }
 
-  /** Cuts parts into new videos (CLP-2), trashes the original and fixes the practice list (CLP-3). */
+  /** The unfinished part of a cut that ran before, to cut it again; not one that was deleted or got a file since. */
+  function unfinishedPart(made: MadePart | undefined): string | null {
+    const v = made && videos().get(made.id);
+    return v && !v.deleted_at && !v.has_file && !hasWork(v.id) ? v.id : null;
+  }
+
+  /**
+   * Cuts parts into new videos (CLP-2), trashes the original and fixes the practice list (CLP-3). When it runs again, the
+   * finished parts stay as they are (CLP-2.3).
+   */
   async function clip(job: JobRow, ctl: JobControl): Promise<string> {
-    const { parts } = ctl.payload<ClipPayload>();
+    const { parts, made = [] } = ctl.payload<ClipPayload>();
+    const saveMade = () =>
+      ctx.db.run(
+        'UPDATE jobs SET payload = ? WHERE id = ?',
+        JSON.stringify({ parts, made } satisfies ClipPayload),
+        job.id,
+      );
     const orig = videos().require(job.video_id!);
     if (!orig.has_file || !orig.duration_ms) throw new Error('Only downloaded videos can be cut');
     const categories = ctx.db
@@ -271,41 +297,80 @@ export function createProcessingService(ctx: AppContext) {
     const tags = videos().tagNames(orig.id);
     const markers = videos().markers(orig.id);
     const loops = videos().loops(orig.id);
-    const created: string[] = [];
-    for (const [i, part] of parts.entries()) {
-      const id = newVideoId();
-      videos().create(
-        {
-          kind: 'local',
-          status: 'processing',
-          title: part.title?.trim() || clipTitle(orig.title, i + 1),
-          notes: orig.notes,
-          song_title: orig.song_title,
-          song_artist: orig.song_artist,
-          source_url: orig.source_url,
-          source_site: orig.source_site,
-          // The source key stays with the original only, so duplicate detection keeps pointing at one video.
-          source_title: orig.source_title,
-          source_channel: orig.source_channel,
-          source_upload_date: orig.source_upload_date,
-          source_description: orig.source_description,
-          recorded_at: orig.recorded_at,
-          parent_id: orig.id,
-        },
-        id,
-      );
-      created.push(id);
-      await whileUsing(id, async () => {
-        mkdirSync(ctx.paths.videoDir(id), { recursive: true });
-        await media().cut(
-          ctx.paths.videoFile(orig.id),
-          ctx.paths.videoFile(id),
-          part.startMs,
-          part.endMs,
-          (f) => ctl.progress((i + f) / parts.length),
-          ctl.signal,
+    /** With its place in the job, or not at all. */
+    function createPart(id: string, i: number, part: ClipPart): void {
+      ctx.db.tx(() => {
+        videos().create(
+          {
+            kind: 'local',
+            status: 'processing',
+            title: part.title?.trim() || clipTitle(orig.title, i + 1),
+            notes: orig.notes,
+            song_title: orig.song_title,
+            song_artist: orig.song_artist,
+            source_url: orig.source_url,
+            source_site: orig.source_site,
+            // The source key stays with the original only, so duplicate detection keeps pointing at one video.
+            source_title: orig.source_title,
+            source_channel: orig.source_channel,
+            source_upload_date: orig.source_upload_date,
+            source_description: orig.source_description,
+            recorded_at: orig.recorded_at,
+            parent_id: orig.id,
+          },
+          id,
         );
-        const out = await media().probe(ctx.paths.videoFile(id));
+        made[i] = { id, finished: false };
+        saveMade();
+      });
+    }
+    async function cutPart(id: string, i: number, part: ClipPart): Promise<void> {
+      mkdirSync(ctx.paths.videoDir(id), { recursive: true });
+      await media().cut(
+        ctx.paths.videoFile(orig.id),
+        ctx.paths.videoFile(id),
+        part.startMs,
+        part.endMs,
+        (f) => ctl.progress((i + f) / parts.length),
+        ctl.signal,
+      );
+      const out = await media().probe(ctx.paths.videoFile(id));
+      ctx.db.tx(() => {
+        for (const valueId of categories) {
+          ctx.db.run(
+            'INSERT OR IGNORE INTO video_categories (video_id, value_id) VALUES (?, ?)',
+            id,
+            valueId,
+          );
+        }
+        for (const tagId of ctx.services.categories.ensureTags(tags)) {
+          ctx.db.run(
+            'INSERT OR IGNORE INTO video_tags (video_id, tag_id) VALUES (?, ?)',
+            id,
+            tagId,
+          );
+        }
+        const ts = ctx.adapters.clock.now().toISOString();
+        for (const m of shiftIntoPart(markers, part)) {
+          ctx.db.run(
+            'INSERT INTO markers (video_id, time_ms, label, kind, created_at) VALUES (?, ?, ?, ?, ?)',
+            id,
+            m.timeMs,
+            m.label,
+            m.kind,
+            ts,
+          );
+        }
+        for (const l of shiftLoopsIntoPart(loops, part)) {
+          ctx.db.run(
+            'INSERT INTO loops (video_id, name, start_ms, end_ms, created_at) VALUES (?, ?, ?, ?, ?)',
+            id,
+            l.name,
+            l.startMs,
+            l.endMs,
+            ts,
+          );
+        }
         videos().patch(id, {
           has_file: 1,
           width: out.width,
@@ -314,71 +379,127 @@ export function createProcessingService(ctx: AppContext) {
           duration_ms: out.durationMs,
           file_size: statSync(ctx.paths.videoFile(id)).size,
         });
-        ctx.db.tx(() => {
-          for (const valueId of categories) {
-            ctx.db.run(
-              'INSERT OR IGNORE INTO video_categories (video_id, value_id) VALUES (?, ?)',
-              id,
-              valueId,
-            );
-          }
-          for (const tagId of ctx.services.categories.ensureTags(tags)) {
-            ctx.db.run(
-              'INSERT OR IGNORE INTO video_tags (video_id, tag_id) VALUES (?, ?)',
-              id,
-              tagId,
-            );
-          }
-          const ts = ctx.adapters.clock.now().toISOString();
-          for (const m of shiftIntoPart(markers, part)) {
-            ctx.db.run(
-              'INSERT INTO markers (video_id, time_ms, label, kind, created_at) VALUES (?, ?, ?, ?, ?)',
-              id,
-              m.timeMs,
-              m.label,
-              m.kind,
-              ts,
-            );
-          }
-          for (const l of shiftLoopsIntoPart(loops, part)) {
-            ctx.db.run(
-              'INSERT INTO loops (video_id, name, start_ms, end_ms, created_at) VALUES (?, ?, ?, ?, ?)',
-              id,
-              l.name,
-              l.startMs,
-              l.endMs,
-              ts,
-            );
-          }
-        });
-        videos().refreshSearch([id]);
-        await makeThumb(id, autoThumbTimeMs(out.durationMs));
-        const win = autoPreviewWindow(out.durationMs);
-        await makePreview(id, win.startMs, win.durationMs);
-        videos().patch(id, { status: 'ready' });
+        made[i] = { id, finished: true };
+        saveMade();
       });
+      videos().refreshSearch([id]);
+      await makeThumb(id, autoThumbTimeMs(out.durationMs));
+      const win = autoPreviewWindow(out.durationMs);
+      await makePreview(id, win.startMs, win.durationMs);
+      videos().patch(id, { status: 'ready' });
     }
+    for (const [i, part] of parts.entries()) {
+      if (made[i]?.finished) continue;
+      const again = unfinishedPart(made[i]);
+      const id = again ?? newVideoId();
+      if (again) videos().patch(id, { status: 'processing', error: null });
+      else createPart(id, i, part);
+      await whileUsing(id, () => cutPart(id, i, part));
+    }
+    // Not one that was deleted since an earlier run.
+    const created = made.map((m) => m.id).filter((id) => videos().get(id)?.deleted_at === null);
     const inPractice = orig.practice_position !== null;
     if (inPractice) ctx.services.practice.replace(orig.id, created);
     ctx.services.trash.trashVideo(orig.id, 'clipped');
     return created.join(',');
   }
 
+  /** Whether the video's own download, shrink or cut runs, waits or is paused. */
+  function hasWork(id: string): boolean {
+    return !!ctx.db.get(
+      `SELECT 1 FROM jobs WHERE video_id = ? AND type IN ('download', 'transcode', 'clip')
+         AND status IN ('queued', 'running', 'paused')`,
+      id,
+    );
+  }
+
+  /** Whether the cut that began this part still runs, waits or is paused: the job is the original's. */
+  function cutGoesOn(id: string): boolean {
+    return !!ctx.db.get(
+      `SELECT 1 FROM jobs, json_each(jobs.payload, '$.made') AS part
+       WHERE jobs.type = 'clip' AND jobs.status IN ('queued', 'running', 'paused')
+         AND json_extract(part.value, '$.id') = ?`,
+      id,
+    );
+  }
+
+  /** Makes a video ready that has its file, and queues the pictures it lacks (SHR-4.4, SHR-4.5). */
+  function makeReady(v: VideoRow): void {
+    const lacks = {
+      thumb: v.thumb_version === 0 || !existsSync(ctx.paths.thumb(v.id)),
+      preview: v.preview_version === 0 || !existsSync(ctx.paths.preview(v.id)),
+    } satisfies PreviewPayload;
+    const queued = ctx.db.get(
+      "SELECT 1 FROM jobs WHERE video_id = ? AND type = 'preview' AND status <> 'done'",
+      v.id,
+    );
+    ctx.db.tx(() => {
+      if ((lacks.thumb || lacks.preview) && !queued)
+        ctx.services.queue.enqueue('preview', v.id, lacks);
+      videos().patch(v.id, { status: 'ready', error: null });
+    });
+  }
+
   const service = {
+    /**
+     * Settles the videos that nothing works on any more and whose status doesn't say so: one with its whole file becomes
+     * ready (SHR-4.4), and an unfinished part of a cut an error (CLP-2.3). Never touches a video file.
+     */
+    finishStopped(): void {
+      // `has_file` is only set once a file is whole.
+      const left = ctx.db.all<VideoRow>(
+        `SELECT * FROM videos v WHERE kind = 'local'
+           AND ((has_file = 1 AND duration_ms IS NOT NULL AND status <> 'ready')
+             OR (has_file = 0 AND status = 'processing'))
+           AND NOT EXISTS (SELECT 1 FROM jobs j
+             WHERE j.video_id = v.id AND j.type = 'transcode' AND j.status = 'error')`,
+      );
+      for (const v of left) {
+        if (inUse.has(v.id) || hasWork(v.id)) continue;
+        try {
+          if (!v.has_file) {
+            if (!cutGoesOn(v.id)) videos().patch(v.id, { status: 'error', error: null });
+          } else if (existsSync(ctx.paths.videoFile(v.id))) makeReady(v);
+        } catch (err) {
+          ctx.log.error({ err: errorMessage(err), videoId: v.id }, 'could not settle a video');
+        }
+      }
+    },
+
+    /** The unfinished part of a failed cut waits again, with its cut (CLP-2.3). */
+    cutRetried(job: JobRow): void {
+      const { made = [] } = JSON.parse(job.payload) as ClipPayload;
+      for (const part of made) {
+        const id = part.finished ? null : unfinishedPart(part);
+        if (id) videos().patch(id, { status: 'processing', error: null });
+      }
+    },
+
     registerJobs(): void {
       const q = ctx.services.queue;
       q.register('download', 'network', download, failVideo);
       q.register('link-thumb', 'network', linkThumb, failVideo);
       q.register('transcode', 'process', transcode, failVideo);
       q.register('preview', 'process', previewJob, failVideo);
-      q.register('clip', 'process', clip, (job, message) => {
+      const cut: typeof clip = async (job, ctl) => {
+        try {
+          return await clip(job, ctl);
+        } catch (e) {
+          // Also when it was paused, or the app stops: the pictures of a finished part aren't the cut's work any more.
+          service.finishStopped();
+          throw e;
+        }
+      };
+      q.register('clip', 'process', cut, (job, message) => {
         if (job.video_id) videos().patch(job.video_id, { error: message });
+        // Now that the job says that it failed.
+        service.finishStopped();
       });
     },
 
     /**
      * Whether the app works with the video's file, or will: moved away then, that work would fail (LNK-5.8). Its status
-     * doesn't tell: it may stay 'processing' with no work left, after a restore or a cut that failed.
+     * doesn't tell: a ready video may be cut, or get a new preview.
      */
     usesFile(id: string): boolean {
       const job = ctx.db.get(

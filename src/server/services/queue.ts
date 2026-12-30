@@ -385,6 +385,7 @@ export function createQueueService(ctx: AppContext) {
           });
         }
       }
+      if (j.type === 'clip') ctx.services.processing.cutRetried(j);
       service.kick(j.queue);
     },
 
