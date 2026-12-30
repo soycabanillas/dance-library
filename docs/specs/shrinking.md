@@ -30,7 +30,8 @@
   checks this when it starts, when a restore ends and when a cut stops before its end.
 - `SHR-4.5` The thumbnail or preview that such a video lacks is made in the background, and the video plays meanwhile,
   also while the Queue is paused. If that fails, the video still plays, and the Queue shows the failed work with its
-  Retry.
+  Retry. A ready video that lost this work in a restore gets its pictures too. The grid and the video's page show new
+  pictures by themselves, but not while that work waits in a paused Queue: then they show after a reload.
 - `SHR-4.6` These stay as they are: a video without its whole file; one whose download, shrink or cut is running, waiting
   or paused; and one whose failed shrink is still in the Queue, where Retry finishes it. The check never deletes or
   changes a video file.
