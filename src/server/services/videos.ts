@@ -236,6 +236,7 @@ export function createVideosService(ctx: AppContext) {
         parentId: r.parent_id,
         updatedAt: r.updated_at,
         deletedAt: r.deleted_at,
+        fileInUse: ctx.services.processing.usesFile(id),
         ...ctx.services.trash.fileOf(id),
         keepOffline: r.keep_offline === 1,
       };

@@ -414,17 +414,20 @@ test('LNK-5.8: "Keep as link only" waits until the app has finished working with
   const [id] = await addLinks(request, ['https://www.youtube.com/watch?v=stillinuse1'], 'download');
   const button = page.getByTestId('keep-link-only');
   // The server's answer while a new download has its file but not yet its pictures.
-  let shrinking = true;
+  let answer: object = { status: 'processing', fileInUse: true };
   await page.route(`**/api/videos/${id}`, async (route) => {
     const response = await route.fetch();
     const video = (await response.json()) as object;
-    await route.fulfill({ json: shrinking ? { ...video, status: 'processing' } : video });
+    await route.fulfill({ json: { ...video, ...answer } });
   });
   await page.goto(`/#/video/${id}`);
   await expect(button).toBeDisabled();
-  shrinking = false;
-  // The page looks again by itself.
+  // The page looks again by itself. No work is left, as a restore can leave a video.
+  answer = { status: 'processing', fileInUse: false };
   await expect(button).toBeEnabled();
+  answer = {};
+  await page.reload();
+  await expect(page.getByTestId('video-page')).toHaveAttribute('data-status', 'ready');
 
   page.on('dialog', (d) => void d.accept());
   expect((await request.post('/api/queues/process/pause')).ok()).toBe(true);

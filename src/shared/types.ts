@@ -73,6 +73,8 @@ export interface VideoDetail extends VideoCard {
   parentId: string | null;
   updatedAt: string;
   deletedAt: string | null;
+  /** The app works with its file, or will: it can't be kept as a link only yet (LNK-5.8). */
+  fileInUse: boolean;
   /** True when a "keep as link only" file is in the trash and can be restored. */
   hasTrashedFile: boolean;
   /** True when it's in the trash but not on this Mac, and a backup may have it (CLP-4.6). */

@@ -195,11 +195,20 @@ describe('switching between link and download', () => {
         const work = hold(tool);
         await h.api('POST', `/api/videos/${id}/download`);
         await work.started;
-        expect(await detail(id)).toMatchObject({ kind: 'local', status: 'processing' });
+        expect(await detail(id)).toMatchObject({
+          kind: 'local',
+          status: 'processing',
+          fileInUse: true,
+        });
         await refused(id);
         work.go();
         await h.drain();
-        expect(await detail(id)).toMatchObject({ kind: 'local', status: 'ready', error: null });
+        expect(await detail(id)).toMatchObject({
+          kind: 'local',
+          status: 'ready',
+          error: null,
+          fileInUse: false,
+        });
         await allowed(id);
       });
 
@@ -254,6 +263,24 @@ describe('switching between link and download', () => {
       await allowed(id);
     });
 
+    it('LNK-5.8: a video left as "Shrinking" with nothing working on it can be kept as a link only', async () => {
+      // As a restore can leave a new download, whose jobs it drops.
+      const id = await addOne('https://www.youtube.com/watch?v=chapter0036', 'download');
+      h.ctx.services.videos.patch(id, { status: 'processing' });
+      expect((await detail(id)).fileInUse).toBe(false);
+      await allowed(id);
+    });
+
+    it('LNK-5.8: so can a clip whose cut failed after it got its file', async () => {
+      const id = await addOne('https://www.youtube.com/watch?v=chapter0037', 'download');
+      vi.spyOn(h.ctx.adapters.media, 'makePreview').mockRejectedValueOnce(new Error('disk full'));
+      await h.api('POST', `/api/videos/${id}/clips`, { parts: [{ startMs: 0, endMs: 1000 }] });
+      await h.drain();
+      const clip = h.ctx.db.get<{ id: string }>('SELECT id FROM videos WHERE parent_id = ?', id)!;
+      expect(await detail(clip.id)).toMatchObject({ status: 'processing', fileInUse: false });
+      await allowed(clip.id);
+    });
+
     it('LNK-5.8: nor a new clip that has its file but not yet its pictures', async () => {
       const id = await addOne('https://www.youtube.com/watch?v=chapter0034', 'download');
       const work = hold('extractFrame');
@@ -261,6 +288,7 @@ describe('switching between link and download', () => {
       await work.started;
       // The job is the original's.
       const clip = h.ctx.db.get<{ id: string }>('SELECT id FROM videos WHERE parent_id = ?', id)!;
+      expect(await detail(clip.id)).toMatchObject({ status: 'processing', fileInUse: true });
       expect((await detail(clip.id)).videoUrl).not.toBeNull();
       await refused(clip.id);
       work.go();

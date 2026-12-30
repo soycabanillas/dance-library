@@ -371,14 +371,21 @@ export function createProcessingService(ctx: AppContext) {
       });
     },
 
-    /** Whether the app works with the video's file, or will: moved away then, that work would fail (LNK-5.8). */
+    /**
+     * Whether the app works with the video's file, or will: moved away then, that work would fail (LNK-5.8). Its status
+     * doesn't tell: it may stay 'processing' with no work left, after a restore or a cut that failed.
+     */
     usesFile(id: string): boolean {
-      const job = ctx.db.get(
-        `SELECT 1 FROM jobs WHERE video_id = ? AND type IN (${FILE_JOBS}) AND status IN ('queued','running','paused')`,
-        id,
-      );
+      if (reading.has(id)) return true;
+      const works = (types: string, videoId: string) =>
+        !!ctx.db.get(
+          `SELECT 1 FROM jobs WHERE video_id = ? AND type IN (${types}) AND status IN ('queued','running','paused')`,
+          videoId,
+        );
+      if (works(FILE_JOBS, id)) return true;
       // A clip being cut has no job of its own: that one is the original's.
-      return !!job || reading.has(id) || videos().get(id)?.status === 'processing';
+      const v = videos().get(id);
+      return !!v?.parent_id && v.status === 'processing' && works("'clip'", v.parent_id);
     },
 
     /** "Use this frame" (THM-1). */

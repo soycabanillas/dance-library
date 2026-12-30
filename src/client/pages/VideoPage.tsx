@@ -776,7 +776,7 @@ function Actions({
         <button
           type="button"
           data-testid="keep-link-only"
-          disabled={video.status === 'processing'}
+          disabled={video.status === 'processing' && video.fileInUse}
           onClick={() => window.confirm(t('video.keepLinkOnlyConfirm')) && keepLinkOnly()}
         >
           {t('video.keepLinkOnly')}

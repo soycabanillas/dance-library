@@ -147,7 +147,7 @@ The screens are designed from the start to also fit a phone screen, so phase 3 a
 - **LNK-4** Downloaded videos keep their source link and also have "Open original".
 - **LNK-5** _(changed in 1.10.0, 1.17.0)_ Switch both ways, keeping all metadata and markers:
   - **Download:** linked → downloaded (shrunk as usual). It takes the place of one that failed, which can't be tried again over the new file.
-  - **Keep as link only:** downloaded → linked. The local file goes to the app trash, to save space.
+  - **Keep as link only:** downloaded → linked. The local file goes to the app trash, to save space. It can't be chosen while the app works with the video's file.
 - **LNK-6** Duplicates are detected by source ID across linked and downloaded videos.
 
 ---
