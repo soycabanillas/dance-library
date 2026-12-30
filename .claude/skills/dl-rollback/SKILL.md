@@ -25,13 +25,12 @@ do it when the user asks for it, or after a failed deploy with their OK.
    version deletes them after their 30 days, some at its first start, and marks the file as given up: every later backup
    deletes it from the drives, also once 1.8.0 runs again. For each file they want, they first copy
    `Dance Library Backup/videos/<ID>` from the drives to another place.
-   **Going back to before 1.9.0:** ask the user to look in the Trash for items that say "The video is getting a new
-   file" (CLP-4.9). That version deletes such a file for good after its 30 days, some at its first start, although the
-   download may still fail, and the next backup deletes it from the drives. First they let those downloads finish or
-   fail (resuming the paused ones on the Queue page), or copy the library's `.trash` folder to another place. Tell
-   them also to press "Restore" there on a file in the Trash only if its video has no file and the Queue shows no
-   "Download" or "Shrink" of it, also none that failed. Otherwise the file is lost: at once, or when that work writes
-   the new file over it, also after "Retry". If the Queue shows one, they wait until 1.9.0 or later runs again.
+   **Going back to before 1.9.0:** ask the user to copy the library's `.trash` folder to another place first, and to
+   keep the copy until 1.9.0 or later runs again and the Trash has the files they want (CLP-4.9). That version deletes
+   a file in the Trash for good once its 30 days are over, some at its first start, also while its video is only
+   getting a new file, which may still fail; the next backup then deletes it from the drives. Tell them also not to
+   press "Restore" on a video's file in the Trash while it runs: if the video has another file, or gets one later from
+   the Queue, the restored file is lost without a word.
 3. **If no migration was added** since that release, run `npm run rollback`. Nothing is lost.
 4. **If a migration was added**, the script stops (exit 2) and lists what changed in the library since the deploy.
    **Ask the user**, with that list:

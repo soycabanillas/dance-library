@@ -173,13 +173,12 @@ the desktop app asks you to run the commands in Terminal, in `~/Developer/DanceV
    deletes them once their 30 days are over, some at its first start, and then every backup deletes the file from the
    drives, also after 1.8.0 runs again. If you want such a file, first copy its folder from each drive to another place:
    `Dance Library Backup/videos/<ID>`, with the ID that the address of the video's page ends with.
-   Before going back to a version before 1.9.0: look in the Trash for items that say "The video is getting a new
-   file". The older version deletes such a file for good once its 30 days are over, some at its first start, although
-   the download may still fail, and the next backup deletes it from the drives. First let those downloads finish or
-   fail (resume the paused ones on the Queue page), or copy the library's `.trash` folder to another place. While the
-   older version runs, press "Restore" on a file in the Trash only if its video has no file and the Queue shows no
-   "Download" or "Shrink" of it, also none that failed. Otherwise the file is lost: at once, or when that work writes
-   the new file over it, also after "Retry". If the Queue shows one, wait until 1.9.0 or later runs again.
+   Before going back to a version before 1.9.0: copy the library's `.trash` folder to another place, and keep the copy
+   until 1.9.0 or later runs again and the Trash has the files you want. The older version deletes a file in the Trash
+   for good once its 30 days are over, some at its first start, also while its video is only getting a new file, which
+   may still fail; the next backup then deletes it from the drives. While it runs, don't press "Restore" on a video's
+   file in the Trash: if the video has another file, or gets one later from the Queue, the restored file is lost
+   without a word.
 3. No migration: `npm run rollback` goes back at once. Nothing is lost.
 4. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
    before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current
