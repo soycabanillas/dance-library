@@ -177,8 +177,9 @@ the desktop app asks you to run the commands in Terminal, in `~/Developer/DanceV
    file". The older version deletes such a file for good once its 30 days are over, some at its first start, although
    the download may still fail, and the next backup deletes it from the drives. First let those downloads finish or
    fail (resume the paused ones on the Queue page), or copy the library's `.trash` folder to another place. While the
-   older version runs, don't press "Restore" on an item whose video has another file: it deletes the file in the Trash
-   without a word.
+   older version runs, don't press "Restore" on an item whose video has another file or is getting one: the file in
+   the Trash is deleted, or the download is written over it. Nor "Retry" on the failed download of a video whose file
+   you restored: it is written over that file.
 3. No migration: `npm run rollback` goes back at once. Nothing is lost.
 4. A migration: Claude **asks you** and shows what changed in the library since the deploy. Restoring the copy made
    before the deploy is the safe choice (those changes are lost; new video files stay on disk); keeping the current
