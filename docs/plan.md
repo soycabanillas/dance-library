@@ -196,7 +196,7 @@ that branch is being built: CI refuses it (`docs/process.md` § 5).
 | ADD-7.2   | Later: #29: the words "Already in library" in the Add result (the API's result is tested)                                                                       |
 | ADD-8.1   | Bug #27: a video added with a teacher or a collection's pre-fill (COL-7, COL-8) gets category values                                                            |
 | BAK-4.13  | Bug #139: a file put in the trash after the backup isn't used when the drive can't read it                                                                      |
-| BAK-4.20  | Bug #166: an old copy of a trashed file, left in the video's folder before 1.15.0, passes for a newer download and isn't replaced                               |
+| BAK-4.20  | Bug #166: left on purpose (ADR 0017): an old copy of a trashed file in the video's folder passes for a newer download                                           |
 | BAK-5.1   | Bug #45: the header shows only the 7-day warning, not when the last backup ran                                                                                  |
 | BAK-6.3   | Bug #84: a file purged while 1.4.0 runs after a rollback stays on the other drives                                                                              |
 | BRW-1.1   | Later: #29: what the card draws (the API's fields are tested)                                                                                                   |

@@ -9,6 +9,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -489,6 +490,120 @@ describe('a restore after only the library’s database was lost', () => {
         [older, here === 'newer' ? true : undefined],
       ]);
     });
+
+  it('BAK-4.13, BAK-4.15: when no item has the size of the file the drive can’t read, the restore says so, and does not take the newest one for it', async () => {
+    const { h, clock, id, a, older } = await onTwoDrives();
+    const newer = h.ctx.services.trash.trashFile(id);
+    // As a version before 1.7.2 could write it.
+    h.ctx.db.run('UPDATE trash_items SET size = 999 WHERE id = ?', older);
+    await backup(h, a);
+    const n = await withTrashOf(h, clock, [newer]);
+    chmodSync(inBackup(a, id), 0o000);
+    const { notCopied } = await restore(n, a);
+    expect(notCopied).toMatchObject([{ id, file: 'video.mp4' }]);
+    expect(n.ctx.services.settings.get('library.badCopies')).toEqual({});
+    expect((await trash(n)).map((t) => [t.id, t.fileMissing])).toEqual([
+      [newer, undefined],
+      [older, true],
+    ]);
+    await backup(n, a);
+    chmodSync(inBackup(a, id), 0o644);
+    expect(read(inBackup(a, id))).toBe('older');
+  });
+
+  it('BAK-4.13, BAK-4.15: a copy that is damaged and shorter on the drive is named too, and its file in the trash is kept and backed up again', async () => {
+    const { h, clock, id, b, older } = await onTwoDrives();
+    const newer = h.ctx.services.trash.trashFile(id);
+    await backup(h, b);
+    writeFileSync(inBackup(b, id), 'the ne');
+    chmodSync(inBackup(b, id), 0o000);
+    const n = await withTrashOf(h, clock, [older, newer]);
+    expect((await restore(n, b)).notCopied).toMatchObject([{ id, file: 'video.mp4' }]);
+    expect([inTrash(n, older), inTrash(n, newer)]).toEqual(['older', 'the newer']);
+    await n.api('POST', `/api/trash/${newer}/restore`);
+    await backup(n, b);
+    chmodSync(inBackup(b, id), 0o644);
+    expect(read(inBackup(b, id))).toBe('the newer');
+  });
+
+  it('BAK-4.13: a preview that the drive can’t read is written again also when its copy of the video is damaged and shorter', async () => {
+    const { h, clock, id, b, older } = await onTwoDrives();
+    const newer = h.ctx.services.trash.trashFile(id);
+    await backup(h, b);
+    writeFileSync(inBackup(b, id), 'the ne');
+    // It still says the same size and time as the one in the trash.
+    for (const f of ['video.mp4', 'preview.mp4']) chmodSync(inBackup(b, id, f), 0o000);
+    const n = await withTrashOf(h, clock, [older, newer]);
+    expect((await restore(n, b)).notCopied).toMatchObject([{ id, file: 'video.mp4' }]);
+    await n.api('POST', `/api/trash/${newer}/restore`);
+    await backup(n, b);
+    // What the backup wrote can be read again.
+    expect([read(inBackup(b, id)), read(inBackup(b, id, 'preview.mp4'))]).toEqual([
+      'the newer',
+      'preview of the newer',
+    ]);
+  });
+
+  it('BAK-4.13: when the drive can’t even say the size, the newest file in the trash is used', async () => {
+    const { h, clock, id, b, older } = await onTwoDrives();
+    const newer = h.ctx.services.trash.trashFile(id);
+    await backup(h, b);
+    rmSync(inBackup(b, id));
+    // It's listed, but nothing more is known of it.
+    symlinkSync(join(h.base, 'nowhere'), inBackup(b, id));
+    const n = await withTrashOf(h, clock, [older, newer]);
+    expect(await restore(n, b)).toEqual({ count: 2, method: 'database' });
+    expect([inTrash(n, older), inTrash(n, newer)]).toEqual(['older', 'the newer']);
+  });
+
+  it('BAK-6.14: a trashed file that cannot be moved out of its video’s folder does not get to the drive that has the only copy of another one', async () => {
+    const { h, clock, id, a, b, older } = await onTwoDrives();
+    rmSync(h.ctx.paths.trashItemDir(older), { recursive: true });
+    const newer = h.ctx.services.trash.trashFile(id);
+    await backup(h, b);
+    const n = await harness({ clock });
+    closeTrash(n);
+    await restore(n, b);
+    expect(mine(n, id)).toBe('the newer');
+    await backup(n, a);
+    expect([read(inBackup(a, id)), read(inBackup(a, id, 'preview.mp4'))]).toEqual([
+      'older',
+      'preview of older',
+    ]);
+    // Put back, it's the video's file, and the next backup copies it like any other (BAK-2.1).
+    chmodSync(n.ctx.paths.trash, 0o755);
+    await n.api('POST', `/api/trash/${newer}/restore`);
+    await backup(n, a);
+    expect(read(inBackup(a, id))).toBe('the newer');
+  });
+
+  it('BAK-6.3: such a file still gets to a drive that has no file of its video, with its preview', async () => {
+    const { h, clock, id, b } = await onTwoDrives();
+    h.ctx.services.trash.trashFile(id);
+    await backup(h, b);
+    const n = await harness({ clock });
+    closeTrash(n);
+    await restore(n, b);
+    const c = join(h.base, 'volumes', 'C');
+    mkdirSync(c);
+    for (let run = 1; run <= 2; run++) {
+      await backup(n, c);
+      expect([read(inBackup(c, id)), read(inBackup(c, id, 'preview.mp4'))]).toEqual([
+        'the newer',
+        'preview of the newer',
+      ]);
+    }
+  });
+
+  it('BAK-6.3: a copy that an earlier version left in the video’s own folder does not replace the drive’s copy of a newer file in the trash', async () => {
+    const { h, id, b, older } = await onTwoDrives();
+    h.ctx.services.trash.trashFile(id);
+    await backup(h, b);
+    // Restores before 1.15.0 could leave it there.
+    writeFileSync(h.ctx.paths.videoFile(id), inTrash(h, older)!);
+    await backup(h, b);
+    expect(read(inBackup(b, id))).toBe('the newer');
+  });
 
   // Earlier versions could leave such a copy. It passes for a newer download, but no file is lost by it.
   for (const method of ['database', 'sidecars'] as const)
