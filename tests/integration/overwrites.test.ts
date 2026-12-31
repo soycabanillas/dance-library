@@ -559,6 +559,24 @@ describe('a restore after only the library’s database was lost', () => {
     expect(read(inBackup(a, id))).toBe('the newer');
   });
 
+  it('BAK-3.1, BAK-6.14: such a file still gets to a drive that has no file of its video, with its preview', async () => {
+    const { h, clock, id, b } = await onTwoDrives();
+    h.ctx.services.trash.trashFile(id);
+    await backup(h, b);
+    const n = await harness({ clock });
+    closeTrash(n);
+    await restore(n, b);
+    const c = join(h.base, 'volumes', 'C');
+    mkdirSync(c);
+    for (let run = 1; run <= 2; run++) {
+      await backup(n, c);
+      expect([read(inBackup(c, id)), read(inBackup(c, id, 'preview.mp4'))]).toEqual([
+        'the newer',
+        'preview of the newer',
+      ]);
+    }
+  });
+
   it('BAK-6.3: a copy that an earlier version left in the video’s own folder does not replace the drive’s copy of a newer file in the trash', async () => {
     const { h, id, b, older } = await onTwoDrives();
     h.ctx.services.trash.trashFile(id);

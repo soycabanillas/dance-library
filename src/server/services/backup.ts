@@ -352,7 +352,7 @@ export function createBackupService(ctx: AppContext) {
     );
     // A file in the own folder of a video kept as a link only, with its file in the trash, is one that a restore couldn't
     // move there, or a copy that one before 1.15.0 left. The drive may have the only copy of another file of the video,
-    // so it isn't written over (BAK-6.3, BAK-6.14).
+    // so that one isn't written over (BAK-6.3, BAK-6.14).
     const trashedOnly = new Set(
       ctx.db
         .all<{ id: string }>(
@@ -385,15 +385,13 @@ export function createBackupService(ctx: AppContext) {
       const dest = join(videosDir, id);
       mkdirSync(dest, { recursive: true });
       const files = existsSync(src) ? readdirSync(src).filter(isBackedUpFile) : [];
+      // Asked once, before anything is copied: the video and its preview go together.
+      const leaveDrives = trashedOnly.has(id) && existsSync(join(dest, 'video.mp4'));
       for (const f of files) {
         const s = join(src, f);
         if (!statSync(s).isFile()) continue;
         // Except over this same file's bad copy, which a restore from this drive found (BAK-4.13).
-        if (
-          trashedOnly.has(id) &&
-          (f === 'video.mp4' || f === 'preview.mp4') &&
-          !bad.has(`${id}/${f}`)
-        )
+        if (leaveDrives && (f === 'video.mp4' || f === 'preview.mp4') && !bad.has(`${id}/${f}`))
           continue;
         if (f.endsWith('.json')) writeIfChanged(join(dest, f), readFileSync(s, 'utf8'), result);
         else {
