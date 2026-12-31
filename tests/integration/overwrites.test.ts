@@ -526,6 +526,24 @@ describe('a restore after only the library’s database was lost', () => {
     expect(read(inBackup(b, id))).toBe('the newer');
   });
 
+  it('BAK-4.13: a preview that the drive can’t read is written again also when its copy of the video is damaged and shorter', async () => {
+    const { h, clock, id, b, older } = await onTwoDrives();
+    const newer = h.ctx.services.trash.trashFile(id);
+    await backup(h, b);
+    writeFileSync(inBackup(b, id), 'the ne');
+    // It still says the same size and time as the one in the trash.
+    for (const f of ['video.mp4', 'preview.mp4']) chmodSync(inBackup(b, id, f), 0o000);
+    const n = await withTrashOf(h, clock, [older, newer]);
+    expect((await restore(n, b)).notCopied).toMatchObject([{ id, file: 'video.mp4' }]);
+    await n.api('POST', `/api/trash/${newer}/restore`);
+    await backup(n, b);
+    // What the backup wrote can be read again.
+    expect([read(inBackup(b, id)), read(inBackup(b, id, 'preview.mp4'))]).toEqual([
+      'the newer',
+      'preview of the newer',
+    ]);
+  });
+
   it('BAK-4.13: when the drive can’t even say the size, the newest file in the trash is used', async () => {
     const { h, clock, id, b, older } = await onTwoDrives();
     const newer = h.ctx.services.trash.trashFile(id);
@@ -559,7 +577,7 @@ describe('a restore after only the library’s database was lost', () => {
     expect(read(inBackup(a, id))).toBe('the newer');
   });
 
-  it('BAK-3.1, BAK-6.14: such a file still gets to a drive that has no file of its video, with its preview', async () => {
+  it('BAK-6.3: such a file still gets to a drive that has no file of its video, with its preview', async () => {
     const { h, clock, id, b } = await onTwoDrives();
     h.ctx.services.trash.trashFile(id);
     await backup(h, b);

@@ -1075,9 +1075,23 @@ export function createBackupService(ctx: AppContext) {
         const here = items.find((t) => existsSync(join(ctx.paths.trashItemDir(t.id), 'video.mp4')));
         return (here ?? items[0])?.id ?? null;
       };
+      /** Without one, the drive's preview may still be a file's here, by its size and time: its video's copy is damaged. */
+      const itemWithPreview = (id: string): number | undefined =>
+        ctx.db
+          .all<{ id: number }>(
+            "SELECT id FROM trash_items WHERE video_id = ? AND kind = 'file' ORDER BY trashed_at DESC, id DESC",
+            id,
+          )
+          .find((t) => {
+            const preview = join(ctx.paths.trashItemDir(t.id), 'preview.mp4');
+            const file = statSync(preview, { throwIfNoEntry: false });
+            return file?.isFile() && sameOnDrive(id, 'preview.mp4', file);
+          })?.id;
       for (const id of ids) {
         const own = foundItem.get(id) ?? itemOnDrive(id);
-        const item = own === null ? null : trashedFile(id, own);
+        const withPreview = own === null ? itemWithPreview(id) : undefined;
+        if (own === null && withPreview === undefined) continue;
+        const item = trashedFile(id, own ?? withPreview);
         if (!item) continue;
         const { dir } = item;
         // Its size is all the database says of it (`leaveOthersFolders`).
@@ -1087,7 +1101,7 @@ export function createBackupService(ctx: AppContext) {
         // the file I asked back. Or the same one, when the file it is missing was an older one. Only the drive's copy
         // says which, by its size and time, as for any backup (BAK-2.1); if the drive can't say, it isn't used.
         if (item.missing && !sameOnDrive(id, 'video.mp4', video)) continue;
-        for (const f of ['video.mp4', 'preview.mp4']) {
+        for (const f of own === null ? ['preview.mp4'] : ['video.mp4', 'preview.mp4']) {
           if (!existsSync(join(dir, f))) continue;
           const unread = notCopied.findIndex((n) => n.id === id && n.file === f);
           if (unread < 0 && !badOnDrive.some((b) => b.id === id && b.file === f)) continue;

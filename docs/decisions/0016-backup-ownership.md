@@ -60,7 +60,7 @@ A backup made the drive look like the library: it removed every video folder the
 - **A trashed file in its video's own folder isn't copied over a drive's file of that video** (1.18.1): a restore that
   couldn't move it to the trash, or one before 1.15.0, left it there, and the drive may have the only copy of another file
   of that video. The one exception is the drive whose bad copy of it is remembered (`library.badCopies`). A drive without
-  a file of that video gets it.
+  a `video.mp4` of that video gets it, with its preview.
 - **A file downloaded after the backup stays** (1.11.0): the backup's database says that the video was a link only, with
   its file in the trash, and the library's folder has a file with another content. Then that one is the video's, and the
   older one goes to the trash. The restore compares them before it changes anything, with the file in the trash of this
