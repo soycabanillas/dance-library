@@ -3,6 +3,16 @@
 All notable changes, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 SemVer (see `docs/process.md` § 7). Each release is a git tag `vX.Y.Z`.
 
+## [1.18.1] - 2026-12-31
+
+### Fixed
+
+- A restore says when the drive can't read a file, also when the Trash has another file of the same video. Before, it could
+  take that other one for it and say nothing (BAK-4).
+- A backup no longer writes a file that belongs in the Trash over another file of the same video on the drive, which may be
+  the only copy. This could happen after a restore that couldn't move the file to the Trash, or that left a copy of it
+  behind (BAK-6).
+
 ## [1.18.0] - 2026-12-30
 
 ### Changed

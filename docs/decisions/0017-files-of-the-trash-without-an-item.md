@@ -1,7 +1,7 @@
 # 0017 — Whose file it is in the Trash, after a restore
 
 - **Status:** accepted · 2026-12-29 (BAK-4, CLP-4; issues #139, #142 and #144). The sizes are built in 1.15.0, the list on
-  the Trash page in 1.16.0.
+  the Trash page in 1.16.0. What is left on purpose of #166 was added in 1.18.1.
 
 ## Context
 
@@ -47,4 +47,8 @@ When the database is lost and a backup is restored, only a file's size and time 
     video's file keeps it;
   - a drive keeps its unreadable copy if the database is lost twice in a row and the second restore is from another drive;
   - a rebuild from the `video.json` files, which don't have the size, can still give an item another file of its video;
+  - a copy of an older trashed file in the video's own folder, left by a restore before 1.15.0 or by a later one that
+    couldn't delete it, passes for a newer download (BAK-4.21) if the database is lost again, and the video comes back with
+    its older file. No file is lost. A search for such copies was built in #164 and taken out after its fourth review,
+    because each fix opened another gap;
   - a deleted video's own folder that refuses to go takes up room, and only the log names it.
